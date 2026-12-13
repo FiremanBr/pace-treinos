@@ -51,11 +51,8 @@ with sync_playwright() as p:
     pg.wait_for_selector('#form-conferir', timeout=90000); pg.wait_for_timeout(200)
     pg.screenshot(path=str(OUT / '2-conferir-status.png'))
     pg.click('#form-conferir button.prim'); pg.wait_for_timeout(1000)
-    # zonas
-    pg.set_input_files('input[data-print="zonas"]', '/mnt/user-data/uploads/3dad0d5a-image.jpg')
-    pg.wait_for_selector('#form-conferir', timeout=90000); pg.wait_for_timeout(200)
-    pg.screenshot(path=str(OUT / '3-conferir-zonas.png'))
-    pg.click('#form-conferir button.prim'); pg.wait_for_timeout(1000)
+    # zonas: agora calculadas pela FC do relógio (sem upload)
+    assert pg.locator('input[data-print="zonas"]').count() == 0
     pg.screenshot(path=str(OUT / '4-hoje.png'), full_page=True)
     pg.click('[data-aba="plano"]'); pg.wait_for_timeout(300)
     pg.screenshot(path=str(OUT / '5-plano.png'), full_page=True)
@@ -67,7 +64,7 @@ with sync_playwright() as p:
     db = json.loads(pg.evaluate('JSON.stringify(window.__DB)'))
     for t in db['corrida_treinos'][:4]: print(t['data'], t['titulo'], '|', t.get('ajuste'))
     print('carga:', {k: db['corrida_carga'][0].get(k) for k in ['anaerobico','aerobico_alto','aerobico_baixo','ab_min','ab_max','status_texto']})
-    print('status:', db['corrida_status'][0]['status'], db['corrida_status'][0]['vo2max'], '| zonas:', len(db['corrida_zonas'][0]['zonas']), '| perfil zonas:', db['corrida_perfil'][0].get('zonas_fc', [])[1:2])
+    print('status:', db['corrida_status'][0]['status'], db['corrida_status'][0]['vo2max'])
     b.close()
 srv.terminate()
 print('ERROS:', erros or 'nenhum')
