@@ -163,7 +163,7 @@ export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje
   const limite = ate.toLocaleDateString('en-CA');
   const fbPorTipo = (tipo, antesDe) => {
     const a = atividades
-      .filter((x) => x.fb && x.data < antesDe && treinos.find((t) => t.id === x.treino_id)?.tipo === tipo)
+      .filter((x) => x.fb && x.data < antesDe && (treinos.find((t) => t.id === x.treino_id)?.tipo || x.fb.detalhes?.tipo_inferido) === tipo)
       .sort((p, q) => q.data.localeCompare(p.data))[0];
     return a?.fb || null;
   };

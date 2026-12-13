@@ -126,6 +126,42 @@ function normalizarIntervalo(i: any) {
   };
 }
 
+// FC e velocidade segundo a segundo → zonas do Garmin, metades e desacoplamento
+async function analisarStreams(chave: string, id: string, zonasFc: any[] | null) {
+  let s: any[] = [];
+  try { s = await icu(chave, `/activity/${id}/streams?types=time,heartrate,velocity_smooth`) || []; } catch (_) { return {}; }
+  const g = (tp: string) => (s.find((e: any) => e.type === tp)?.data || []) as number[];
+  const T = g("time"), H = g("heartrate"), V = g("velocity_smooth");
+  if (T.length < 20 || !H.length) return {};
+  const zt: Record<number, number> = {};
+  let tot = 0;
+  const pts: { t: number; dt: number; h: number; v: number }[] = [];
+  for (let i = 0; i < T.length - 1; i++) {
+    const dt = T[i + 1] - T[i];
+    if (!(dt > 0 && dt <= 30)) continue;
+    const h = H[i], v = V[i] ?? 0;
+    if (h > 0 && zonasFc?.length) {
+      const z = zonasFc.find((zz) => h >= zz.min && (zz.max == null || h <= zz.max)) || (h < zonasFc[0].min ? zonasFc[0] : zonasFc[zonasFc.length - 1]);
+      zt[z.zona] = (zt[z.zona] || 0) + dt; tot += dt;
+    }
+    if (T[i] >= 300 && v > 1.2 && h > 60) pts.push({ t: T[i], dt, h, v });
+  }
+  const zonas = tot && zonasFc ? zonasFc.map((z) => ({ zona: z.zona, min: z.min, max: z.max, tempo_s: Math.round(zt[z.zona] || 0), pct: Math.round((100 * (zt[z.zona] || 0)) / tot) })) : null;
+  let metades = null, desacoplamento = null;
+  if (pts.length > 20) {
+    const meio = (pts[0].t + pts[pts.length - 1].t) / 2;
+    const m = [{ v: 0, h: 0, d: 0 }, { v: 0, h: 0, d: 0 }];
+    for (const p of pts) { const k = p.t < meio ? 0 : 1; m[k].v += p.v * p.dt; m[k].h += p.h * p.dt; m[k].d += p.dt; }
+    if (m[0].d && m[1].d) {
+      const a = m.map((x) => ({ v: x.v / x.d, h: x.h / x.d }));
+      metades = a.map((x) => ({ pace: Math.round(1000 / x.v), fc: Math.round(x.h) }));
+      const ef1 = a[0].v / a[0].h, ef2 = a[1].v / a[1].h;
+      desacoplamento = Math.round(((ef1 - ef2) / ef1) * 1000) / 10;
+    }
+  }
+  return { zonas, metades, desacoplamento };
+}
+
 async function sincronizar(userId: string, dias = 21) {
   const { perfil, chave, atleta } = await contexto(userId);
   if (!chave || !atleta || !perfil) throw new Error("Conecte o Intervals.icu em Configurações.");
@@ -134,8 +170,10 @@ async function sincronizar(userId: string, dias = 21) {
   const lista = await icu(chave, `/athlete/${atleta}/activities?oldest=${inicio}&newest=${hoje}`);
   const corridas = (lista || []).filter((a: any) => /run/i.test(a.type || "") && Number(a.distance) > 0);
 
-  const { data: existentes } = await admin.from("corrida_atividades").select("id, intervals_activity_id").eq("user_id", userId).gte("data", inicio);
-  const jaTem = new Set((existentes || []).map((e) => e.intervals_activity_id));
+  const { data: existentes } = await admin.from("corrida_atividades").select("id, intervals_activity_id, treino_id, extras").eq("user_id", userId).gte("data", inicio);
+  // atividades já salvas sem os dados extras são reprocessadas
+  const jaTem = new Set((existentes || []).filter((e) => e.extras).map((e) => e.intervals_activity_id));
+  const treinoAnterior = new Map((existentes || []).map((e) => [e.intervals_activity_id, e.treino_id]));
   const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", inicio).lte("data", hoje);
   const usados = new Set<string>();
   const novos: any[] = [];
@@ -148,11 +186,27 @@ async function sincronizar(userId: string, dias = 21) {
       intervalos = (det?.icu_intervals || []).map(normalizarIntervalo);
     } catch (_) { /* sem intervalos */ }
     const data = String(a.start_date_local).slice(0, 10);
+    const tAnt = treinoAnterior.get(String(a.id));
     const treino =
+      (tAnt ? (treinos || []).find((t) => t.id === tAnt) : null) ||
       (treinos || []).find((t) => !usados.has(t.id) && t.intervals_event_id && String(a.paired_event_id) === t.intervals_event_id) ||
       (treinos || []).find((t) => !usados.has(t.id) && t.data === data && t.status !== "realizado");
     if (treino) usados.add(treino.id);
 
+    let det: any = a;
+    try { det = { ...a, ...(await icu(chave, `/activity/${a.id}`)) }; } catch (_) { /* usa o resumo */ }
+    const an: any = await analisarStreams(chave, String(a.id), perfil.zonas_fc);
+    const extras = {
+      temp_media: det.average_temp ?? null, temp_max: det.max_temp ?? null,
+      elev_ganho: det.total_elevation_gain ?? null,
+      cadencia_spm: det.average_cadence ? Math.round(det.average_cadence * 2) : null,
+      passada_m: det.average_stride ? Math.round(det.average_stride * 100) / 100 : null,
+      gap_pace: det.gap ? Math.round(1000 / det.gap) : null,
+      calorias: det.calories ?? null, carga: det.icu_training_load ?? null, trimp: det.trimp ? Math.round(det.trimp) : null,
+      rpe: det.icu_rpe ?? null, sensacao: det.feel ?? null, recuperacao_fc: det.icu_hrr?.hrr ?? null,
+      fc_max_atleta: det.athlete_max_hr ?? null, dispositivo: det.device_name ?? null,
+      zonas: an.zonas ?? null, metades: an.metades ?? null,
+    };
     const atividade = {
       user_id: userId, intervals_activity_id: String(a.id), treino_id: treino?.id ?? null, data,
       inicio: a.start_date ?? null, nome: a.name ?? null, tipo: a.type ?? null,
@@ -161,7 +215,8 @@ async function sincronizar(userId: string, dias = 21) {
       fc_media: a.average_heartrate ? Math.round(a.average_heartrate) : null,
       fc_max: a.max_heartrate ? Math.round(a.max_heartrate) : null,
       cadencia: a.average_cadence ?? null, carga: a.icu_training_load ?? null, intervalos,
-      desacoplamento: typeof a.decoupling === "number" ? Math.round(a.decoupling * 10) / 10 : null,
+      desacoplamento: an.desacoplamento ?? (typeof det.decoupling === "number" ? Math.round(det.decoupling * 10) / 10 : null),
+      extras,
     };
     const { data: salvo, error } = await admin.from("corrida_atividades").upsert(atividade, { onConflict: "user_id,intervals_activity_id" }).select().single();
     if (error) throw error;

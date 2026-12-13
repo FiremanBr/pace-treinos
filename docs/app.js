@@ -496,8 +496,34 @@ function cardZonasPerfil(p) {
   </div>`;
 }
 
+function extrasHtml(a) {
+  const x = a.extras || {};
+  const it = (rot, v) => (v == null || v === '' ? '' : `<div class="zona"><span>${rot}</span><b>${v}</b></div>`);
+  const grade = [
+    it('Temperatura', x.temp_media != null ? `${Math.round(x.temp_media)} °C${x.temp_max != null ? ` (máx. ${Math.round(x.temp_max)})` : ''}` : null),
+    it('Elevação', x.elev_ganho != null ? `+${Math.round(x.elev_ganho)} m` : null),
+    it('Cadência', x.cadencia_spm ? `${x.cadencia_spm} ppm` : null),
+    it('Passada', x.passada_m ? `${br1(x.passada_m).replace(',0', '')} m` : null),
+    it('Ritmo ajustado ao relevo', x.gap_pace ? `${fmtPace(x.gap_pace)}/km` : null),
+    it('Carga (Intervals)', x.carga ?? null),
+    it('Esforço percebido', x.rpe ? `${x.rpe}/10` : null),
+    it('Recuperação da FC', x.recuperacao_fc ? `−${x.recuperacao_fc} bpm em 1 min` : null),
+    it('Calorias', x.calorias ? `${x.calorias} kcal` : null),
+  ].join('');
+  const met = x.metades?.length === 2 ? `<h4 style="margin:16px 0 6px">1ª metade × 2ª metade</h4>
+    <table class="reps"><thead><tr><th></th><th>Pace</th><th>FC média</th></tr></thead><tbody>
+      ${x.metades.map((m, i) => `<tr><td>${i + 1}ª</td><td>${fmtPace(m.pace)}/km</td><td>${m.fc} bpm</td></tr>`).join('')}
+    </tbody></table>` : '';
+  const voltas = (a.intervalos || []).filter((i) => i.tipo === 'WORK' && i.dist_m > 300 && i.pace_s_km);
+  const parciais = voltas.length >= 2 && !(a.fb?.detalhes?.reps?.length) ? `<h4 style="margin:16px 0 6px">Parciais</h4>
+    <div class="scroll"><table class="reps"><thead><tr><th>#</th><th>Dist.</th><th>Pace</th><th>FC</th><th>FC máx.</th></tr></thead><tbody>
+      ${voltas.map((v, i) => `<tr><td>${i + 1}</td><td>${(v.dist_m / 1000).toFixed(2).replace('.', ',')} km</td><td>${fmtPace(v.pace_s_km)}</td><td>${v.fc_media ?? '—'}</td><td>${v.fc_max ?? '—'}</td></tr>`).join('')}
+    </tbody></table></div>` : '';
+  return (grade ? `<div class="grade2" style="margin-top:8px">${grade}</div>` : '') + met + parciais;
+}
+
 function zonasHtml(a) {
-  const reg = S.zonas.find((z) => z.atividade_id === a.id) || S.zonas.find((z) => !z.atividade_id && z.data === a.data);
+  const reg = a.extras?.zonas?.length ? { zonas: a.extras.zonas } : S.zonas.find((z) => z.atividade_id === a.id) || S.zonas.find((z) => !z.atividade_id && z.data === a.data);
   if (!reg) return `<label class="upload" style="margin-top:12px"><input type="file" accept="image/*" data-print="zonas"><b>📷 Adicionar print das zonas de FC</b><span>Garmin Connect › corrida › Gráficos</span></label>`;
   const cores = ['#9aa4b4', '#6fb3ff', '#3ccf8e', '#ffb547', '#ff5d6c'];
   const zs = reg.zonas || [];
@@ -505,7 +531,7 @@ function zonasHtml(a) {
   return `<h4 style="margin:16px 0 6px">Tempo em zonas de FC</h4>
     <div class="zonas-barra">${zs.map((z) => `<i style="width:${z.pct || 0}%;background:${cores[z.zona - 1]}" title="Zona ${z.zona}"></i>`).join('')}</div>
     <div class="zonas" style="margin-top:8px">${zs.slice().reverse().map((z) => `<div class="zona"><span><b style="color:${cores[z.zona - 1]}">●</b> Zona ${z.zona} · ${z.min}${z.max ? `–${z.max}` : '+'}</span><b>${z.tempo_s != null ? fmtTempo(z.tempo_s) : '—'} · ${z.pct ?? '—'}%</b></div>`).join('')}</div>
-    <p class="pequeno" style="margin:8px 0 0">${acima > 25 ? `⚠️ ${acima}% do tempo acima da zona 2: boa parte da corrida contou como aeróbico alto no Garmin.` : `✅ ${100 - acima}% do tempo nas zonas 1–2.`}</p>`;
+    ${a.fb?.detalhes?.pct_acima_z2 != null ? '' : `<p class="pequeno" style="margin:8px 0 0">${acima > 25 ? `⚠️ ${acima}% do tempo acima da zona 2: boa parte da corrida contou como aeróbico alto no Garmin.` : `✅ ${100 - acima}% do tempo nas zonas 1–2.`}</p>`}`;
 }
 
 // ---------- sheets ----------
@@ -558,6 +584,7 @@ function sheetAtividade(id) {
       ${reps.map((r) => `<tr><td>${r.n}</td><td>${r.dist_m} m</td><td>${fmtTempo(r.tempo_s)}</td><td>${fmtPace(r.pace)}</td><td>${r.fc ?? '—'}</td><td class="s-${r.status}">${stTxt[r.status]}</td></tr>`).join('')}
       </tbody></table><div class="ref">Faixa-alvo: ${fmtPace(fb.detalhes.alvo.min)}–${fmtPace(fb.detalhes.alvo.max)}/km</div>` : ''}
     ${a.desacoplamento != null ? `<div class="zona" style="margin-top:8px"><span>Desacoplamento (ritmo × FC)</span><b style="color:${a.desacoplamento < 5 ? 'var(--ok)' : a.desacoplamento <= 10 ? 'var(--alerta)' : 'var(--erro)'}">${br1(a.desacoplamento)}%</b></div>` : ''}
+    ${extrasHtml(a)}
     ${zonasHtml(a)}
     ${fb.sugestao ? `<div class="sugestao" style="margin-top:14px">💡 <b>Próximo passo:</b> ${esc(fb.sugestao)}</div>` : ''}
     ${vs && vs > Number(S.perfil.vdot) ? `<button class="btn prim cheio" style="margin-top:12px" data-vdot="${vs}">Atualizar VDOT para ${br1(vs)}</button>` : ''}
