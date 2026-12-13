@@ -19,7 +19,8 @@ export function textoIntervals(estrutura, nota) {
     linhas.push(sec.reps > 1 ? `${sec.secao} ${sec.reps}x` : sec.secao);
     for (const p of sec.passos) {
       const qt = p.dist_m ? km(p.dist_m) : dur(p.tempo_s);
-      const alvo = p.min && p.max ? ` ${fmtPace(p.max)}-${fmtPace(p.min)}/km Pace` : '';
+      // FC: o Intervals.icu não aceita bpm absoluto; "Z2 HR" usa a zona 2 de FC do atleta
+      const alvo = p.zona === 'Z2' ? ' Z2 HR' : p.min && p.max ? ` ${fmtPace(p.max)}-${fmtPace(p.min)}/km Pace` : '';
       linhas.push(`- ${qt}${alvo}`);
     }
     linhas.push('');
@@ -30,7 +31,7 @@ export function textoIntervals(estrutura, nota) {
 // Texto curto para a tela
 export function resumoPasso(p) {
   const qt = p.dist_m ? (p.dist_m >= 1000 ? km(p.dist_m).replace('km', ' km') : `${p.dist_m} m`) : dur(p.tempo_s).replace('m', ' min ').replace('s', ' s').trim();
-  const alvo = p.min && p.max ? `${fmtPace(p.min)}–${fmtPace(p.max)}/km` : '';
+  const alvo = p.zona === 'Z2' ? `FC ≤ ${p.fc_max} bpm` : p.min && p.max ? `${fmtPace(p.min)}–${fmtPace(p.max)}/km` : '';
   return { qt, alvo, nota: p.nota || '' };
 }
 

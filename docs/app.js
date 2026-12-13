@@ -1,7 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } from './vdot.js';
-import { gerarBloco } from './plano.js';
+import { gerarBloco, treinoAerobicoBaixo, avaliarCarga, distanciaEstimada, REFERENCIAS } from './plano.js';
 import { resumoPasso } from './estrutura.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -9,7 +9,7 @@ const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
 
-const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], ocupado: false };
+const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, ocupado: false };
 
 const TIPOS = {
   leve: { nome: 'Leve', ic: '🟢' }, tiros: { nome: 'Tiros', ic: '⚡' }, limiar: { nome: 'Limiar', ic: '🔥' },
@@ -68,15 +68,96 @@ async function carregar() {
   }
   S.perfil = perfil;
   const desde = somarDias(hoje(), -120);
-  const [{ data: treinos }, { data: atividades }] = await Promise.all([
+  const [{ data: treinos }, { data: atividades }, { data: cargas }] = await Promise.all([
     sb.from('corrida_treinos').select('*').gte('data', desde).order('data'),
     sb.from('corrida_atividades').select('*, corrida_feedbacks(*)').gte('data', desde).order('data', { ascending: false }).order('inicio', { ascending: false }),
+    sb.from('corrida_carga').select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).limit(1),
   ]);
+  S.carga = cargas?.[0] || null;
   S.treinos = treinos || [];
   S.atividades = (atividades || []).map((a) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
 }
 
 const conectado = () => !!S.perfil?.intervals_athlete_id;
+const fcZ2 = () => S.perfil?.fc_z2_max || 142;
+// carga vale para a segunda seguinte se foi lançada nos últimos 7 dias
+const cargaRecente = () => (S.carga && S.carga.data >= somarDias(hoje(), -7) ? S.carga : null);
+const NIVEL_CARGA = {
+  muito_baixo: { txt: 'Aeróbico baixo muito defasado', cor: 'var(--erro)' },
+  baixo: { txt: 'Aeróbico baixo em defasagem', cor: 'var(--alerta)' },
+  ok: { txt: 'Aeróbico baixo equilibrado', cor: 'var(--ok)' },
+  acima: { txt: 'Aeróbico baixo acima do ideal', cor: 'var(--info)' },
+  sem_dados: { txt: 'Sem carga lançada', cor: 'var(--tx3)' },
+};
+
+// Recalcula a próxima segunda (aeróbico baixo) com a carga mais recente e reenvia ao Garmin
+async function recalcularSegunda() {
+  const t = S.treinos.find((x) => x.tipo === 'leve' && dt(x.data).getDay() === 1 && x.data >= hoje() && x.status !== 'realizado');
+  if (!t) return null;
+  const gen = treinoAerobicoBaixo({ z: zonasDePace(Number(S.perfil.vdot)), fcZ2: fcZ2(), carga: cargaRecente(), semana: t.semana || 1 });
+  const { error } = await sb.from('corrida_treinos').update({
+    titulo: gen.titulo, porque: gen.porque, estrutura: gen.estrutura, distancia_m: distanciaEstimada(gen.estrutura),
+    referencia: [REFERENCIAS.E, REFERENCIAS.FC].join('\n'),
+  }).eq('id', t.id);
+  if (error) throw error;
+  if (conectado() && (t.intervals_event_id || t.data <= somarDias(hoje(), 7))) await api('enviar', { ids: [t.id] });
+  return { ...t, titulo: gen.titulo };
+}
+
+function cardCarga() {
+  const c = S.carga;
+  const av = avaliarCarga(cargaRecente());
+  const n = NIVEL_CARGA[av.nivel];
+  const barra = (rot, v, cor) => {
+    const tot = c ? (Number(c.anaerobico || 0) + Number(c.aerobico_alto || 0) + Number(c.aerobico_baixo || 0)) || 1 : 1;
+    return `<div class="carga-linha"><span>${rot}</span><div class="carga-barra"><i style="width:${Math.round((Number(v || 0) / tot) * 100)}%;background:${cor}"></i></div><b class="num">${v ?? '—'}</b></div>`;
+  };
+  return `<div class="card"><div class="linha entre"><h2 style="margin:0">Carga de treinamento (Garmin)</h2>
+      <span class="chip" style="--c:${n.cor}">${n.txt}</span></div>
+    ${c ? `<div class="carga" style="margin-top:12px">
+        ${barra('Anaeróbico', c.anaerobico, 'var(--prova)')}
+        ${barra('Aeróbico alto', c.aerobico_alto, 'var(--limiar)')}
+        ${barra('Aeróbico baixo', c.aerobico_baixo, 'var(--longo)')}
+      </div>
+      <div class="muted pequeno" style="margin-top:8px">Lançada em ${dataCurta(c.data)}${c.ab_min ? ` · faixa ideal do aeróbico baixo ${c.ab_min}–${c.ab_max ?? '?'}` : ''}${!cargaRecente() ? ' · <b>desatualizada</b>' : ''}</div>`
+    : '<p class="muted pequeno" style="margin:10px 0 0">Lance os números do Garmin Connect no fim de semana. O treino de segunda se ajusta ao seu aeróbico baixo.</p>'}
+    <button class="btn prim cheio" style="margin-top:12px" data-acao="carga">Lançar carga da semana</button>
+  </div>`;
+}
+
+function sheetCarga() {
+  const c = S.carga || {};
+  abrirSheet(`<h3 style="font-size:22px">Carga de treinamento</h3>
+    <p class="muted pequeno" style="margin-top:4px">No Garmin Connect: <b>Desempenho → Status de treinamento → Foco de carga</b>. Copie os três números e, se aparecer, a faixa ideal do aeróbico baixo.</p>
+    <form class="form" id="form-carga">
+      <div class="grade2">
+        <label class="campo">Anaeróbico<input name="an" inputmode="numeric" value="${c.anaerobico ?? ''}"></label>
+        <label class="campo">Aeróbico alto<input name="aa" inputmode="numeric" value="${c.aerobico_alto ?? ''}"></label>
+      </div>
+      <label class="campo">Aeróbico baixo<input name="ab" inputmode="numeric" required value="${c.aerobico_baixo ?? ''}"></label>
+      <div class="grade2">
+        <label class="campo">Faixa ideal: mínimo<input name="min" inputmode="numeric" value="${c.ab_min ?? ''}" placeholder="opcional"></label>
+        <label class="campo">Faixa ideal: máximo<input name="max" inputmode="numeric" value="${c.ab_max ?? ''}" placeholder="opcional"></label>
+      </div>
+      <p class="ref" style="margin:0">Sem a faixa ideal, a plataforma estima a defasagem pela proporção do aeróbico baixo na carga total.</p>
+      <button class="btn prim">Salvar e ajustar a segunda</button>
+    </form>`);
+  const f = document.getElementById('form-carga');
+  const num = (v) => (String(v).trim() === '' ? null : Number(String(v).replace(/\D/g, '')));
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    comCarga(f.querySelector('button'), async () => {
+      const reg = { user_id: S.sessao.user.id, data: hoje(), anaerobico: num(f.an.value), aerobico_alto: num(f.aa.value), aerobico_baixo: num(f.ab.value), ab_min: num(f.min.value), ab_max: num(f.max.value) };
+      if (reg.aerobico_baixo == null) throw new Error('Informe o aeróbico baixo.');
+      const { data, error } = await sb.from('corrida_carga').insert(reg).select().single();
+      if (error) throw error;
+      S.carga = data;
+      const seg = await recalcularSegunda();
+      fecharSheet(); await carregar(); render();
+      toast(seg ? `Segunda ajustada: ${seg.titulo}${conectado() ? ' · enviada ao Garmin' : ''}.` : 'Carga salva. A próxima segunda gerada já usa esses números.');
+    });
+  });
+}
 const treinoDoDia = (iso) => S.treinos.filter((t) => t.data === iso);
 const atividadeDoTreino = (id) => S.atividades.find((a) => a.treino_id === id);
 
@@ -166,6 +247,7 @@ function telaHoje() {
     ${conexaoHtml}
     <div class="semana">${semana}</div>
     ${heroHtml}
+    ${cardCarga()}
     ${fbHtml}
     ${metaHtml}
   </main>`;
@@ -231,6 +313,7 @@ function telaPerfil() {
   <main>
     <div class="card"><h2>Conexão Garmin (via Intervals.icu)</h2>
       ${conectado() ? `<div class="conectado">✓ Conectado como ${esc(p.intervals_nome || p.intervals_athlete_id)} (${esc(p.intervals_athlete_id)})</div>
+        <p class="ref">Os treinos de aeróbico baixo vão para o relógio com alvo na <b>zona 2 de FC</b>. Confira se a sua zona 2 termina em ${p.fc_z2_max || 142} bpm no Garmin e no Intervals.icu (Configurações → Corrida → Zonas de FC).</p>
         <label class="toggle" style="margin-top:12px"><span>Enviar treinos automaticamente (próximos 7 dias)</span><input type="checkbox" id="envio_auto" ${p.envio_auto ? 'checked' : ''}></label>
         <div class="acoes"><button class="btn peq" data-acao="sync">↻ Sincronizar agora</button><button class="btn peq perigo" data-acao="desconectar">Desconectar</button></div>`
       : `<ol class="passos-con">
@@ -266,6 +349,7 @@ function telaPerfil() {
           <label class="campo">Data da prova-alvo<input name="meta_data" type="date" value="${p.meta_data || ''}"></label>
           <label class="campo">Teto FC no longo<input name="teto" value="${p.fc_teto_longo || 152}" inputmode="numeric"></label>
           <label class="campo">FC de repouso<input name="rep" value="${p.fc_repouso || ''}" inputmode="numeric"></label>
+          <label class="campo">FC máx. da zona 2<input name="z2" value="${p.fc_z2_max || 142}" inputmode="numeric"></label>
         </div>
         <label class="campo">Seu nome<input name="nome" value="${esc(p.nome || '')}"></label>
         <button class="btn prim">Salvar</button>
@@ -352,7 +436,7 @@ function sheetNovoBloco() {
     </form>`);
   const f = document.getElementById('form-bloco');
   const previa = () => {
-    const ts = gerarBloco({ vdot: Number(S.perfil.vdot), inicioSegunda: segundaDe(f.inicio.value || proxSegunda()), bloco: Number(f.bloco.value) || 1, semanaTipo: S.perfil.semana_tipo, tetoFc: S.perfil.fc_teto_longo });
+    const ts = gerarBloco({ vdot: Number(S.perfil.vdot), inicioSegunda: segundaDe(f.inicio.value || proxSegunda()), bloco: Number(f.bloco.value) || 1, semanaTipo: S.perfil.semana_tipo, tetoFc: S.perfil.fc_teto_longo, fcZ2: fcZ2(), carga: cargaRecente() });
     document.getElementById('previa').innerHTML = `<div class="lista" style="max-height:260px;overflow:auto">${ts.map((t) => `<div class="linha entre pequeno" style="padding:6px 2px;border-bottom:1px solid var(--linha)"><span>${dataCurta(t.data)}</span><span>${chipTipo(t.tipo)}</span><b style="flex:1;text-align:right">${esc(t.titulo)}</b></div>`).join('')}</div>`;
     return ts;
   };
@@ -478,7 +562,7 @@ function ligarFormsPerfil() {
     e.preventDefault();
     comCarga(fm.querySelector('button'), () => salvarPerfil({
       meta_tempo_s: lerTempo(fm.meta.value) || null, meta_data: fm.meta_data.value || null,
-      fc_teto_longo: Number(fm.teto.value) || 152, fc_repouso: Number(fm.rep.value) || null, nome: fm.nome.value.trim() || null,
+      fc_teto_longo: Number(fm.teto.value) || 152, fc_z2_max: Number(fm.z2.value) || 142, fc_repouso: Number(fm.rep.value) || null, nome: fm.nome.value.trim() || null,
     }));
   });
   const fs = document.getElementById('form-semana');
@@ -535,6 +619,7 @@ document.addEventListener('click', (e) => {
   if (el.dataset.vdot) return comCarga(el, async () => { await salvarPerfil({ vdot: Number(el.dataset.vdot) }, `VDOT atualizado para ${br1(el.dataset.vdot)}. Gere o próximo bloco com os novos paces.`); fecharSheet(); });
   const acao = el.dataset.acao;
   if (acao === 'novo-bloco') return sheetNovoBloco();
+  if (acao === 'carga') return sheetCarga();
   if (acao === 'nova-prova') return sheetProva(false);
   if (acao === 'novo-avulso') return sheetProva(true);
   if (acao === 'sync') {

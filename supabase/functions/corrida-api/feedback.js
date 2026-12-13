@@ -53,12 +53,17 @@ export function gerarFeedback({ treino, atividade, perfil }) {
     return { nota: null, resumo: `Atividade sem treino planejado (${zona}).`, pontos, sugestao: 'Registrada para o histórico de carga. Sem ajuste no plano.', detalhes };
   }
 
+  // treino guiado por FC (aeróbico baixo): volume medido em tempo
+  const passoFc = (treino.estrutura || []).flatMap((s) => s.passos).find((p) => p.zona === 'Z2');
+  const tempoPlan = passoFc ? (treino.estrutura || []).reduce((t, s) => t + s.passos.reduce((u, p) => u + (p.tempo_s || 0), 0) * (s.reps || 1), 0) : 0;
   const distPlan = treino.distancia_m || 0;
-  const cumprimento = distPlan ? Math.min(1, atividade.distancia_m / distPlan) : 1;
+  const cumprimento = tempoPlan ? Math.min(1, atividade.tempo_mov_s / tempoPlan)
+    : distPlan ? Math.min(1, atividade.distancia_m / distPlan) : 1;
   detalhes.cumprimento = Math.round(cumprimento * 100);
-  if (cumprimento >= 0.95) add('ok', `Volume cumprido: ${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km.`);
-  else if (cumprimento >= 0.8) add('info', `Volume parcial: ${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km (${detalhes.cumprimento}%).`);
-  else add('alerta', `Volume abaixo do planejado: ${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km (${detalhes.cumprimento}%).`);
+  const feito = tempoPlan ? `${Math.round(atividade.tempo_mov_s / 60)} de ${Math.round(tempoPlan / 60)} min` : `${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km`;
+  if (cumprimento >= 0.95) add('ok', `Volume cumprido: ${feito}.`);
+  else if (cumprimento >= 0.8) add('info', `Volume parcial: ${feito} (${detalhes.cumprimento}%).`);
+  else add('alerta', `Volume abaixo do planejado: ${feito} (${detalhes.cumprimento}%).`);
 
   let nota, resumo, sugestao;
 
@@ -146,6 +151,25 @@ export function gerarFeedback({ treino, atividade, perfil }) {
   // ---------- leve / longo / livre ----------
   const p = atividade.pace_s_km;
   let notaPace = 1, notaFc = 1;
+  if (passoFc) {
+    const cap = passoFc.fc_max || perfil.fc_z2_max || 142;
+    detalhes.fc_teto = cap;
+    add('info', `Pace médio ${fmtPace(p)}/km (referência apenas, o alvo era a FC).`);
+    if (!atividade.fc_media) add('alerta', 'Sem dados de FC nesta corrida: não dá para avaliar o aeróbico baixo.');
+    else if (atividade.fc_media > cap) { notaFc = 0.4; add('alerta', `FC média ${atividade.fc_media} bpm, acima do teto de ${cap} bpm. A sessão saiu do aeróbico baixo.`); }
+    else if (atividade.fc_max && atividade.fc_max > cap + 8) { notaFc = 0.85; add('info', `FC média ${atividade.fc_media} bpm dentro do teto, mas com picos até ${atividade.fc_max} bpm (subidas ou final acelerado).`); }
+    else add('ok', `FC média ${atividade.fc_media} bpm, abaixo do teto de ${cap} bpm: aeróbico baixo de verdade.`);
+    nota = Math.round(50 * cumprimento + 50 * notaFc);
+    const alertas = pontos.some((x) => x.tipo === 'alerta');
+    const acima = atividade.fc_media > cap;
+    resumo = acima ? 'Volume feito, mas com FC acima da zona 2.' : cumprimento < 0.8 ? 'FC no lugar certo, mas tempo abaixo do planejado.'
+      : !alertas && notaFc === 1 ? 'Aeróbico baixo bem executado.' : 'Aeróbico baixo com ressalvas.';
+    sugestao = acima ? `Na próxima, comece mais devagar e caminhe sempre que passar de ${cap} bpm. No início parece lento demais, e é assim mesmo.`
+      : cumprimento < 0.8 ? 'Tente completar o tempo, nem que seja caminhando parte dele. O que conta aqui é o tempo na zona 2.'
+      : notaFc < 1 ? `Nas subidas, caminhe para não passar de ${cap} bpm.`
+      : 'Perfeito. Lance a carga do Garmin no fim de semana para a próxima segunda se ajustar.';
+    return { nota: Math.max(0, Math.min(100, nota)), resumo, pontos, sugestao, detalhes };
+  }
   if (p < z.E.min - 5) {
     notaPace = 0.5;
     add('alerta', `Pace médio ${fmtPace(p)}/km, mais rápido que o leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km). Leve rápido demais rouba recuperação dos treinos fortes.`);

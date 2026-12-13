@@ -5,12 +5,12 @@ const add = (n) => { const d = new Date(H + 'T12:00:00'); d.setDate(d.getDate() 
 const db = window.__DB || {
   corrida_perfil: [{ user_id: uid, nome: 'José Luiz', vdot: 41.6, prova_ref_dist_m: 5000, prova_ref_tempo_s: 1399, meta_tempo_s: 1319, fc_teto_longo: 152,
     semana_tipo: { 1: 'leve', 2: 'tiros', 4: 'limiar', 6: 'longo' }, intervals_athlete_id: window.__CONECTADO ? 'i123456' : null, intervals_nome: 'José Luiz', envio_auto: true, ultima_sync: new Date().toISOString() }],
-  corrida_treinos: [], corrida_atividades: [],
+  corrida_treinos: [], corrida_atividades: [], corrida_carga: [],
 };
 window.__DB = db;
 class Q {
   constructor(t) { this.t = t; this.f = []; this.op = 'select'; this.payload = null; this.um = false; }
-  select() { return this; } order() { return this; }
+  select() { return this; } order() { return this; } limit() { return this; }
   eq(c, v) { this.f.push((r) => r[c] == v); return this; }
   gte(c, v) { this.f.push((r) => r[c] >= v); return this; }
   in(c, v) { this.f.push((r) => v.includes(r[c])); return this; }

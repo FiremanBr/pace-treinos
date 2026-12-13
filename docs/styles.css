@@ -146,3 +146,9 @@ ol.passos-con b { color: var(--tx); }
 .login .marca span { color: var(--acento); }
 .spin { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: gira .7s linear infinite; display: inline-block; }
 @keyframes gira { to { transform: rotate(360deg); } }
+
+.carga { display: grid; gap: 8px; }
+.carga-linha { display: grid; grid-template-columns: 110px 1fr 44px; align-items: center; gap: 10px; font-size: 14px; }
+.carga-linha b { text-align: right; }
+.carga-barra { height: 10px; border-radius: 6px; background: var(--bg2); overflow: hidden; }
+.carga-barra i { display: block; height: 100%; border-radius: 6px; }
