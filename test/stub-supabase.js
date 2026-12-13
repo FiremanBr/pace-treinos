@@ -17,6 +17,7 @@ class Q {
   maybeSingle() { this.um = true; return this; }
   insert(p) { this.op = 'insert'; this.payload = p; return this; }
   update(p) { this.op = 'update'; this.payload = p; return this; }
+  upsert(p) { this.op = 'insert'; this.payload = p; return this; }
   delete() { this.op = 'delete'; return this; }
   then(res) {
     const tab = db[this.t] ||= [];

@@ -1,7 +1,9 @@
 // corrida-api — integração Plataforma de Treinos ⇄ Intervals.icu ⇄ Garmin
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { gerarFeedback, FB_VERSAO } from "./feedback.js";
-import { adaptarSemana } from "./adaptar.js";
+import { adaptarSemana, situacaoCarga } from "./adaptar.js";
+import { analisarAmplo, textoNotificacao } from "./analise.js";
+import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -174,6 +176,8 @@ async function sincronizar(userId: string, dias = 21) {
   const { data: existentes } = await admin.from("corrida_atividades").select("id, intervals_activity_id, treino_id, extras").eq("user_id", userId).gte("data", inicio);
   // atividades já salvas sem os dados extras são reprocessadas
   const jaTem = new Set((existentes || []).filter((e) => e.extras).map((e) => e.intervals_activity_id));
+  const existia = new Set((existentes || []).map((e) => e.intervals_activity_id));
+  const paraNotificar: string[] = [];
   const treinoAnterior = new Map((existentes || []).map((e) => [e.intervals_activity_id, e.treino_id]));
   const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", inicio).lte("data", hoje);
   const usados = new Set<string>();
@@ -224,6 +228,7 @@ async function sincronizar(userId: string, dias = 21) {
     const fb = gerarFeedback({ treino, atividade: salvo, perfil });
     await admin.from("corrida_feedbacks").upsert({ user_id: userId, atividade_id: salvo.id, treino_id: treino?.id ?? null, ...fb }, { onConflict: "atividade_id" });
     if (treino) await admin.from("corrida_treinos").update({ status: "realizado" }).eq("id", treino.id);
+    if (!existia.has(String(a.id))) paraNotificar.push(salvo.id);
     novos.push({ data, nome: a.name, treino: treino?.titulo ?? null, nota: fb.nota, resumo: fb.resumo });
   }
 
@@ -247,8 +252,10 @@ async function sincronizar(userId: string, dias = 21) {
       enviados = Object.values(r.resultado).filter((v) => v === "ok").length;
     }
   }
+  let notificados = 0;
+  if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados };
+  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados };
 }
 
 // feedbacks gerados por uma versão antiga do motor são refeitos com os dados já salvos
@@ -296,6 +303,71 @@ async function adaptarServidor(userId: string, perfil: any) {
   return mud.length;
 }
 
+// ---------------- notificações (Web Push) ----------------
+async function enviarPush(userId: string, payload: Record<string, unknown>, assinaturas?: any[]) {
+  const { data: sis } = await admin.from("corrida_sistema").select("vapid_publico, vapid_privado").eq("id", 1).single();
+  if (!sis?.vapid_privado) throw new Error("Chaves de notificação não configuradas.");
+  webpush.setVapidDetails("https://firemanbr.github.io/pace-treinos/", sis.vapid_publico, sis.vapid_privado);
+  const subs = assinaturas || (await admin.from("corrida_push").select("*").eq("user_id", userId)).data || [];
+  let ok = 0;
+  const falhas: string[] = [];
+  for (const s of subs) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), { TTL: 86400, urgency: "high" });
+      ok++;
+    } catch (e) {
+      const st = (e as any).statusCode;
+      falhas.push(`${st || "erro"}: ${String((e as any).body || (e as Error).message).slice(0, 120)}`);
+      if ((st === 404 || st === 410) && s.id) await admin.from("corrida_push").delete().eq("id", s.id);
+    }
+  }
+  return { ok, falhas };
+}
+
+// análise completa das corridas novas + notificação (só das feitas nos últimos 2 dias)
+async function analisarENotificar(userId: string, perfil: any, ids: string[]) {
+  const hoje = hojeBR();
+  const desde = somarDias(hoje, -120);
+  const [{ data: ats }, { data: treinos }, { data: cargas }] = await Promise.all([
+    admin.from("corrida_atividades").select("*, corrida_feedbacks(*)").eq("user_id", userId).gte("data", desde).order("data", { ascending: false }).order("inicio", { ascending: false }),
+    admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_carga").select("*").eq("user_id", userId).gte("data", somarDias(hoje, -10)).order("data", { ascending: false }).limit(1),
+  ]);
+  const tipoDe = (x: any) => (treinos || []).find((t: any) => t.id === x.treino_id)?.tipo || x.fb?.detalhes?.tipo_inferido || "livre";
+  const lista = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }))
+    .map((a: any) => ({ ...a, tipo: tipoDe(a) }));
+  const proximos = (treinos || []).slice().sort((p: any, q: any) => p.data.localeCompare(q.data));
+  const situacao = situacaoCarga(cargas?.[0] || null);
+  let notificados = 0;
+  for (let i = 0; i < lista.length; i++) {
+    const a = lista[i];
+    if (!ids.includes(a.id) || !a.fb) continue;
+    const an = analisarAmplo({
+      atividade: a, fb: a.fb, perfil, treino: (treinos || []).find((t: any) => t.id === a.treino_id) || null,
+      anteriores: lista.slice(i + 1), proximos, situacao,
+    });
+    await admin.from("corrida_feedbacks").update({ detalhes: { ...(a.fb.detalhes || {}), analise: an } }).eq("id", a.fb.id);
+    if (a.data >= somarDias(hoje, -2) && !a.fb.notificado_em) {
+      const tx = textoNotificacao(an);
+      const r = await enviarPush(userId, { titulo: tx.titulo, corpo: tx.corpo, url: `./#atividade=${a.id}`, tag: `corrida-${a.id}` });
+      if (r.ok) { notificados++; await admin.from("corrida_feedbacks").update({ notificado_em: new Date().toISOString() }).eq("id", a.fb.id); }
+    }
+  }
+  return notificados;
+}
+
+async function pushTeste(userId: string) {
+  const { data: ult } = await admin.from("corrida_atividades").select("id, data, nome, corrida_feedbacks(nota, resumo)")
+    .eq("user_id", userId).order("data", { ascending: false }).order("inicio", { ascending: false }).limit(1).maybeSingle();
+  const fb: any = ult ? (Array.isArray(ult.corrida_feedbacks) ? ult.corrida_feedbacks[0] : ult.corrida_feedbacks) : null;
+  const r = await enviarPush(userId, {
+    titulo: "🔔 Teste do Pace",
+    corpo: fb ? `Assim chega o aviso de cada corrida. Última: ${fb.resumo || ult?.nome} (nota ${fb.nota ?? "—"}). Toque para abrir a análise.` : "Notificações funcionando.",
+    url: ult ? `./#atividade=${ult.id}` : "./", tag: "teste",
+  });
+  return { ok: true, enviados: r.ok, falhas: r.falhas };
+}
+
 // ---------------- envio de arquivos do Garmin (.fit/.zip) para o Intervals.icu ----------------
 async function enviarArquivos(userId: string, arquivos: File[]) {
   const { chave, atleta } = await contexto(userId);
@@ -333,8 +405,10 @@ Deno.serve(async (req) => {
     const cronHdr = req.headers.get("x-cron-secret");
     if (cronHdr) {
       const { data: sis } = await admin.from("corrida_sistema").select("cron_secret").eq("id", 1).single();
-      if (cronHdr === (CRON_SECRET || sis?.cron_secret)) return resposta(await rotinaCron());
-      return resposta({ erro: "não autorizado" }, 401);
+      if (cronHdr !== (CRON_SECRET || sis?.cron_secret)) return resposta({ erro: "não autorizado" }, 401);
+      const corpo = await req.json().catch(() => ({}));
+      if (corpo.teste_push) return resposta(await enviarPush("", { titulo: "teste", corpo: "teste" }, [corpo.teste_push]));
+      return resposta(await rotinaCron());
     }
 
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
@@ -354,6 +428,7 @@ Deno.serve(async (req) => {
       case "enviar": return resposta(await enviarTreinos(uid, body.ids || []));
       case "excluir": return resposta(await excluirTreinos(uid, body.ids || []));
       case "sincronizar": return resposta(await sincronizar(uid, Number(body.dias) || 21));
+      case "push_teste": return resposta(await pushTeste(uid));
       default: return resposta({ erro: "Ação desconhecida." }, 400);
     }
   } catch (e) {

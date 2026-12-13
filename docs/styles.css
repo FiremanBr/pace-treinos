@@ -171,3 +171,11 @@ ol.passos-con b { color: var(--tx); }
 .carga-sit { grid-column: 2 / 4; margin-top: -6px; white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--tx2); }
 .carga-sit i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .carga-sit.sit-deficit, .carga-sit.sit-excesso { color: var(--tx); }
+
+/* análise completa */
+.analise { display: grid; gap: 10px; margin-top: 14px; }
+.analise section { background: var(--bg2); border-radius: 14px; padding: 12px 14px; }
+.analise h4 { margin: 0 0 4px; font-size: 14px; font-weight: 800; }
+.analise p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--tx); }
+.titulo-sec { margin: 18px 0 0; font-size: 15px; font-weight: 800; }
+.nova { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--acento); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; vertical-align: middle; }

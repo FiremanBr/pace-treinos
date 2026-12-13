@@ -1,14 +1,17 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, VAPID_PUBLICO } from './config.js';
 import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } from './vdot.js';
 import { gerarBloco } from './plano.js';
 import { adaptarSemana, situacaoCarga } from './adaptar.js';
 import { resumoPasso } from './estrutura.js';
+import { analisarAmplo } from './analise.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw', e));
 
 const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], adaptado: false, ocupado: false };
 
@@ -295,6 +298,26 @@ function passosHtml(estrutura, tipo) {
 }
 
 // ---------- telas ----------
+// ---------- análise completa ----------
+const tipoAtiv = (x) => S.treinos.find((t) => t.id === x.treino_id)?.tipo || x.fb?.detalhes?.tipo_inferido || 'livre';
+function analiseDe(a) {
+  if (!a?.fb) return null;
+  const i = S.atividades.indexOf(a);
+  return analisarAmplo({
+    atividade: a, fb: a.fb, perfil: S.perfil,
+    treino: S.treinos.find((t) => t.id === a.treino_id) || null,
+    anteriores: S.atividades.slice(i + 1).map((x) => ({ ...x, tipo: tipoAtiv(x) })),
+    proximos: S.treinos.filter((t) => t.data > a.data).sort((p, q) => p.data.localeCompare(q.data)),
+    situacao: situacaoCarga(cargaRecente()),
+  });
+}
+const analiseHtml = (an) => (an ? `<div class="analise">${an.secoes.map((x) => `<section><h4>${x.icone} ${esc(x.titulo)}</h4><p>${esc(x.texto)}</p></section>`).join('')}</div>` : '');
+function marcarVisto(a) {
+  if (!a?.fb || a.fb.visto_em) return;
+  a.fb.visto_em = new Date().toISOString();
+  sb.from('corrida_feedbacks').update({ visto_em: a.fb.visto_em }).eq('id', a.fb.id).then(() => {}, () => {});
+}
+
 function telaHoje() {
   const h = hoje();
   const seg = segundaDe(h);
@@ -330,13 +353,14 @@ function telaHoje() {
       <button class="btn prim" data-acao="novo-bloco">Gerar bloco de 4 semanas</button></div></div>`;
   }
 
-  const fbHtml = ultimo ? `<div class="card" data-atividade="${ultimo.id}" style="cursor:pointer">
-      <h2>Último feedback</h2>
-      <div class="linha">${notaBadge(ultimo.fb?.nota)}<div><div style="font-weight:700">${esc(ultimo.fb?.resumo || ultimo.nome || 'Atividade')}</div>
+  const anU = analiseDe(ultimo);
+  const fbHtml = ultimo ? `<div class="card card-analise">
+      <div class="linha entre"><h2 style="margin:0">Análise da última corrida</h2>${ultimo.fb && !ultimo.fb.visto_em ? '<span class="nova">nova</span>' : ''}</div>
+      <div class="linha" style="margin-top:12px">${notaBadge(ultimo.fb?.nota)}<div><div style="font-weight:800">${esc(anU?.titulo || ultimo.nome || 'Corrida')}</div>
       <div class="muted pequeno">${dataCurta(ultimo.data)} · ${km(ultimo.distancia_m)} km · ${fmtPace(ultimo.pace_s_km)}/km${ultimo.fc_media ? ` · ${ultimo.fc_media} bpm` : ''}</div></div></div>
-      ${ultimo.fb?.sugestao ? `<div class="sugestao" style="margin-top:12px">💡 ${esc(ultimo.fb.sugestao)}</div>` : ''}
+      ${analiseHtml(anU)}
+      <button class="btn cheio" style="margin-top:12px" data-atividade="${ultimo.id}">Ver dados completos da corrida</button>
     </div>` : '';
-
   const conexaoHtml = conectado() ? `<div class="linha entre pequeno muted" style="padding:0 4px">
       <span>⌚ Intervals.icu conectado${S.perfil.ultima_sync ? ` · sincronizado ${new Date(S.perfil.ultima_sync).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</span>
       <button class="btn peq" data-acao="sync">↻ Sincronizar</button></div>`
@@ -359,8 +383,8 @@ function telaHoje() {
     ${conexaoHtml}
     <div class="semana">${semana}</div>
     ${heroHtml}
-    ${cardGarmin()}
     ${fbHtml}
+    ${cardGarmin()}
     ${metaHtml}
   </main>`;
 }
@@ -407,7 +431,7 @@ function telaFeedbacks() {
       <div class="data"><span>${DIAS[d.getDay()]}</span><b>${d.getDate()}</b></div>
       <div class="corpo"><div class="tit">${esc(t?.titulo || a.nome || 'Corrida')}</div>
         <div class="muted pequeno">${km(a.distancia_m)} km · ${fmtPace(a.pace_s_km)}/km${a.fc_media ? ` · ${a.fc_media} bpm` : ''}</div>
-        <div class="pequeno" style="margin-top:2px">${esc(a.fb?.resumo || '')}</div></div>
+        <div class="pequeno" style="margin-top:2px">${a.fb && !a.fb.visto_em ? '<span class="nova">nova</span> ' : ''}${esc(a.fb?.resumo || '')}</div></div>
       ${notaBadge(a.fb?.nota, true)}
     </div>`;
   }).join('');
@@ -458,6 +482,8 @@ function telaPerfil() {
       <p class="ref">Paces de treino pelo seu nível atual, não pela meta (Daniels, 2022). Ao atualizar o VDOT, gere um novo bloco para aplicar os novos paces.</p>
     </div>
 
+    ${cardNotificacoes()}
+
     ${cardZonasPerfil(p)}
 
     <div class="card"><h2>Meta e frequência cardíaca</h2>
@@ -484,6 +510,63 @@ function telaPerfil() {
 
     <button class="btn cheio perigo" data-acao="sair">Sair</button>
   </main>`;
+}
+
+// ---------- notificações ----------
+const suportaPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const ehIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function nomeDispositivo() {
+  const u = navigator.userAgent;
+  return /Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Windows/.test(u) ? 'PC (Windows)' : /Mac/.test(u) ? 'Mac' : 'Navegador';
+}
+const b64u8 = (b) => { const p = '='.repeat((4 - (b.length % 4)) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+async function inscricaoAtual() {
+  if (!suportaPush()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function ativarPush() {
+  if (!suportaPush()) throw new Error('Este navegador não aceita notificações.');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Notificações bloqueadas. Libere as notificações deste site nas configurações do navegador e tente de novo.');
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(VAPID_PUBLICO) });
+  const j = sub.toJSON();
+  const { error } = await sb.from('corrida_push').upsert({ user_id: S.sessao.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, dispositivo: nomeDispositivo() }, { onConflict: 'endpoint' });
+  if (error) throw error;
+}
+async function desativarPush() {
+  const sub = await inscricaoAtual();
+  if (sub) { await sb.from('corrida_push').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+}
+async function atualizarCardPush() {
+  const el = document.getElementById('push-estado');
+  if (!el) return;
+  if (!suportaPush()) {
+    el.innerHTML = ehIos() && !instalado()
+      ? '<p class="muted pequeno" style="margin:0">No iPhone, as notificações só funcionam com o Pace instalado: abra este site no <b>Safari</b> → <b>Compartilhar</b> → <b>Adicionar à Tela de Início</b>. Depois abra pelo ícone e ative aqui.</p>'
+      : '<p class="muted pequeno" style="margin:0">Este navegador não aceita notificações. Use o Chrome, Edge ou Firefox.</p>';
+    return;
+  }
+  const sub = await inscricaoAtual();
+  const { data: lista } = await sb.from('corrida_push').select('id, dispositivo, endpoint, created_at').order('created_at');
+  const ativo = sub && (lista || []).some((x) => x.endpoint === sub.endpoint);
+  const perm = Notification.permission;
+  el.innerHTML = `${ativo ? '<div class="conectado">✓ Ativadas neste aparelho</div>' : perm === 'denied' ? '<p class="pequeno" style="color:var(--erro);margin:0">Notificações bloqueadas neste navegador. Libere nas configurações do site (ícone de cadeado ao lado do endereço) e volte aqui.</p>' : ''}
+    ${(lista || []).length ? `<p class="muted pequeno" style="margin:8px 0 0">Recebendo em: ${(lista || []).map((x) => esc(x.dispositivo || 'aparelho')).join(', ')}</p>` : ''}
+    <div class="acoes">
+      ${ativo ? '<button class="btn peq" data-acao="push-teste">Enviar notificação de teste</button><button class="btn peq perigo" data-acao="push-desativar">Desativar neste aparelho</button>'
+        : perm === 'denied' ? '' : '<button class="btn prim" data-acao="push-ativar">🔔 Ativar notificações neste aparelho</button>'}
+    </div>`;
+}
+function cardNotificacoes() {
+  return `<div class="card"><h2>Notificações</h2>
+    <p class="muted pequeno" style="margin:0 0 10px">Quando uma corrida chega do relógio, você recebe um aviso com a nota e o resumo; ao tocar, abre a análise completa. Ative em cada aparelho que quiser (celular e PC).</p>
+    <div id="push-estado"><p class="muted pequeno">Verificando…</p></div>
+  </div>`;
 }
 
 function cardZonasPerfil(p) {
@@ -574,6 +657,7 @@ function sheetAtividade(id) {
   const ic = { ok: '✅', alerta: '⚠️', info: 'ℹ️' };
   const stTxt = { alvo: 'no alvo', rapido: 'rápido', lento: 'lento' };
   const vs = fb.detalhes?.vdot_sugerido;
+  marcarVisto(a);
   abrirSheet(`<div class="linha">${notaBadge(fb.nota)}<div><div style="font-weight:800;font-size:18px">${esc(fb.resumo || a.nome || 'Corrida')}</div>
       <div class="muted pequeno">${dataCurta(a.data)}${t ? ` · ${esc(t.titulo)}` : ''}</div></div></div>
     <div class="grade2" style="margin-top:14px">
@@ -582,6 +666,7 @@ function sheetAtividade(id) {
       <div class="zona"><span>Pace</span><b>${fmtPace(a.pace_s_km)}/km</b></div>
       <div class="zona"><span>FC média</span><b>${a.fc_media ?? '—'}${a.fc_max ? ` / ${a.fc_max}` : ''}</b></div>
     </div>
+    ${analiseHtml(analiseDe(a)) ? `<h4 class="titulo-sec">Análise completa</h4>${analiseHtml(analiseDe(a))}<h4 class="titulo-sec">Pontos do treino</h4>` : ''}
     <div class="pontos">${(fb.pontos || []).map((p) => `<div class="ponto-fb"><span class="ic">${ic[p.tipo] || '•'}</span><span>${esc(p.texto)}</span></div>`).join('')}</div>
     ${reps.length ? `<table class="reps"><thead><tr><th>#</th><th>Dist.</th><th>Tempo</th><th>Pace</th><th>FC</th><th></th></tr></thead><tbody>
       ${reps.map((r) => `<tr><td>${r.n}</td><td>${r.dist_m} m</td><td>${fmtTempo(r.tempo_s)}</td><td>${fmtPace(r.pace)}</td><td>${r.fc ?? '—'}</td><td class="s-${r.status}">${stTxt[r.status]}</td></tr>`).join('')}
@@ -679,6 +764,9 @@ function render() {
     ${[['hoje', '🏠', 'Hoje'], ['plano', '📅', 'Plano'], ['feedbacks', '📈', 'Feedbacks'], ['perfil', '⚙️', 'Perfil']].map(([k, ic, n]) => `<button data-aba="${k}" class="${S.aba === k ? 'ativo' : ''}"><span class="ic">${ic}</span>${n}</button>`).join('')}
   </nav>`;
   ligarFormsPerfil();
+  if (S.aba === 'perfil') atualizarCardPush().catch((e) => console.warn(e));
+  // a análise da última corrida exibida na tela inicial conta como vista
+  if (S.aba === 'hoje' && S.atividades[0]?.fb && !S.atividades[0].fb.visto_em) { const a = S.atividades[0]; setTimeout(() => marcarVisto(a), 4000); }
 }
 
 function renderLogin() {
@@ -839,8 +927,28 @@ document.addEventListener('click', (e) => {
     if (!confirm('Desconectar do Intervals.icu? Os treinos e feedbacks ficam salvos.')) return;
     return comCarga(el, async () => { await api('desconectar'); await carregar(); render(); toast('Desconectado.'); });
   }
+  if (acao === 'push-ativar') return comCarga(el, async () => { await ativarPush(); await atualizarCardPush(); toast('Notificações ativadas neste aparelho.'); });
+  if (acao === 'push-desativar') return comCarga(el, async () => { await desativarPush(); await atualizarCardPush(); toast('Notificações desativadas neste aparelho.'); });
+  if (acao === 'push-teste') return comCarga(el, async () => { const r = await api('push_teste'); toast(r.enviados ? 'Notificação enviada. Deve chegar em alguns segundos.' : 'Nenhum aparelho recebeu. Desative e ative de novo.', !r.enviados); });
   if (acao === 'sair') return sb.auth.signOut();
 });
+
+// ---------- link da notificação (#atividade=<id>) ----------
+function abrirDoHash() {
+  const m = location.hash.match(/atividade=([\w-]+)/);
+  if (!m || !S.perfil) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (S.atividades.some((a) => a.id === m[1])) sheetAtividade(m[1]);
+}
+window.addEventListener('hashchange', abrirDoHash);
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', async (e) => {
+    if (e.data?.tipo !== 'abrir') return;
+    const u = new URL(e.data.url);
+    history.replaceState(null, '', u.pathname + u.hash);
+    try { await carregar(); render(); abrirDoHash(); } catch (_) { /* sem sessão */ }
+  });
+}
 
 // ---------- início ----------
 sb.auth.onAuthStateChange(async (_ev, sessao) => {
@@ -850,5 +958,6 @@ sb.auth.onAuthStateChange(async (_ev, sessao) => {
   if (antes === sessao.user.id && S.perfil) return;
   try { await carregar(); } catch (e) { toast(e.message, true); }
   render();
+  abrirDoHash();
   if (!S.adaptado) { S.adaptado = true; try { const m = await adaptarProximos(); if (m.length) { render(); toast(`${m.length} treino(s) da semana ajustado(s) com os dados mais recentes.`); } } catch (e) { console.warn(e); } }
 });
