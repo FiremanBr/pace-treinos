@@ -235,13 +235,13 @@ function telaPerfil() {
         <div class="acoes"><button class="btn peq" data-acao="sync">↻ Sincronizar agora</button><button class="btn peq perigo" data-acao="desconectar">Desconectar</button></div>`
       : `<ol class="passos-con">
           <li>Crie uma conta grátis em <a href="https://intervals.icu" target="_blank" rel="noopener">intervals.icu</a>.</li>
-          <li>Em <b>Settings → Connections → Garmin Connect</b>, conecte e marque <b>Download activities</b> e <b>Upload planned workouts</b>.</li>
-          <li>Em <b>Settings → Developer Settings</b>, gere a <b>API Key</b> e copie o <b>Athlete ID</b> (algo como i123456).</li>
+          <li>Vá em <b>Configurações → Conexões → Garmin Connect</b>, conecte sua conta Garmin e marque <b>Baixar atividades</b> e <b>Enviar treinos planejados</b>.<br><span class="pequeno">No site, em inglês: Settings → Connections → Garmin Connect; marque “Download activities” e “Upload planned workouts”.</span></li>
+          <li>Vá em <b>Configurações → Configurações de desenvolvedor</b>, gere a <b>chave de API</b> e copie o <b>ID do atleta</b> (algo como i123456).<br><span class="pequeno">No site, em inglês: Settings → Developer Settings; “API Key” e “Athlete ID”.</span></li>
           <li>Cole os dois aqui:</li>
         </ol>
         <form class="form" id="form-icu" style="margin-top:12px">
-          <label class="campo">Athlete ID<input name="athlete_id" placeholder="i123456" autocomplete="off"></label>
-          <label class="campo">API Key<input name="api_key" type="password" autocomplete="off" required></label>
+          <label class="campo">ID do atleta<input name="athlete_id" placeholder="i123456" autocomplete="off"></label>
+          <label class="campo">Chave de API<input name="api_key" type="password" autocomplete="off" required></label>
           <button class="btn prim">Conectar</button>
         </form>`}
     </div>
