@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><input type="file" id="f"><pre id="out"></pre>
+<script type="module">
+import { lerPrint } from '/leitor.js';
+document.getElementById('f').addEventListener('change', async (e) => {
+  const tipo = new URLSearchParams(location.search).get('tipo');
+  try { const r = await lerPrint(e.target.files[0], tipo); window.__res = r; }
+  catch (err) { window.__res = { erro: err.message }; }
+});
+</script>

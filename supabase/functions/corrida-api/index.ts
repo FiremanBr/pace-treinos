@@ -161,6 +161,7 @@ async function sincronizar(userId: string, dias = 21) {
       fc_media: a.average_heartrate ? Math.round(a.average_heartrate) : null,
       fc_max: a.max_heartrate ? Math.round(a.max_heartrate) : null,
       cadencia: a.average_cadence ?? null, carga: a.icu_training_load ?? null, intervalos,
+      desacoplamento: typeof a.decoupling === "number" ? Math.round(a.decoupling * 10) / 10 : null,
     };
     const { data: salvo, error } = await admin.from("corrida_atividades").upsert(atividade, { onConflict: "user_id,intervals_activity_id" }).select().single();
     if (error) throw error;

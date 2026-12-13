@@ -151,10 +151,18 @@ export function gerarFeedback({ treino, atividade, perfil }) {
   // ---------- leve / longo / livre ----------
   const p = atividade.pace_s_km;
   let notaPace = 1, notaFc = 1;
+  if (atividade.desacoplamento != null && ['longo', 'leve'].includes(treino.tipo)) {
+    const d = Number(atividade.desacoplamento);
+    detalhes.desacoplamento = d;
+    add(d < 5 ? 'ok' : d <= 10 ? 'info' : 'alerta',
+      d < 5 ? `Desacoplamento ${br(d)}%: ritmo e FC andaram juntos até o fim. Boa resistência aeróbica.`
+        : d <= 10 ? `Desacoplamento ${br(d)}%: a FC subiu em relação ao ritmo na 2ª metade (calor, hidratação ou limite atual da resistência).`
+        : `Desacoplamento ${br(d)}%: na 2ª metade o esforço passou do aeróbico baixo.`);
+  }
   if (passoFc) {
     const cap = passoFc.fc_max || perfil.fc_z2_max || 142;
     detalhes.fc_teto = cap;
-    add('info', `Pace médio ${fmtPace(p)}/km (referência apenas, o alvo era a FC).`);
+    add('info', (treino.estrutura || []).some((sec) => sec.passos.some((q) => q.zona === 'E')) ? `Pace médio ${fmtPace(p)}/km (na 2ª metade o alvo era a FC).` : `Pace médio ${fmtPace(p)}/km (referência apenas, o alvo era a FC).`);
     if (!atividade.fc_media) add('alerta', 'Sem dados de FC nesta corrida: não dá para avaliar o aeróbico baixo.');
     else if (atividade.fc_media > cap) { notaFc = 0.4; add('alerta', `FC média ${atividade.fc_media} bpm, acima do teto de ${cap} bpm. A sessão saiu do aeróbico baixo.`); }
     else if (atividade.fc_max && atividade.fc_max > cap + 8) { notaFc = 0.85; add('info', `FC média ${atividade.fc_media} bpm dentro do teto, mas com picos até ${atividade.fc_max} bpm (subidas ou final acelerado).`); }

@@ -1,7 +1,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } from './vdot.js';
-import { gerarBloco, treinoAerobicoBaixo, avaliarCarga, distanciaEstimada, REFERENCIAS } from './plano.js';
+import { gerarBloco } from './plano.js';
+import { adaptarSemana, situacaoCarga } from './adaptar.js';
 import { resumoPasso } from './estrutura.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -9,7 +10,7 @@ const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet');
 const $toast = document.getElementById('toast');
 
-const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, ocupado: false };
+const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], adaptado: false, ocupado: false };
 
 const TIPOS = {
   leve: { nome: 'Leve', ic: '🟢' }, tiros: { nome: 'Tiros', ic: '⚡' }, limiar: { nome: 'Limiar', ic: '🔥' },
@@ -68,67 +69,164 @@ async function carregar() {
   }
   S.perfil = perfil;
   const desde = somarDias(hoje(), -120);
-  const [{ data: treinos }, { data: atividades }, { data: cargas }] = await Promise.all([
+  const [{ data: treinos }, { data: atividades }, { data: cargas }, { data: stats }, { data: zonas }] = await Promise.all([
     sb.from('corrida_treinos').select('*').gte('data', desde).order('data'),
     sb.from('corrida_atividades').select('*, corrida_feedbacks(*)').gte('data', desde).order('data', { ascending: false }).order('inicio', { ascending: false }),
     sb.from('corrida_carga').select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).limit(1),
+    sb.from('corrida_status').select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).limit(1),
+    sb.from('corrida_zonas').select('*').gte('data', desde).order('data', { ascending: false }),
   ]);
   S.carga = cargas?.[0] || null;
+  S.status = stats?.[0] || null;
+  S.zonas = zonas || [];
   S.treinos = treinos || [];
   S.atividades = (atividades || []).map((a) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
 }
 
 const conectado = () => !!S.perfil?.intervals_athlete_id;
 const fcZ2 = () => S.perfil?.fc_z2_max || 142;
-// carga vale para a segunda seguinte se foi lançada nos últimos 7 dias
-const cargaRecente = () => (S.carga && S.carga.data >= somarDias(hoje(), -7) ? S.carga : null);
-const NIVEL_CARGA = {
-  muito_baixo: { txt: 'Aeróbico baixo muito defasado', cor: 'var(--erro)' },
-  baixo: { txt: 'Aeróbico baixo em defasagem', cor: 'var(--alerta)' },
-  ok: { txt: 'Aeróbico baixo equilibrado', cor: 'var(--ok)' },
-  acima: { txt: 'Aeróbico baixo acima do ideal', cor: 'var(--info)' },
-  sem_dados: { txt: 'Sem carga lançada', cor: 'var(--tx3)' },
-};
+// dados do Garmin valem por 10 dias
+const cargaRecente = () => (S.carga && S.carga.data >= somarDias(hoje(), -10) ? S.carga : null);
+const statusRecente = () => (S.status && S.status.data >= somarDias(hoje(), -10) ? S.status : null);
+const SIT = { deficit: { txt: 'abaixo do ideal', cor: 'var(--alerta)' }, ok: { txt: 'no ideal', cor: 'var(--ok)' }, excesso: { txt: 'acima do ideal', cor: 'var(--info)' } };
 
-// Recalcula a próxima segunda (aeróbico baixo) com a carga mais recente e reenvia ao Garmin
-async function recalcularSegunda() {
-  const t = S.treinos.find((x) => x.tipo === 'leve' && dt(x.data).getDay() === 1 && x.data >= hoje() && x.status !== 'realizado');
-  if (!t) return null;
-  const gen = treinoAerobicoBaixo({ z: zonasDePace(Number(S.perfil.vdot)), fcZ2: fcZ2(), carga: cargaRecente(), semana: t.semana || 1 });
-  const { error } = await sb.from('corrida_treinos').update({
-    titulo: gen.titulo, porque: gen.porque, estrutura: gen.estrutura, distancia_m: distanciaEstimada(gen.estrutura),
-    referencia: [REFERENCIAS.E, REFERENCIAS.FC].join('\n'),
-  }).eq('id', t.id);
-  if (error) throw error;
-  if (conectado() && (t.intervals_event_id || t.data <= somarDias(hoje(), 7))) await api('enviar', { ids: [t.id] });
-  return { ...t, titulo: gen.titulo };
+// Refaz os treinos dos próximos 7 dias com os dados mais recentes e reenvia ao Garmin o que mudou
+async function adaptarProximos() {
+  const mud = adaptarSemana({ treinos: S.treinos, atividades: S.atividades, perfil: S.perfil, carga: cargaRecente(), status: statusRecente(), hoje: hoje() });
+  if (!mud.length) return [];
+  for (const m of mud) {
+    const { error } = await sb.from('corrida_treinos').update({
+      titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
+      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(),
+    }).eq('id', m.id);
+    if (error) throw error;
+  }
+  if (conectado()) {
+    const ids = mud.map((m) => m.id).filter((id) => { const t = S.treinos.find((x) => x.id === id); return t?.intervals_event_id || t?.data <= somarDias(hoje(), 7); });
+    if (ids.length) await api('enviar', { ids });
+  }
+  await carregar();
+  return mud;
 }
 
-function cardCarga() {
-  const c = S.carga;
-  const av = avaliarCarga(cargaRecente());
-  const n = NIVEL_CARGA[av.nivel];
-  const barra = (rot, v, cor) => {
-    const tot = c ? (Number(c.anaerobico || 0) + Number(c.aerobico_alto || 0) + Number(c.aerobico_baixo || 0)) || 1 : 1;
-    return `<div class="carga-linha"><span>${rot}</span><div class="carga-barra"><i style="width:${Math.round((Number(v || 0) / tot) * 100)}%;background:${cor}"></i></div><b class="num">${v ?? '—'}</b></div>`;
-  };
-  return `<div class="card"><div class="linha entre"><h2 style="margin:0">Carga de treinamento (Garmin)</h2>
-      <span class="chip" style="--c:${n.cor}">${n.txt}</span></div>
-    ${c ? `<div class="carga" style="margin-top:12px">
-        ${barra('Anaeróbico', c.anaerobico, 'var(--prova)')}
-        ${barra('Aeróbico alto', c.aerobico_alto, 'var(--limiar)')}
-        ${barra('Aeróbico baixo', c.aerobico_baixo, 'var(--longo)')}
+async function guardarPrint(arquivo, tipo) {
+  const ext = (arquivo.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+  const caminho = `${S.sessao.user.id}/${tipo}-${hoje()}-${Date.now()}.${ext}`;
+  const { error } = await sb.storage.from('corrida-prints').upload(caminho, arquivo, { contentType: arquivo.type || 'image/jpeg' });
+  return error ? null : caminho; // se falhar, salva os números mesmo assim
+}
+
+function barraFoco(rot, v, mn, mx, cor, escala) {
+  const pct = (x) => Math.min(100, Math.round((Number(x || 0) / escala) * 100));
+  const faixa = mn != null && mx != null ? `<em style="left:${pct(mn)}%;width:${Math.max(1, pct(mx) - pct(mn))}%"></em>` : '';
+  return `<div class="carga-linha"><span>${rot}</span><div class="carga-barra">${faixa}<i style="width:${pct(v)}%;background:${cor}"></i></div><b class="num">${v ?? '—'}</b></div>`;
+}
+
+function cardGarmin() {
+  const c = S.carga, st = S.status;
+  const sc = situacaoCarga(cargaRecente());
+  const escala = c ? Math.max(c.anaerobico || 0, c.aerobico_alto || 0, c.aerobico_baixo || 0, c.an_max || 0, c.aa_max || 0, c.ab_max || 0) * 1.05 || 1 : 1;
+  const chip = (k, rot) => (sc[k] ? `<span class="chip" style="--c:${SIT[sc[k]].cor}">${rot} ${SIT[sc[k]].txt}</span>` : '');
+  const campo = (tipo, rot, sub) => `<label class="upload"><input type="file" accept="image/*" data-print="${tipo}"><b>📷 ${rot}</b><span>${sub}</span></label>`;
+  return `<div class="card"><h2>Dados do Garmin</h2>
+    ${c ? `<div class="muted pequeno">Foco de carga ${c.periodo ? `· ${esc(c.periodo)}` : `· ${dataCurta(c.data)}`}${!cargaRecente() ? ' · <b>desatualizado</b>' : ''}</div>
+      ${c.status_texto ? `<div style="font-weight:800;margin:6px 0 2px">${esc(c.status_texto)}</div>` : ''}
+      <div class="carga" style="margin-top:10px">
+        ${barraFoco('Anaeróbico', c.anaerobico, c.an_min, c.an_max, 'var(--prova)', escala)}
+        ${barraFoco('Aeróbico alto', c.aerobico_alto, c.aa_min, c.aa_max, 'var(--limiar)', escala)}
+        ${barraFoco('Aeróbico baixo', c.aerobico_baixo, c.ab_min, c.ab_max, 'var(--longo)', escala)}
       </div>
-      <div class="muted pequeno" style="margin-top:8px">Lançada em ${dataCurta(c.data)}${c.ab_min ? ` · faixa ideal do aeróbico baixo ${c.ab_min}–${c.ab_max ?? '?'}` : ''}${!cargaRecente() ? ' · <b>desatualizada</b>' : ''}</div>`
-    : '<p class="muted pequeno" style="margin:10px 0 0">Lance os números do Garmin Connect no fim de semana. O treino de segunda se ajusta ao seu aeróbico baixo.</p>'}
-    <button class="btn prim cheio" style="margin-top:12px" data-acao="carga">Lançar carga da semana</button>
+      <div class="acoes" style="margin-top:8px">${chip('anaer', 'Anaeróbico')}${chip('alto', 'Aeróbico alto')}${chip('baixo', 'Aeróbico baixo')}</div>`
+    : '<p class="muted pequeno" style="margin:0">Suba os prints do Garmin Connect no fim de semana. Os treinos da semana seguinte se ajustam a eles.</p>'}
+    ${st ? `<div class="linha entre pequeno" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)"><span>Status: <b>${esc(st.status || '—')}</b>${st.vo2max ? ` · VO₂máx ${st.vo2max}` : ''}${st.carga7d ? ` · carga 7 dias ${st.carga7d}${st.carga7d_class ? ` (${esc(st.carga7d_class)})` : ''}` : ''}</span><span class="muted">${dataCurta(st.data)}</span></div>` : ''}
+    <div class="uploads">
+      ${campo('foco', 'Foco de carga', 'Desempenho › Status de treinamento › Carga')}
+      ${campo('status', 'Status de treinamento', 'tela com VO₂máx e carga de 7 dias')}
+      ${campo('zonas', 'Tempo em zonas FC', 'de uma corrida › Gráficos')}
+    </div>
+    <button class="btn peq" style="margin-top:8px" data-acao="carga">Digitar o foco de carga à mão</button>
   </div>`;
+}
+
+// Conferência do que foi lido antes de salvar
+function sheetConferir(tipo, lido, arquivo) {
+  const n = (k) => lido[k] ?? '';
+  const inp = (k, rot) => `<label class="campo">${rot}<input name="${k}" inputmode="numeric" value="${n(k)}"></label>`;
+  let corpo = '';
+  if (tipo === 'foco') {
+    corpo = `${lido.status_texto ? `<p style="font-weight:800;margin:0">${esc(lido.status_texto)}</p>` : ''}${lido.periodo ? `<p class="muted pequeno" style="margin:2px 0 0">${esc(lido.periodo)}</p>` : ''}
+      <div class="grade3">${inp('anaerobico', 'Anaeróbico')}${inp('an_min', 'Ideal mín.')}${inp('an_max', 'Ideal máx.')}</div>
+      <div class="grade3">${inp('aerobico_alto', 'Aeróbico alto')}${inp('aa_min', 'Ideal mín.')}${inp('aa_max', 'Ideal máx.')}</div>
+      <div class="grade3">${inp('aerobico_baixo', 'Aeróbico baixo')}${inp('ab_min', 'Ideal mín.')}${inp('ab_max', 'Ideal máx.')}</div>
+      <p class="ref" style="margin:0">A faixa ideal é medida pelo tamanho das barras no print (o Garmin não mostra esses números), então pode variar alguns pontos.</p>`;
+  } else if (tipo === 'status') {
+    corpo = `<label class="campo">Status<input name="status" value="${esc(n('status'))}"></label>
+      <div class="grade2">${inp('vo2max', 'VO₂máx')}<label class="campo">Classificação<input name="vo2_class" value="${esc(n('vo2_class'))}"></label></div>
+      <div class="grade2">${inp('carga7d', 'Carga de 7 dias')}<label class="campo">Classificação<input name="carga7d_class" value="${esc(n('carga7d_class'))}"></label></div>`;
+  } else {
+    const ats = S.atividades.slice(0, 15);
+    corpo = `<table class="reps"><thead><tr><th>Zona</th><th>Faixa</th><th>Tempo</th><th>%</th></tr></thead><tbody>
+      ${(lido.zonas || []).map((z) => `<tr><td>${z.zona}</td><td>${z.min}${z.max ? `–${z.max}` : '+'} bpm</td><td>${z.tempo_s != null ? fmtTempo(z.tempo_s) : '—'}${z.estimado ? '*' : ''}</td><td>${z.pct ?? '—'}%</td></tr>`).join('')}
+      </tbody></table>
+      <label class="campo">Data da corrida<input type="date" name="data" value="${hoje()}"></label>
+      ${ats.length ? `<label class="campo">Ligar à corrida<select name="atividade"><option value="">Pela data</option>${ats.map((a) => `<option value="${a.id}">${dataCurta(a.data)} · ${km(a.distancia_m)} km</option>`).join('')}</select></label>` : ''}
+      <label class="toggle pequeno"><span>Atualizar minhas zonas de FC com estes limites</span><input type="checkbox" name="atualizar" checked></label>`;
+  }
+  abrirSheet(`<h3 style="font-size:22px">Confira o que foi lido</h3>
+    <p class="muted pequeno" style="margin-top:4px">Corrija qualquer número antes de salvar.</p>
+    <form class="form" id="form-conferir">${corpo}<button class="btn prim">Salvar${tipo === 'zonas' ? '' : ' e ajustar a semana'}</button></form>`);
+  const f = document.getElementById('form-conferir');
+  const num = (k) => { const v = f[k]?.value; return v == null || String(v).trim() === '' ? null : Number(String(v).replace(/\D/g, '')); };
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    comCarga(f.querySelector('button.prim'), async () => {
+      const uid = S.sessao.user.id;
+      const print_path = await guardarPrint(arquivo, tipo);
+      if (tipo === 'foco') {
+        const reg = { user_id: uid, data: hoje(), print_path, status_texto: lido.status_texto || null, periodo: lido.periodo || null };
+        for (const k of ['anaerobico', 'aerobico_alto', 'aerobico_baixo', 'an_min', 'an_max', 'aa_min', 'aa_max', 'ab_min', 'ab_max']) reg[k] = num(k);
+        if (reg.aerobico_baixo == null) throw new Error('Informe o aeróbico baixo.');
+        const { error } = await sb.from('corrida_carga').insert(reg); if (error) throw error;
+      } else if (tipo === 'status') {
+        const reg = { user_id: uid, data: hoje(), print_path, status: f.status.value.trim() || null, vo2max: num('vo2max'), vo2_class: f.vo2_class.value.trim() || null, carga7d: num('carga7d'), carga7d_class: f.carga7d_class.value.trim() || null, aclimatacao: lido.aclimatacao ?? null };
+        const { error } = await sb.from('corrida_status').insert(reg); if (error) throw error;
+      } else {
+        const data = f.data.value || hoje();
+        const atividade_id = f.atividade?.value || S.atividades.find((a) => a.data === data)?.id || null;
+        const { error } = await sb.from('corrida_zonas').insert({ user_id: uid, data, atividade_id, zonas: lido.zonas, total_s: lido.total_s, print_path }); if (error) throw error;
+        if (f.atualizar.checked) {
+          const zonas_fc = lido.zonas.map(({ zona, min, max }) => ({ zona, min, max }));
+          await sb.from('corrida_perfil').update({ zonas_fc }).eq('user_id', uid);
+        }
+      }
+      await carregar();
+      const mud = tipo === 'zonas' ? [] : await adaptarProximos();
+      fecharSheet(); render();
+      toast(mud.length ? `Salvo. ${mud.length} treino(s) da semana ajustado(s)${conectado() ? ' e reenviado(s) ao Garmin' : ''}.` : 'Salvo.');
+    });
+  });
+}
+
+async function processarPrint(input) {
+  const arquivo = input.files?.[0];
+  const tipo = input.dataset.print;
+  input.value = '';
+  if (!arquivo) return;
+  abrirSheet(`<h3 style="font-size:22px">Lendo o print…</h3><p class="muted" id="prog">Preparando…</p><div class="spin" style="color:var(--acento);width:28px;height:28px"></div>`);
+  try {
+    const { lerPrint } = await import('./leitor.js');
+    const lido = await lerPrint(arquivo, tipo, (m) => { const p = document.getElementById('prog'); if (p) p.textContent = m; });
+    sheetConferir(tipo, lido, arquivo);
+  } catch (e) {
+    abrirSheet(`<h3 style="font-size:22px">Não consegui ler</h3><p>${esc(e.message)}</p><p class="muted pequeno">Confira se o print é da tela certa e está inteiro. Você também pode digitar os números.</p>
+      <div class="acoes"><button class="btn" data-fechar>Fechar</button>${tipo === 'foco' ? '<button class="btn prim" data-acao="carga">Digitar à mão</button>' : ''}</div>`);
+  }
 }
 
 function sheetCarga() {
   const c = S.carga || {};
-  abrirSheet(`<h3 style="font-size:22px">Carga de treinamento</h3>
-    <p class="muted pequeno" style="margin-top:4px">No Garmin Connect: <b>Desempenho → Status de treinamento → Foco de carga</b>. Copie os três números e, se aparecer, a faixa ideal do aeróbico baixo.</p>
+  abrirSheet(`<h3 style="font-size:22px">Foco de carga</h3>
+    <p class="muted pequeno" style="margin-top:4px">No Garmin Connect: <b>Desempenho → Status de treinamento → Carga → Foco de carga</b>.</p>
     <form class="form" id="form-carga">
       <div class="grade2">
         <label class="campo">Anaeróbico<input name="an" inputmode="numeric" value="${c.anaerobico ?? ''}"></label>
@@ -136,11 +234,11 @@ function sheetCarga() {
       </div>
       <label class="campo">Aeróbico baixo<input name="ab" inputmode="numeric" required value="${c.aerobico_baixo ?? ''}"></label>
       <div class="grade2">
-        <label class="campo">Faixa ideal: mínimo<input name="min" inputmode="numeric" value="${c.ab_min ?? ''}" placeholder="opcional"></label>
-        <label class="campo">Faixa ideal: máximo<input name="max" inputmode="numeric" value="${c.ab_max ?? ''}" placeholder="opcional"></label>
+        <label class="campo">Aeróbico baixo ideal: mín.<input name="min" inputmode="numeric" value="${c.ab_min ?? ''}" placeholder="opcional"></label>
+        <label class="campo">Aeróbico baixo ideal: máx.<input name="max" inputmode="numeric" value="${c.ab_max ?? ''}" placeholder="opcional"></label>
       </div>
-      <p class="ref" style="margin:0">Sem a faixa ideal, a plataforma estima a defasagem pela proporção do aeróbico baixo na carga total.</p>
-      <button class="btn prim">Salvar e ajustar a segunda</button>
+      <p class="ref" style="margin:0">Pelo print a plataforma mede as faixas ideais das três categorias. Digitando, só a do aeróbico baixo.</p>
+      <button class="btn prim">Salvar e ajustar a semana</button>
     </form>`);
   const f = document.getElementById('form-carga');
   const num = (v) => (String(v).trim() === '' ? null : Number(String(v).replace(/\D/g, '')));
@@ -149,12 +247,12 @@ function sheetCarga() {
     comCarga(f.querySelector('button'), async () => {
       const reg = { user_id: S.sessao.user.id, data: hoje(), anaerobico: num(f.an.value), aerobico_alto: num(f.aa.value), aerobico_baixo: num(f.ab.value), ab_min: num(f.min.value), ab_max: num(f.max.value) };
       if (reg.aerobico_baixo == null) throw new Error('Informe o aeróbico baixo.');
-      const { data, error } = await sb.from('corrida_carga').insert(reg).select().single();
+      const { error } = await sb.from('corrida_carga').insert(reg);
       if (error) throw error;
-      S.carga = data;
-      const seg = await recalcularSegunda();
-      fecharSheet(); await carregar(); render();
-      toast(seg ? `Segunda ajustada: ${seg.titulo}${conectado() ? ' · enviada ao Garmin' : ''}.` : 'Carga salva. A próxima segunda gerada já usa esses números.');
+      await carregar();
+      const mud = await adaptarProximos();
+      fecharSheet(); render();
+      toast(mud.length ? `Salvo. ${mud.length} treino(s) da semana ajustado(s).` : 'Salvo.');
     });
   });
 }
@@ -247,7 +345,7 @@ function telaHoje() {
     ${conexaoHtml}
     <div class="semana">${semana}</div>
     ${heroHtml}
-    ${cardCarga()}
+    ${cardGarmin()}
     ${fbHtml}
     ${metaHtml}
   </main>`;
@@ -313,7 +411,7 @@ function telaPerfil() {
   <main>
     <div class="card"><h2>Conexão Garmin (via Intervals.icu)</h2>
       ${conectado() ? `<div class="conectado">✓ Conectado como ${esc(p.intervals_nome || p.intervals_athlete_id)} (${esc(p.intervals_athlete_id)})</div>
-        <p class="ref">Os treinos de aeróbico baixo vão para o relógio com alvo na <b>zona 2 de FC</b>. Confira se a sua zona 2 termina em ${p.fc_z2_max || 142} bpm no Garmin e no Intervals.icu (Configurações → Corrida → Zonas de FC).</p>
+        <p class="ref">Os treinos guiados por FC vão para o relógio com alvo na <b>zona 2 de FC</b> configurada no Garmin e no Intervals.icu.</p>
         <label class="toggle" style="margin-top:12px"><span>Enviar treinos automaticamente (próximos 7 dias)</span><input type="checkbox" id="envio_auto" ${p.envio_auto ? 'checked' : ''}></label>
         <div class="acoes"><button class="btn peq" data-acao="sync">↻ Sincronizar agora</button><button class="btn peq perigo" data-acao="desconectar">Desconectar</button></div>`
       : `<ol class="passos-con">
@@ -342,6 +440,8 @@ function telaPerfil() {
       <p class="ref">Paces de treino pelo seu nível atual, não pela meta (Daniels, 2022). Ao atualizar o VDOT, gere um novo bloco para aplicar os novos paces.</p>
     </div>
 
+    ${cardZonasPerfil(p)}
+
     <div class="card"><h2>Meta e frequência cardíaca</h2>
       <form class="form" id="form-meta">
         <div class="grade2">
@@ -368,6 +468,30 @@ function telaPerfil() {
   </main>`;
 }
 
+function cardZonasPerfil(p) {
+  const zs = p.zonas_fc || [];
+  const z2 = zs.find((z) => z.zona === 2);
+  const dif = z2?.max && z2.max !== (p.fc_z2_max || 142);
+  return `<div class="card"><h2>Zonas de FC (Garmin)</h2>
+    ${zs.length ? `<div class="zonas">${zs.map((z) => `<div class="zona"><span>Zona ${z.zona}</span><b>${z.min}${z.max ? `–${z.max}` : '+'} bpm</b></div>`).join('')}</div>` : '<p class="muted pequeno" style="margin:0">Suba um print de "Tempo em zonas FC" de qualquer corrida para registrar suas zonas.</p>'}
+    ${dif ? `<div class="ajuste" style="margin-top:12px">⚠️ No Garmin a sua zona 2 vai até <b>${z2.max} bpm</b>, mas o teto usado na plataforma é <b>${p.fc_z2_max || 142} bpm</b>. O relógio alerta pela zona do Garmin. Escolha um dos dois para ficarem iguais:</div>
+      <div class="acoes"><button class="btn peq" data-z2="${z2.max}">Usar ${z2.max} bpm na plataforma</button></div>
+      <p class="ref">Ou mantenha ${p.fc_z2_max || 142} bpm e ajuste a zona 2 no Garmin Connect (Dispositivo → Configurações do usuário → Zonas de frequência cardíaca).</p>` : ''}
+  </div>`;
+}
+
+function zonasHtml(a) {
+  const reg = S.zonas.find((z) => z.atividade_id === a.id) || S.zonas.find((z) => !z.atividade_id && z.data === a.data);
+  if (!reg) return `<label class="upload" style="margin-top:12px"><input type="file" accept="image/*" data-print="zonas"><b>📷 Adicionar print das zonas de FC</b><span>Garmin Connect › corrida › Gráficos</span></label>`;
+  const cores = ['#9aa4b4', '#6fb3ff', '#3ccf8e', '#ffb547', '#ff5d6c'];
+  const zs = reg.zonas || [];
+  const acima = zs.filter((z) => z.zona >= 3).reduce((s, z) => s + (z.pct || 0), 0);
+  return `<h4 style="margin:16px 0 6px">Tempo em zonas de FC</h4>
+    <div class="zonas-barra">${zs.map((z) => `<i style="width:${z.pct || 0}%;background:${cores[z.zona - 1]}" title="Zona ${z.zona}"></i>`).join('')}</div>
+    <div class="zonas" style="margin-top:8px">${zs.slice().reverse().map((z) => `<div class="zona"><span><b style="color:${cores[z.zona - 1]}">●</b> Zona ${z.zona} · ${z.min}${z.max ? `–${z.max}` : '+'}</span><b>${z.tempo_s != null ? fmtTempo(z.tempo_s) : '—'} · ${z.pct ?? '—'}%</b></div>`).join('')}</div>
+    <p class="pequeno" style="margin:8px 0 0">${acima > 25 ? `⚠️ ${acima}% do tempo acima da zona 2: boa parte da corrida contou como aeróbico alto no Garmin.` : `✅ ${100 - acima}% do tempo nas zonas 1–2.`}</p>`;
+}
+
 // ---------- sheets ----------
 function abrirSheet(html) {
   $sheet.innerHTML = `<div class="painel"><div class="alca"></div>${html}</div>`;
@@ -384,6 +508,7 @@ function sheetTreino(id) {
     <h3 style="margin:10px 0 2px;font-size:24px">${esc(t.titulo)}</h3>
     <div class="muted pequeno">${dataCurta(t.data)}${t.distancia_m ? ` · ~${km(t.distancia_m)} km` : ''}${t.descricao ? ` · ${esc(t.descricao)}` : ''}</div>
     ${passosHtml(t.estrutura, t.tipo)}
+    ${t.ajuste ? `<div class="ajuste">🔁 <b>Ajuste desta semana:</b> ${esc(t.ajuste)}</div>` : ''}
     ${t.porque ? `<div class="porque"><b>Por quê:</b> ${esc(t.porque)}</div>` : ''}
     ${t.referencia ? `<div class="ref">📚 ${esc(t.referencia)}</div>` : ''}
     ${t.erro_envio ? `<div class="pequeno" style="color:var(--erro);margin-top:8px">⚠️ ${esc(t.erro_envio)}</div>` : ''}
@@ -416,6 +541,8 @@ function sheetAtividade(id) {
     ${reps.length ? `<table class="reps"><thead><tr><th>#</th><th>Dist.</th><th>Tempo</th><th>Pace</th><th>FC</th><th></th></tr></thead><tbody>
       ${reps.map((r) => `<tr><td>${r.n}</td><td>${r.dist_m} m</td><td>${fmtTempo(r.tempo_s)}</td><td>${fmtPace(r.pace)}</td><td>${r.fc ?? '—'}</td><td class="s-${r.status}">${stTxt[r.status]}</td></tr>`).join('')}
       </tbody></table><div class="ref">Faixa-alvo: ${fmtPace(fb.detalhes.alvo.min)}–${fmtPace(fb.detalhes.alvo.max)}/km</div>` : ''}
+    ${a.desacoplamento != null ? `<div class="zona" style="margin-top:8px"><span>Desacoplamento (ritmo × FC)</span><b style="color:${a.desacoplamento < 5 ? 'var(--ok)' : a.desacoplamento <= 10 ? 'var(--alerta)' : 'var(--erro)'}">${br1(a.desacoplamento)}%</b></div>` : ''}
+    ${zonasHtml(a)}
     ${fb.sugestao ? `<div class="sugestao" style="margin-top:14px">💡 <b>Próximo passo:</b> ${esc(fb.sugestao)}</div>` : ''}
     ${vs && vs > Number(S.perfil.vdot) ? `<button class="btn prim cheio" style="margin-top:12px" data-vdot="${vs}">Atualizar VDOT para ${br1(vs)}</button>` : ''}
     <div class="ref" style="margin-top:12px"><a href="https://intervals.icu/activities/${esc(a.intervals_activity_id)}" target="_blank" rel="noopener">Abrir no Intervals.icu ↗</a></div>`);
@@ -461,8 +588,9 @@ function sheetNovoBloco() {
         const ids = novos.filter((n) => n.data >= hoje() && n.data <= ate).map((n) => n.id);
         if (ids.length) await api('enviar', { ids });
       }
-      fecharSheet();
-      await carregar(); S.aba = 'plano'; render();
+      await carregar();
+      await adaptarProximos();
+      fecharSheet(); S.aba = 'plano'; render();
       toast(`Bloco criado: ${novos.length} treinos.`);
     });
   });
@@ -576,6 +704,7 @@ function ligarFormsPerfil() {
 }
 
 document.addEventListener('change', (e) => {
+  if (e.target.matches('input[data-print]')) return processarPrint(e.target);
   const m = e.target.closest('[data-mover]');
   if (!m) return;
   comCarga(null, async () => {
@@ -589,13 +718,14 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-aba],[data-acao],[data-treino],[data-atividade],[data-enviar],[data-excluir],[data-vdot],[data-dia]');
+  const el = e.target.closest('[data-aba],[data-acao],[data-treino],[data-atividade],[data-enviar],[data-excluir],[data-vdot],[data-dia],[data-z2]');
   if (!el) {
     const lbl = e.target.closest('label');
     const inp = lbl?.querySelector('input[data-mover]');
     if (inp && e.target !== inp) { e.preventDefault(); try { inp.showPicker(); } catch (_) { inp.focus(); } }
     return;
   }
+  if (el.dataset.z2) return comCarga(el, async () => { await salvarPerfil({ fc_z2_max: Number(el.dataset.z2) }, `Teto da zona 2: ${el.dataset.z2} bpm.`); await carregar(); await adaptarProximos(); render(); });
   if (el.dataset.aba) { S.aba = el.dataset.aba; fecharSheet(); render(); window.scrollTo(0, 0); return; }
   if (el.dataset.treino) return sheetTreino(el.dataset.treino);
   if (el.dataset.atividade) return sheetAtividade(el.dataset.atividade);
@@ -625,7 +755,7 @@ document.addEventListener('click', (e) => {
   if (acao === 'sync') {
     return comCarga(el, async () => {
       const r = await api('sincronizar', { dias: 30 });
-      await carregar(); render();
+      await carregar(); await adaptarProximos(); render();
       toast(r.novas ? `${r.novas} corrida(s) nova(s) com feedback.` : `Tudo em dia${r.enviados ? ` · ${r.enviados} treino(s) enviados` : ''}.`);
     });
   }
@@ -654,4 +784,5 @@ sb.auth.onAuthStateChange(async (_ev, sessao) => {
   if (antes === sessao.user.id && S.perfil) return;
   try { await carregar(); } catch (e) { toast(e.message, true); }
   render();
+  if (!S.adaptado) { S.adaptado = true; try { const m = await adaptarProximos(); if (m.length) { render(); toast(`${m.length} treino(s) da semana ajustado(s) com os dados mais recentes.`); } } catch (e) { console.warn(e); } }
 });

@@ -10,7 +10,7 @@ export const REFERENCIAS = {
   FC: 'Garmin — Foco de carga de treinamento (aeróbico baixo, aeróbico alto, anaeróbico); FC para limitar a intensidade nos dias leves, pace nos treinos de qualidade (Buchheit & Laursen, 2013; Ranieri et al., 2025).',
 };
 
-const PORQUE = {
+export const PORQUE = {
   tiros_R: 'Tiros curtos em ritmo de repetição melhoram a velocidade e a economia de corrida. A recuperação é longa para que todos saiam com a mesma qualidade.',
   tiros_I: 'Esforços de 3 a 5 minutos perto do VO₂máx são o estímulo principal para subir o seu teto aeróbico, que é o que mais limita os 5 km.',
   limiar: 'Correr no limiar de lactato aumenta o ritmo que você sustenta sem acumular fadiga. É a base para segurar o pace nos 3 km finais da prova.',
@@ -19,14 +19,14 @@ const PORQUE = {
   descarga: 'Semana de descarga: volume menor para o corpo assimilar as 3 semanas anteriores. É aqui que a adaptação acontece.',
 };
 
-const passo = (z, zona, extra) => ({ zona, min: z[zona]?.min, max: z[zona]?.max, ...extra });
+export const passo = (z, zona, extra) => ({ zona, min: z[zona]?.min, max: z[zona]?.max, ...extra });
 
-function trote(z) {
+export function trote(z) {
   // recuperação: trote mais lento que o leve
   return { zona: 'rec', min: z.E.max, max: z.E.max + 90, nota: 'trote ou caminhada' };
 }
 
-function sessaoQualidade(z, reps, passoTrabalho, recuperacao) {
+export function sessaoQualidade(z, reps, passoTrabalho, recuperacao) {
   return [
     { secao: 'Aquecimento', reps: 1, passos: [passo(z, 'E', { dist_m: 2000, nota: 'trote leve + 4 acelerações de 20 s' })] },
     { secao: 'Principal', reps, passos: recuperacao ? [passoTrabalho, recuperacao] : [passoTrabalho] },
