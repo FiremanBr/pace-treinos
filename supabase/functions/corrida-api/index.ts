@@ -189,6 +189,28 @@ async function sincronizar(userId: string, dias = 21) {
   return { ok: true, novas: novos.length, atividades: novos, enviados };
 }
 
+// ---------------- envio de arquivos do Garmin (.fit/.zip) para o Intervals.icu ----------------
+async function enviarArquivos(userId: string, arquivos: File[]) {
+  const { chave, atleta } = await contexto(userId);
+  if (!chave || !atleta) throw new Error("Conecte o Intervals.icu no Perfil antes de enviar corridas.");
+  if (!arquivos.length) throw new Error("Nenhum arquivo recebido.");
+  let criadas = 0, repetidas = 0;
+  const erros: string[] = [];
+  for (const f of arquivos) {
+    const fd = new FormData();
+    fd.append("file", f, f.name);
+    const r = await fetch(`${API}/athlete/${atleta}/activities`, {
+      method: "POST", headers: { Authorization: "Basic " + btoa("API_KEY:" + chave) }, body: fd,
+    });
+    const txt = await r.text();
+    if (r.status === 201) criadas++;
+    else if (r.ok) repetidas++;
+    else erros.push(`${f.name}: ${r.status === 401 || r.status === 403 ? "chave recusada" : txt.slice(0, 120) || r.status}`);
+  }
+  const sync = await sincronizar(userId, 45);
+  return { ok: true, criadas, repetidas, erros, novas: sync.novas };
+}
+
 async function rotinaCron() {
   const { data } = await admin.from("corrida_segredos").select("user_id");
   const saida: Record<string, unknown> = {};
@@ -212,6 +234,11 @@ Deno.serve(async (req) => {
     const { data: u } = await admin.auth.getUser(token);
     if (!u?.user) return resposta({ erro: "Sessão expirada. Entre novamente." }, 401);
     const uid = u.user.id;
+    if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
+      const fd = await req.formData();
+      const arquivos = fd.getAll("file").filter((x): x is File => x instanceof File);
+      return resposta(await enviarArquivos(uid, arquivos));
+    }
     const body = await req.json().catch(() => ({}));
 
     switch (body.action) {

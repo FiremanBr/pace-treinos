@@ -50,6 +50,18 @@ async function api(action, dados = {}) {
   return j;
 }
 
+async function enviarArquivosIcu(arquivos) {
+  const { data: { session } } = await sb.auth.getSession();
+  const fd = new FormData();
+  for (const f of arquivos) fd.append('file', f, f.name);
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/corrida-api`, {
+    method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${session?.access_token}` }, body: fd,
+  });
+  const j = await r.json().catch(() => ({ erro: `Erro ${r.status}` }));
+  if (!r.ok || j.erro) throw new Error(j.erro || `Erro ${r.status}`);
+  return j;
+}
+
 async function comCarga(btn, fn) {
   if (S.ocupado) return;
   S.ocupado = true;
@@ -397,9 +409,13 @@ function telaFeedbacks() {
       ${notaBadge(a.fb?.nota, true)}
     </div>`;
   }).join('');
+  const envio = conectado() ? `<div class="card"><h2>Corridas anteriores</h2>
+      <p class="muted pequeno" style="margin:0 0 10px">O Garmin só repassa as corridas feitas depois da conexão. Para as anteriores: no Garmin Connect (navegador), abra a corrida → ⚙ → <b>Exportar original</b>, e envie aqui os arquivos baixados. Pode marcar vários de uma vez.</p>
+      <label class="upload"><input type="file" multiple accept=".fit,.zip,.gz,.gpx,.tcx,application/zip,application/octet-stream" data-upload-icu><b>📤 Enviar corridas do Garmin</b><span>arquivos .zip ou .fit · vão para o Intervals.icu e voltam com feedback</span></label>
+    </div>` : '';
   return `<header class="topo"><div><h1>Feedbacks</h1><div class="sub">${S.atividades.length} corridas nos últimos 4 meses</div></div>
     ${conectado() ? '<button class="btn peq" data-acao="sync">↻</button>' : ''}</header>
-  <main><div class="lista">${itens || '<div class="card vazio">Nenhuma corrida sincronizada ainda.<br>Depois de correr, o relógio sincroniza com o Garmin Connect e o feedback aparece aqui em até 30 minutos (ou toque em ↻).</div>'}</div></main>`;
+  <main>${envio}<div class="lista">${itens || '<div class="card vazio">Nenhuma corrida sincronizada ainda.<br>Depois de correr, o relógio sincroniza com o Garmin Connect e o feedback aparece aqui em até 30 minutos (ou toque em ↻).</div>'}</div></main>`;
 }
 
 function telaPerfil() {
@@ -705,6 +721,26 @@ function ligarFormsPerfil() {
 
 document.addEventListener('change', (e) => {
   if (e.target.matches('input[data-print]')) return processarPrint(e.target);
+  if (e.target.matches('input[data-upload-icu]')) {
+    const arquivos = [...(e.target.files || [])];
+    e.target.value = '';
+    if (!arquivos.length) return;
+    const lbl = e.target.closest('label');
+    const b = lbl?.querySelector('b');
+    if (b) b.textContent = `⏳ Enviando ${arquivos.length} arquivo(s)…`;
+    return comCarga(null, async () => {
+      try {
+        const r = await enviarArquivosIcu(arquivos);
+        await carregar(); await adaptarProximos(); render();
+        const partes = [];
+        if (r.criadas) partes.push(`${r.criadas} corrida(s) enviada(s)`);
+        if (r.repetidas) partes.push(`${r.repetidas} já estava(m) lá`);
+        if (r.novas) partes.push(`${r.novas} com feedback novo`);
+        toast(partes.join(' · ') || 'Nada novo.', false);
+        if (r.erros?.length) setTimeout(() => toast('Não enviados: ' + r.erros.join('; '), true), 3200);
+      } finally { if (b && document.body.contains(b)) b.textContent = '📤 Enviar corridas do Garmin'; }
+    });
+  }
   const m = e.target.closest('[data-mover]');
   if (!m) return;
   comCarga(null, async () => {
