@@ -488,11 +488,12 @@ function cardZonasPerfil(p) {
   const zs = p.zonas_fc || [];
   const z2 = zs.find((z) => z.zona === 2);
   const dif = z2?.max && z2.max !== (p.fc_z2_max || 142);
-  return `<div class="card"><h2>Zonas de FC (Garmin)</h2>
+  return `<div class="card"><h2>Zonas de FC</h2>
     ${zs.length ? `<div class="zonas">${zs.map((z) => `<div class="zona"><span>Zona ${z.zona}</span><b>${z.min}${z.max ? `–${z.max}` : '+'} bpm</b></div>`).join('')}</div>` : '<p class="muted pequeno" style="margin:0">Suba um print de "Tempo em zonas FC" de qualquer corrida para registrar suas zonas.</p>'}
     ${dif ? `<div class="ajuste" style="margin-top:12px">⚠️ No Garmin a sua zona 2 vai até <b>${z2.max} bpm</b>, mas o teto usado na plataforma é <b>${p.fc_z2_max || 142} bpm</b>. O relógio alerta pela zona do Garmin. Escolha um dos dois para ficarem iguais:</div>
       <div class="acoes"><button class="btn peq" data-z2="${z2.max}">Usar ${z2.max} bpm na plataforma</button></div>
       <p class="ref">Ou mantenha ${p.fc_z2_max || 142} bpm e ajuste a zona 2 no Garmin Connect (Dispositivo → Configurações do usuário → Zonas de frequência cardíaca).</p>` : ''}
+    ${zs.length ? '<p class="ref">Use as mesmas zonas no Garmin Connect e no Intervals.icu, para que relógio, plataforma e Foco de carga falem a mesma língua. Teto da zona 2 = primeiro limiar (VT1); Sitko et al., IJSPP 2025; Esteve-Lanao et al., Sports 2026.</p>' : ''}
   </div>`;
 }
 
