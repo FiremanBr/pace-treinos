@@ -153,10 +153,10 @@ function cardGarmin() {
       <p class="ref" style="margin:8px 0 0">Caixa tracejada = faixa ideal do Garmin para você.</p>`
     : '<p class="muted pequeno" style="margin:0">Suba os prints do Garmin Connect no fim de semana. Os treinos da semana seguinte se ajustam a eles.</p>'}
     ${st ? `<div class="linha entre pequeno" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)"><span>Status: <b>${esc(st.status || '—')}</b>${st.vo2max ? ` · VO₂máx ${st.vo2max}` : ''}${st.carga7d ? ` · carga 7 dias ${st.carga7d}${st.carga7d_class ? ` (${esc(st.carga7d_class)})` : ''}` : ''}</span><span class="muted">${dataCurta(st.data)}</span></div>` : ''}
+    <p class="muted pequeno" style="margin:12px 0 0">Uma vez por semana (domingo), suba estes dois prints. O resto vem sozinho do relógio.</p>
     <div class="uploads">
       ${campo('foco', 'Foco de carga', 'Desempenho › Status de treinamento › Carga')}
       ${campo('status', 'Status de treinamento', 'tela com VO₂máx e carga de 7 dias')}
-      ${campo('zonas', 'Tempo em zonas FC', 'de uma corrida › Gráficos')}
     </div>
     <button class="btn peq" style="margin-top:8px" data-acao="carga">Digitar o foco de carga à mão</button>
   </div>`;
