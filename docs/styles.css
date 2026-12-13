@@ -166,3 +166,8 @@ ol.passos-con b { color: var(--tx); }
 .zonas-barra { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--bg2); }
 .zonas-barra i { display: block; height: 100%; }
 .scroll { overflow-x: auto; }
+
+.carga { gap: 12px; }
+.carga-sit { grid-column: 2 / 4; margin-top: -6px; white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--tx2); }
+.carga-sit i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.carga-sit.sit-deficit, .carga-sit.sit-excesso { color: var(--tx); }

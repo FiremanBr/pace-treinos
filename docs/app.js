@@ -128,27 +128,29 @@ async function guardarPrint(arquivo, tipo) {
   return error ? null : caminho; // se falhar, salva os números mesmo assim
 }
 
-function barraFoco(rot, v, mn, mx, cor, escala) {
+function barraFoco(rot, v, mn, mx, cor, escala, sit) {
   const pct = (x) => Math.min(100, Math.round((Number(x || 0) / escala) * 100));
   const faixa = mn != null && mx != null ? `<em style="left:${pct(mn)}%;width:${Math.max(1, pct(mx) - pct(mn))}%"></em>` : '';
-  return `<div class="carga-linha"><span>${rot}</span><div class="carga-barra">${faixa}<i style="width:${pct(v)}%;background:${cor}"></i></div><b class="num">${v ?? '—'}</b></div>`;
+  const txt = { deficit: '▼ abaixo do ideal', ok: '✓ no ideal', excesso: '▲ acima do ideal' }[sit];
+  const ideal = mn != null && mx != null ? ` (${mn}–${mx})` : '';
+  return `<div class="carga-linha"><span>${rot}</span><div class="carga-barra">${faixa}<i style="width:${pct(v)}%;background:${cor}"></i></div><b class="num">${v ?? '—'}</b>
+    ${txt ? `<small class="carga-sit sit-${sit}"><i style="background:${cor}"></i>${txt}${ideal}</small>` : ''}</div>`;
 }
 
 function cardGarmin() {
   const c = S.carga, st = S.status;
   const sc = situacaoCarga(cargaRecente());
   const escala = c ? Math.max(c.anaerobico || 0, c.aerobico_alto || 0, c.aerobico_baixo || 0, c.an_max || 0, c.aa_max || 0, c.ab_max || 0) * 1.05 || 1 : 1;
-  const chip = (k, rot) => (sc[k] ? `<span class="chip" style="--c:${SIT[sc[k]].cor}">${rot} ${SIT[sc[k]].txt}</span>` : '');
   const campo = (tipo, rot, sub) => `<label class="upload"><input type="file" accept="image/*" data-print="${tipo}"><b>📷 ${rot}</b><span>${sub}</span></label>`;
   return `<div class="card"><h2>Dados do Garmin</h2>
     ${c ? `<div class="muted pequeno">Foco de carga ${c.periodo ? `· ${esc(c.periodo)}` : `· ${dataCurta(c.data)}`}${!cargaRecente() ? ' · <b>desatualizado</b>' : ''}</div>
       ${c.status_texto ? `<div style="font-weight:800;margin:6px 0 2px">${esc(c.status_texto)}</div>` : ''}
       <div class="carga" style="margin-top:10px">
-        ${barraFoco('Anaeróbico', c.anaerobico, c.an_min, c.an_max, 'var(--prova)', escala)}
-        ${barraFoco('Aeróbico alto', c.aerobico_alto, c.aa_min, c.aa_max, 'var(--limiar)', escala)}
-        ${barraFoco('Aeróbico baixo', c.aerobico_baixo, c.ab_min, c.ab_max, 'var(--longo)', escala)}
+        ${barraFoco('Anaeróbico', c.anaerobico, c.an_min, c.an_max, 'var(--prova)', escala, sc.anaer)}
+        ${barraFoco('Aeróbico alto', c.aerobico_alto, c.aa_min, c.aa_max, 'var(--limiar)', escala, sc.alto)}
+        ${barraFoco('Aeróbico baixo', c.aerobico_baixo, c.ab_min, c.ab_max, 'var(--longo)', escala, sc.baixo)}
       </div>
-      <div class="acoes" style="margin-top:8px">${chip('anaer', 'Anaeróbico')}${chip('alto', 'Aeróbico alto')}${chip('baixo', 'Aeróbico baixo')}</div>`
+      <p class="ref" style="margin:8px 0 0">Caixa tracejada = faixa ideal do Garmin para você.</p>`
     : '<p class="muted pequeno" style="margin:0">Suba os prints do Garmin Connect no fim de semana. Os treinos da semana seguinte se ajustam a eles.</p>'}
     ${st ? `<div class="linha entre pequeno" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)"><span>Status: <b>${esc(st.status || '—')}</b>${st.vo2max ? ` · VO₂máx ${st.vo2max}` : ''}${st.carga7d ? ` · carga 7 dias ${st.carga7d}${st.carga7d_class ? ` (${esc(st.carga7d_class)})` : ''}` : ''}</span><span class="muted">${dataCurta(st.data)}</span></div>` : ''}
     <div class="uploads">
