@@ -8,6 +8,8 @@ import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const lim = (x, a, b) => Math.max(a, Math.min(b, x));
+// compara estruturas sem depender da ordem das chaves (o banco reordena o JSON)
+const estavel = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).filter(([, y]) => y !== undefined).sort(([a], [b]) => a.localeCompare(b))) : x));
 
 // déficit / ok / excesso por categoria
 export function situacaoCarga(c) {
@@ -197,7 +199,7 @@ export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje
     const novo = adaptarTreino({ treino: t, perfil, carga, status, ultimoFb: fbPorTipo(t.tipo, t.data <= hoje ? t.data : hoje), vesperaForte: qualidade.has(vespera.toLocaleDateString('en-CA')),
       longos: t.tipo === 'longo' ? longosRecentes(atividades, treinos, hoje) : null });
     if (!novo) continue;
-    const mudou = novo.titulo !== t.titulo || JSON.stringify(novo.estrutura) !== JSON.stringify(t.estrutura) || novo.ajuste !== t.ajuste;
+    const mudou = novo.titulo !== t.titulo || estavel(novo.estrutura) !== estavel(t.estrutura) || novo.ajuste !== t.ajuste;
     if (mudou) mudancas.push({ id: t.id, antes: t.titulo, ...novo });
   }
   return mudancas;
