@@ -30,13 +30,43 @@ function esforcos(atividade, alvo) {
   return work;
 }
 
-// longo: ≥ 9 km ou ≥ 60 min · tiros: 4+ esforços rápidos · resto: leve
+export const FB_VERSAO = 2;
+
+// esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
+function rapidosDe(atividade, z) {
+  const ints = (atividade.intervalos || []).filter((i) => i.pace_s_km && i.dist_m > 100);
+  return ints.filter((i) => i.tipo !== 'RECOVERY' && i.pace_s_km < z.T.max + 5 && i.tempo_s >= 30 && i.tempo_s < 420);
+}
+
+// tiros: 4+ esforços rápidos com recuperação entre eles · prova/teste: esforço contínuo mais rápido que o limiar
+// longo: ≥ 9 km ou ≥ 60 min · resto: leve
 export function inferirTipo(atividade, z) {
-  const work = (atividade.intervalos || []).filter((i) => i.tipo === 'WORK' && i.pace_s_km && i.dist_m > 100);
-  const rapidos = work.filter((i) => i.pace_s_km < z.T.max && i.tempo_s < 420);
-  if (rapidos.length >= 4) return 'tiros';
+  const ints = (atividade.intervalos || []).filter((i) => i.pace_s_km && i.dist_m > 50);
+  const rap = rapidosDe(atividade, z);
+  if (rap.length >= 4) {
+    const i0 = ints.indexOf(rap[0]), i1 = ints.indexOf(rap[rap.length - 1]);
+    const pausas = ints.slice(i0, i1 + 1).filter((i) => i.tipo === 'RECOVERY' || i.pace_s_km > z.T.max + 30).length;
+    if (pausas >= 1) return 'tiros';
+  }
+  if (atividade.distancia_m >= 2900 && atividade.distancia_m <= 21500 && atividade.pace_s_km < z.T.min - 3) return 'prova';
   if (atividade.distancia_m >= 9000 || atividade.tempo_mov_s >= 3600) return 'longo';
   return 'leve';
+}
+
+// monta um "treino" sintético a partir dos tiros identificados (zona mais próxima do ritmo médio)
+function tirosInferidos(atividade, z) {
+  const rap = rapidosDe(atividade, z);
+  const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const pm = med(rap.map((r) => r.pace_s_km)), tm = med(rap.map((r) => r.tempo_s)), dm = med(rap.map((r) => r.dist_m));
+  const centro = (k) => (z[k].min + z[k].max) / 2;
+  let zona = ['R', 'I', 'T'].sort((a, b) => Math.abs(pm - centro(a)) - Math.abs(pm - centro(b)))[0];
+  if (tm >= 360) zona = 'T';
+  const cinza = pm > z.I.max + 3 && pm < z.T.min - 3;
+  const dist = Math.round(dm / 50) * 50;
+  return {
+    tipo: zona === 'T' ? 'limiar' : 'tiros', distancia_m: atividade.distancia_m, _inferido: true, _reps: rap, _cinza: cinza,
+    estrutura: [{ secao: 'Principal', reps: rap.length, passos: [{ zona, min: z[zona].min - 5, max: z[zona].max + 5, dist_m: dist }] }],
+  };
 }
 
 // zonas do Garmin, temperatura e metades (vindos do fluxo segundo a segundo)
@@ -50,7 +80,13 @@ function pontosExtras(atividade, add, detalhes) {
   return { acima: null, temp: x.temp_media };
 }
 
-export function gerarFeedback({ treino, atividade, perfil }) {
+export function gerarFeedback(args) {
+  const fb = avaliar(args);
+  fb.detalhes = { ...(fb.detalhes || {}), v: FB_VERSAO };
+  return fb;
+}
+
+function avaliar({ treino, atividade, perfil }) {
   const z = zonasDePace(Number(perfil.vdot));
   const pontos = [];
   const detalhes = {};
@@ -61,8 +97,26 @@ export function gerarFeedback({ treino, atividade, perfil }) {
   // corrida sem plano: reconhece longo/leve pelos dados e avalia como tal
   if (!treino) {
     const t = inferirTipo(atividade, z);
+    if (t === 'tiros') {
+      const sint = tirosInferidos(atividade, z);
+      const fb = avaliar({ treino: sint, atividade, perfil });
+      fb.detalhes.tipo_inferido = sint.tipo;
+      const zr = sint.estrutura[0].passos[0];
+      fb.pontos.unshift({ tipo: 'info', texto: `Sem treino planejado: identifiquei ${sint._reps.length} tiros de ~${zr.dist_m} m, mais perto da zona ${zr.zona} (${fmtPace(z[zr.zona].min)}–${fmtPace(z[zr.zona].max)}/km).` });
+      if (sint._cinza) fb.pontos.push({ tipo: 'alerta', texto: `Ritmo médio dos tiros entre o VO₂máx (${fmtPace(z.I.min)}–${fmtPace(z.I.max)}) e o limiar (${fmtPace(z.T.min)}–${fmtPace(z.T.max)}): zona cinzenta, que cansa quase como I e rende menos que cada uma delas. Nos treinos do plano o alvo vem definido.` });
+      fb.resumo = `${sint.tipo === 'limiar' ? 'Limiar' : 'Tiros'} (sem plano): ${fb.resumo.charAt(0).toLowerCase()}${fb.resumo.slice(1)}`;
+      return fb;
+    }
+    if (t === 'prova') {
+      const fb = avaliar({ treino: { tipo: 'prova', _inferido: true }, atividade, perfil });
+      fb.detalhes.tipo_inferido = 'prova';
+      const temp = atividade.extras?.temp_media;
+      if (temp != null && temp >= 25) fb.pontos.push({ tipo: 'info', texto: `Feito a ${Math.round(temp)} °C: no calor o tempo piora cerca de 1–3%, então seu VDOT real tende a ser um pouco maior que ${br(fb.detalhes.vdot_estimado)}.` });
+      fb.resumo = `Teste (sem plano): ${fb.resumo.replace(/^Prova\/teste: /, '')}`;
+      return fb;
+    }
     if (t === 'longo' || t === 'leve') {
-      const fb = gerarFeedback({ treino: { tipo: t, distancia_m: atividade.distancia_m, estrutura: [], _inferido: true }, atividade, perfil });
+      const fb = avaliar({ treino: { tipo: t, distancia_m: atividade.distancia_m, estrutura: [], _inferido: true }, atividade, perfil });
       fb.detalhes.tipo_inferido = t;
       fb.resumo = `${t === 'longo' ? 'Longo' : 'Leve'} (sem plano): ${fb.resumo.charAt(0).toLowerCase()}${fb.resumo.slice(1)}`;
       if (fb.sugestao === 'Perfeito. Siga o plano.') fb.sugestao = 'Registrado como referência para o próximo treino do mesmo tipo.';
@@ -102,7 +156,7 @@ export function gerarFeedback({ treino, atividade, perfil }) {
   // ---------- treinos de qualidade ----------
   if (treino.tipo === 'tiros' || treino.tipo === 'limiar') {
     const alvo = passoPrincipal(treino.estrutura) || { reps: 1, min: z.T.min, max: z.T.max, zona: 'T' };
-    const work = esforcos(atividade, alvo);
+    const work = treino._reps || esforcos(atividade, alvo);
     const reps = work.map((w, i) => ({
       n: i + 1, dist_m: Math.round(w.dist_m), tempo_s: Math.round(w.tempo_s), pace: Math.round(w.pace_s_km),
       fc: w.fc_media || null, status: classificar(w.pace_s_km, alvo.min, alvo.max),
@@ -198,6 +252,7 @@ export function gerarFeedback({ treino, atividade, perfil }) {
   if (atividade.desacoplamento != null && ['longo', 'leve'].includes(treino.tipo)) {
     const d = Number(atividade.desacoplamento);
     detalhes.desacoplamento = d;
+    if (d > 10) notaFc = Math.min(notaFc, 0.85);
     add(d < 5 ? 'ok' : d <= 10 ? 'info' : 'alerta',
       d < 5 ? `Desacoplamento ${br(d)}%: ritmo e FC andaram juntos até o fim. Boa resistência aeróbica.`
         : d <= 10 ? `Desacoplamento ${br(d)}%: a FC subiu em relação ao ritmo na 2ª metade (calor, hidratação ou limite atual da resistência).`

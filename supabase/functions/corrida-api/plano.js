@@ -1,0 +1,172 @@
+// Gerador de blocos de 4 semanas (3 de progressão + 1 de descarga), paces pelo VDOT atual.
+import { zonasDePace } from './vdot.js';
+
+export const REFERENCIAS = {
+  R: 'Daniels, J. Daniels\' Running Formula, 4ª ed. (2022) — treino de repetição (R).',
+  I: 'Daniels (2022) — intervalado (I); Buchheit & Laursen, Sports Med 2013 — HIIT.',
+  T: 'Daniels (2022) — ritmo de limiar (T); Seiler, IJSPP 2010 — distribuição de intensidade.',
+  E: 'Seiler, IJSPP 2010; Kenneally et al., IJSPP 2018; Oliveira et al., Sports Med 2024 — maior parte do volume em baixa intensidade.',
+  D: 'Bompa & Buzzichelli, Periodização (6ª ed.) — semana de descarga a cada 3–4 semanas.',
+  FC: 'Garmin — Foco de carga de treinamento (aeróbico baixo, aeróbico alto, anaeróbico); FC para limitar a intensidade nos dias leves, pace nos treinos de qualidade (Buchheit & Laursen, 2013; Ranieri et al., 2025).',
+};
+
+export const PORQUE = {
+  tiros_R: 'Tiros curtos em ritmo de repetição melhoram a velocidade e a economia de corrida. A recuperação é longa para que todos saiam com a mesma qualidade.',
+  tiros_I: 'Esforços de 3 a 5 minutos perto do VO₂máx são o estímulo principal para subir o seu teto aeróbico, que é o que mais limita os 5 km.',
+  limiar: 'Correr no limiar de lactato aumenta o ritmo que você sustenta sem acumular fadiga. É a base para segurar o pace nos 3 km finais da prova.',
+  leve: 'Rodagem leve constrói a base aeróbica e acelera a recuperação dos treinos fortes. Leve de verdade: deve dar para conversar.',
+  longo: 'O longo amplia a capacidade aeróbica (capilares, mitocôndrias) com baixo estresse. A FC abaixo do teto garante que continue sendo aeróbico.',
+  descarga: 'Semana de descarga: volume menor para o corpo assimilar as 3 semanas anteriores. É aqui que a adaptação acontece.',
+};
+
+export const passo = (z, zona, extra) => ({ zona, min: z[zona]?.min, max: z[zona]?.max, ...extra });
+
+export function trote(z) {
+  // recuperação: trote mais lento que o leve
+  return { zona: 'rec', min: z.E.max, max: z.E.max + 90, nota: 'trote ou caminhada' };
+}
+
+export function sessaoQualidade(z, reps, passoTrabalho, recuperacao) {
+  return [
+    { secao: 'Aquecimento', reps: 1, passos: [passo(z, 'E', { dist_m: 2000, nota: 'trote leve + 4 acelerações de 20 s' })] },
+    { secao: 'Principal', reps, passos: recuperacao ? [passoTrabalho, recuperacao] : [passoTrabalho] },
+    { secao: 'Desaquecimento', reps: 1, passos: [passo(z, 'E', { dist_m: 1000 })] },
+  ];
+}
+
+function tiros(z, semana, bloco) {
+  const extra = Math.max(0, bloco - 1);
+  if (semana === 1) {
+    const n = Math.min(8 + extra, 12);
+    return { titulo: `${n} × 400 m (R)`, zona: 'R', porque: PORQUE.tiros_R,
+      estrutura: sessaoQualidade(z, n, passo(z, 'R', { dist_m: 400 }), { ...trote(z), tempo_s: 120 }) };
+  }
+  if (semana === 2) {
+    const n = Math.min(5 + extra, 7);
+    return { titulo: `${n} × 800 m (I)`, zona: 'I', porque: PORQUE.tiros_I,
+      estrutura: sessaoQualidade(z, n, passo(z, 'I', { dist_m: 800 }), { ...trote(z), tempo_s: 180 }) };
+  }
+  if (semana === 3) {
+    const n = Math.min(5 + extra, 6);
+    return { titulo: `${n} × 1000 m (I)`, zona: 'I', porque: PORQUE.tiros_I,
+      estrutura: sessaoQualidade(z, n, passo(z, 'I', { dist_m: 1000 }), { ...trote(z), tempo_s: 180 }) };
+  }
+  return { titulo: '6 × 200 m soltos (R)', zona: 'R', porque: PORQUE.descarga + ' Os 200 m mantêm a ativação neuromuscular.',
+    estrutura: sessaoQualidade(z, 6, passo(z, 'R', { dist_m: 200 }), { ...trote(z), tempo_s: 90 }) };
+}
+
+function limiar(z, semana, bloco) {
+  const extra = Math.max(0, bloco - 1);
+  if (semana === 2) {
+    const min = Math.min(20 + 4 * extra, 30);
+    return { titulo: `${min} min contínuos no limiar`, zona: 'T', porque: PORQUE.limiar,
+      estrutura: sessaoQualidade(z, 1, passo(z, 'T', { tempo_s: min * 60 })) };
+  }
+  const n = semana === 1 ? Math.min(3 + extra, 4) : semana === 3 ? Math.min(4 + extra, 5) : 2;
+  return { titulo: `${n} × 1600 m no limiar`, zona: 'T', porque: semana === 4 ? PORQUE.descarga : PORQUE.limiar,
+    estrutura: sessaoQualidade(z, n, passo(z, 'T', { dist_m: 1600 }), { ...trote(z), tempo_s: 60 }) };
+}
+
+// ---------- Segunda: aeróbico baixo guiado pela carga do Garmin ----------
+// carga = { anaerobico, aerobico_alto, aerobico_baixo, ab_min, ab_max } (Garmin Connect › Status de treinamento)
+export function avaliarCarga(carga) {
+  if (!carga || carga.aerobico_baixo == null) return { nivel: 'sem_dados', texto: 'sem dados de carga do Garmin' };
+  const ab = Number(carga.aerobico_baixo);
+  if (carga.ab_min) {
+    if (ab < carga.ab_min * 0.6) return { nivel: 'muito_baixo', texto: `aeróbico baixo ${ab}, bem abaixo da faixa ideal (${carga.ab_min}–${carga.ab_max ?? '?'})` };
+    if (ab < carga.ab_min) return { nivel: 'baixo', texto: `aeróbico baixo ${ab}, abaixo da faixa ideal (${carga.ab_min}–${carga.ab_max ?? '?'})` };
+    if (carga.ab_max && ab > carga.ab_max) return { nivel: 'acima', texto: `aeróbico baixo ${ab}, acima da faixa ideal (${carga.ab_min}–${carga.ab_max})` };
+    return { nivel: 'ok', texto: `aeróbico baixo ${ab}, dentro da faixa ideal (${carga.ab_min}–${carga.ab_max ?? '?'})` };
+  }
+  // sem a faixa do Garmin: estimativa pela proporção do aeróbico baixo no total
+  const total = ab + Number(carga.aerobico_alto || 0) + Number(carga.anaerobico || 0);
+  const pct = total ? ab / total : 0;
+  const p = Math.round(pct * 100);
+  if (pct < 0.25) return { nivel: 'muito_baixo', texto: `aeróbico baixo ${ab} (${p}% da carga total, estimativa sem a faixa do Garmin)` };
+  if (pct < 0.4) return { nivel: 'baixo', texto: `aeróbico baixo ${ab} (${p}% da carga total, estimativa sem a faixa do Garmin)` };
+  return { nivel: 'ok', texto: `aeróbico baixo ${ab} (${p}% da carga total)` };
+}
+
+const MIN_SEGUNDA = { muito_baixo: 55, baixo: 45, sem_dados: 40, ok: 35, acima: 30 };
+const MIN_SEGUNDA_DESCARGA = { muito_baixo: 40, baixo: 35, sem_dados: 35, ok: 30, acima: 30 };
+
+export function treinoAerobicoBaixo({ z, fcZ2 = 142, carga, semana = 1 }) {
+  const av = avaliarCarga(carga);
+  const min = (semana === 4 ? MIN_SEGUNDA_DESCARGA : MIN_SEGUNDA)[av.nivel];
+  const tempo_s = min * 60;
+  const motivo = {
+    muito_baixo: 'Seu aeróbico baixo está bem defasado, então a sessão é mais longa para repor essa base.',
+    baixo: 'Seu aeróbico baixo está abaixo do ideal, então a sessão foi alongada para equilibrar a carga.',
+    ok: 'Seu aeróbico baixo está equilibrado, então a sessão é curta e serve de recuperação antes dos tiros de terça.',
+    acima: 'Seu aeróbico baixo já está acima do ideal, então a sessão é curta, só de recuperação.',
+    sem_dados: 'Ainda sem a carga do Garmin desta semana. Lance os números em Hoje e o treino se ajusta.',
+  }[av.nivel];
+  return {
+    titulo: `Aeróbico baixo ${min} min`,
+    zona: 'E',
+    porque: `${motivo} Situação: ${av.texto}. Controle pela FC: até ${fcZ2} bpm (topo da sua zona 2). Se passar, reduza o ritmo ou caminhe; o pace não importa hoje. A FC segura a intensidade abaixo do primeiro limiar, onde se constrói a base aeróbica.`,
+    estrutura: [{ secao: 'Corrida', reps: 1, passos: [{ zona: 'Z2', tempo_s, fc_max: fcZ2, min: z.E.min, max: z.E.max + 60, nota: `FC até ${fcZ2} bpm; caminhe se passar` }] }],
+    carga_nivel: av.nivel,
+  };
+}
+
+function leve(z, semana) {
+  const d = semana === 4 ? 4000 : 5000;
+  return { titulo: `Leve ${d / 1000} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : PORQUE.leve,
+    estrutura: [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: d, nota: 'ritmo de conversa' })] }] };
+}
+
+function longo(z, semana, bloco, tetoFc) {
+  const base = [7, 8, 9, 6][semana - 1] + Math.min(Math.max(0, bloco - 1), 1);
+  return { titulo: `Longo ${base} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : PORQUE.longo,
+    estrutura: [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: base * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] }] };
+}
+
+export function distanciaEstimada(estrutura) {
+  let total = 0;
+  for (const s of estrutura) for (const p of s.passos) {
+    const d = p.dist_m || (p.tempo_s && p.min && p.max ? (p.tempo_s / ((p.min + p.max) / 2)) * 1000 : 0);
+    total += d * (s.reps || 1);
+  }
+  return Math.round(total / 100) * 100;
+}
+
+const somarDias = (iso, n) => {
+  const d = new Date(iso + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+// semanaTipo: {"1":"leve","2":"tiros","4":"limiar","6":"longo"} (0 = domingo)
+export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc = 152, fcZ2 = 142, carga = null }) {
+  const z = zonasDePace(vdot);
+  const treinos = [];
+  for (let semana = 1; semana <= 4; semana++) {
+    for (const [diaStr, tipo] of Object.entries(semanaTipo)) {
+      const dia = Number(diaStr);
+      const offset = (semana - 1) * 7 + ((dia + 6) % 7);
+      // segunda leve = aeróbico baixo pela FC; a carga só vale para a 1ª semana (as outras se ajustam quando você lançar a carga)
+      const gen = tipo === 'tiros' ? tiros(z, semana, bloco)
+        : tipo === 'limiar' ? limiar(z, semana, bloco)
+        : tipo === 'longo' ? longo(z, semana, bloco, tetoFc)
+        : dia === 1 ? treinoAerobicoBaixo({ z, fcZ2, carga: semana === 1 ? carga : null, semana })
+        : leve(z, semana);
+      const refs = [REFERENCIAS[gen.zona]];
+      if (gen.estrutura?.[0]?.passos?.[0]?.zona === 'Z2') refs.push(REFERENCIAS.FC);
+      if (semana === 4) refs.push(REFERENCIAS.D);
+      treinos.push({
+        data: somarDias(inicioSegunda, offset),
+        tipo,
+        titulo: gen.titulo,
+        porque: gen.porque,
+        referencia: refs.join('\n'),
+        estrutura: gen.estrutura,
+        distancia_m: distanciaEstimada(gen.estrutura),
+        bloco,
+        semana,
+        descricao: `Bloco ${bloco} · semana ${semana}${semana === 4 ? ' (descarga)' : ''} · VDOT ${Number(vdot).toFixed(1).replace(".", ",")}`,
+      });
+    }
+  }
+  return treinos.sort((a, b) => a.data.localeCompare(b.data));
+}

@@ -6,7 +6,7 @@
 import { zonasDePace, fmtPace } from './vdot.js';
 import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga } from './plano.js';
 
-const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const lim = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // déficit / ok / excesso por categoria
@@ -78,8 +78,18 @@ function adaptarLimiar({ z, semana, bloco, sc, nivel, motivos }) {
     estrutura: sessaoQualidade(z, n, passo(z, 'T', { dist_m: 1600 }), { ...trote(z), tempo_s: 60 }) };
 }
 
-function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte }) {
-  const km = lim([7, 8, 9, 6][semana - 1] + Math.min(Math.max(0, bloco - 1), 1) + (semana === 4 ? Math.min(nivel, 0) : nivel), 5, 12);
+function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos }) {
+  const ajusteN = semana === 4 ? Math.min(nivel, 0) : nivel;
+  let km = lim([7, 8, 9, 6][semana - 1] + Math.min(Math.max(0, bloco - 1), 1) + ajusteN, 5, 12);
+  // não corta o volume que você já sustenta: parte da média dos últimos longos e progride até +10% do maior
+  if (longos?.media) {
+    const teto = Math.max(km, Math.floor(longos.maior * 1.1));
+    const pelaBase = lim(Math.round(longos.media) + [0, 1, 1, -2][semana - 1] + ajusteN, 6, teto);
+    if (pelaBase > km) {
+      km = pelaBase;
+      motivos.push(`seus últimos longos: ${longos.lista.map((d) => String(d).replace('.', ',')).join(', ')} km → longo de ${km} km${semana === 4 ? ' (descarga)' : ''}`);
+    }
+  }
   const dist = km * 1000;
   // 1) aeróbico baixo em déficit: longo misto (metade por ritmo, metade pela FC)
   if (sc.baixo === 'deficit') {
@@ -123,7 +133,7 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
 
 // treino: linha de corrida_treinos · perfil · carga (último Foco de carga) · status (último Status de treinamento)
 // ultimoFb: feedback do último treino realizado do mesmo tipo · vesperaForte: dia anterior tem treino de qualidade
-export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vesperaForte = false }) {
+export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vesperaForte = false, longos = null }) {
   if (!['leve', 'tiros', 'limiar', 'longo'].includes(treino.tipo)) return null;
   const z = zonasDePace(Number(perfil.vdot));
   const semana = treino.semana || 1, bloco = treino.bloco || 1;
@@ -145,7 +155,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
     motivos.push(`segunda pelo aeróbico baixo (${gen.carga_nivel.replace('_', ' ')})`);
   } else if (treino.tipo === 'tiros') gen = adaptarTiros({ z, semana, bloco, sc, nivel, motivos });
   else if (treino.tipo === 'limiar') gen = adaptarLimiar({ z, semana, bloco, sc, nivel, motivos });
-  else gen = adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos, vesperaForte: vesperaForte || stN.n < 0 });
+  else gen = adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos, vesperaForte: vesperaForte || stN.n < 0, longos });
 
   const refs = [REFERENCIAS[gen.zona] || REFERENCIAS.E];
   if (carga || gen.estrutura.some((s) => s.passos.some((p) => p.zona === 'Z2'))) refs.push(REFERENCIAS.FC);
@@ -157,9 +167,21 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   };
 }
 
-// Lista os treinos dos próximos 7 dias que mudam com os dados atuais
-export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje }) {
-  const ate = new Date(hoje + 'T12:00:00'); ate.setDate(ate.getDate() + 7);
+// longos realizados nas 5 semanas anteriores à data (os 3 mais recentes)
+export function longosRecentes(atividades, treinos, antesDe) {
+  const ini = new Date(antesDe + 'T12:00:00'); ini.setDate(ini.getDate() - 35);
+  const desde = ini.toLocaleDateString('en-CA');
+  const lista = atividades
+    .filter((x) => x.data < antesDe && x.data >= desde && (treinos.find((t) => t.id === x.treino_id)?.tipo || x.fb?.detalhes?.tipo_inferido) === 'longo')
+    .sort((p, q) => q.data.localeCompare(p.data)).slice(0, 3)
+    .map((x) => Math.round(Number(x.distancia_m) / 100) / 10);
+  if (!lista.length) return null;
+  return { lista: lista.reverse(), media: lista.reduce((a, b) => a + b, 0) / lista.length, maior: Math.max(...lista) };
+}
+
+// Lista os treinos dos próximos dias (padrão: 4 semanas, o bloco) que mudam com os dados atuais
+export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje, dias = 28 }) {
+  const ate = new Date(hoje + 'T12:00:00'); ate.setDate(ate.getDate() + dias);
   const limite = ate.toLocaleDateString('en-CA');
   const fbPorTipo = (tipo, antesDe) => {
     const a = atividades
@@ -172,7 +194,8 @@ export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje
   for (const t of treinos) {
     if (t.data < hoje || t.data > limite || !['planejado', 'enviado'].includes(t.status)) continue;
     const vespera = new Date(t.data + 'T12:00:00'); vespera.setDate(vespera.getDate() - 1);
-    const novo = adaptarTreino({ treino: t, perfil, carga, status, ultimoFb: fbPorTipo(t.tipo, t.data), vesperaForte: qualidade.has(vespera.toLocaleDateString('en-CA')) });
+    const novo = adaptarTreino({ treino: t, perfil, carga, status, ultimoFb: fbPorTipo(t.tipo, t.data <= hoje ? t.data : hoje), vesperaForte: qualidade.has(vespera.toLocaleDateString('en-CA')),
+      longos: t.tipo === 'longo' ? longosRecentes(atividades, treinos, hoje) : null });
     if (!novo) continue;
     const mudou = novo.titulo !== t.titulo || JSON.stringify(novo.estrutura) !== JSON.stringify(t.estrutura) || novo.ajuste !== t.ajuste;
     if (mudou) mudancas.push({ id: t.id, antes: t.titulo, ...novo });

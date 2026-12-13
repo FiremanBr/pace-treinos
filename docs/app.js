@@ -102,7 +102,7 @@ const cargaRecente = () => (S.carga && S.carga.data >= somarDias(hoje(), -10) ? 
 const statusRecente = () => (S.status && S.status.data >= somarDias(hoje(), -10) ? S.status : null);
 const SIT = { deficit: { txt: 'abaixo do ideal', cor: 'var(--alerta)' }, ok: { txt: 'no ideal', cor: 'var(--ok)' }, excesso: { txt: 'acima do ideal', cor: 'var(--info)' } };
 
-// Refaz os treinos dos próximos 7 dias com os dados mais recentes e reenvia ao Garmin o que mudou
+// Refaz os treinos do bloco (próximas 4 semanas) com os dados mais recentes e reenvia ao Garmin o que mudou
 async function adaptarProximos() {
   const mud = adaptarSemana({ treinos: S.treinos, atividades: S.atividades, perfil: S.perfil, carga: cargaRecente(), status: statusRecente(), hoje: hoje() });
   if (!mud.length) return [];

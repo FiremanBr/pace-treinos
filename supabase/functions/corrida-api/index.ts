@@ -1,6 +1,7 @@
 // corrida-api — integração Plataforma de Treinos ⇄ Intervals.icu ⇄ Garmin
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { gerarFeedback } from "./feedback.js";
+import { gerarFeedback, FB_VERSAO } from "./feedback.js";
+import { adaptarSemana } from "./adaptar.js";
 import { textoIntervals } from "./estrutura.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -226,9 +227,15 @@ async function sincronizar(userId: string, dias = 21) {
     novos.push({ data, nome: a.name, treino: treino?.titulo ?? null, nota: fb.nota, resumo: fb.resumo });
   }
 
+  const refeitos = await refazerFeedbacks(userId, perfil);
+
   // treinos de dias anteriores sem atividade → perdido
   await admin.from("corrida_treinos").update({ status: "perdido" }).eq("user_id", userId)
     .lt("data", hoje).gte("data", inicio).in("status", ["planejado", "enviado"]);
+
+  // motor adaptativo: refaz o bloco com as corridas, o Foco de carga e o Status mais recentes
+  let adaptados = 0;
+  try { adaptados = await adaptarServidor(userId, perfil); } catch (e) { console.error("adaptar", e); }
 
   // envio automático dos próximos 7 dias
   let enviados = 0;
@@ -241,7 +248,52 @@ async function sincronizar(userId: string, dias = 21) {
     }
   }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, novas: novos.length, atividades: novos, enviados };
+  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados };
+}
+
+// feedbacks gerados por uma versão antiga do motor são refeitos com os dados já salvos
+async function refazerFeedbacks(userId: string, perfil: any) {
+  const desde = somarDias(hojeBR(), -120);
+  const { data: ats } = await admin.from("corrida_atividades").select("*, corrida_feedbacks(detalhes)").eq("user_id", userId).gte("data", desde);
+  const velhos = (ats || []).filter((a: any) => {
+    const fb = Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks;
+    return !fb || Number(fb.detalhes?.v || 0) < FB_VERSAO;
+  });
+  if (!velhos.length) return 0;
+  const ids = [...new Set(velhos.map((a: any) => a.treino_id).filter(Boolean))];
+  const { data: trs } = ids.length ? await admin.from("corrida_treinos").select("*").in("id", ids) : { data: [] };
+  for (const a of velhos) {
+    const { corrida_feedbacks: _, ...atividade } = a;
+    const treino = (trs || []).find((t: any) => t.id === a.treino_id) || null;
+    const fb = gerarFeedback({ treino, atividade, perfil });
+    await admin.from("corrida_feedbacks").upsert({ user_id: userId, atividade_id: a.id, treino_id: a.treino_id ?? null, ...fb }, { onConflict: "atividade_id" });
+  }
+  return velhos.length;
+}
+
+async function adaptarServidor(userId: string, perfil: any) {
+  const hoje = hojeBR();
+  const desde = somarDias(hoje, -60), recente = somarDias(hoje, -10);
+  const [{ data: treinos }, { data: ats }, { data: cargas }, { data: stats }] = await Promise.all([
+    admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_atividades").select("*, corrida_feedbacks(*)").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_carga").select("*").eq("user_id", userId).gte("data", recente).order("data", { ascending: false }).limit(1),
+    admin.from("corrida_status").select("*").eq("user_id", userId).gte("data", recente).order("data", { ascending: false }).limit(1),
+  ]);
+  const atividades = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
+  const mud = adaptarSemana({ treinos: treinos || [], atividades, perfil, carga: cargas?.[0] || null, status: stats?.[0] || null, hoje });
+  for (const m of mud) {
+    await admin.from("corrida_treinos").update({
+      titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
+      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(),
+    }).eq("id", m.id);
+  }
+  // reenvia ao Garmin o que já estava lá ou cai nos próximos 7 dias
+  const reenviar = mud.map((m: any) => (treinos || []).find((t: any) => t.id === m.id))
+    .filter((t: any) => t && (t.intervals_event_id || (perfil.envio_auto && t.data <= somarDias(hoje, 7))))
+    .map((t: any) => t.id);
+  if (reenviar.length) await enviarTreinos(userId, reenviar);
+  return mud.length;
 }
 
 // ---------------- envio de arquivos do Garmin (.fit/.zip) para o Intervals.icu ----------------

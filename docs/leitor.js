@@ -26,7 +26,7 @@ async function worker() {
   return workerPromessa;
 }
 
-const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 async function arquivoParaCanvas(arquivo) {
   const url = URL.createObjectURL(arquivo);
