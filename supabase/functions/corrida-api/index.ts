@@ -1,0 +1,227 @@
+// corrida-api — integração Plataforma de Treinos ⇄ Intervals.icu ⇄ Garmin
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { gerarFeedback } from "./feedback.js";
+import { textoIntervals } from "./estrutura.js";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const CRON_SECRET = Deno.env.get("CORRIDA_CRON_SECRET");
+const API = "https://intervals.icu/api/v1";
+const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const resposta = (obj: unknown, status = 200) =>
+  new Response(JSON.stringify(obj), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+const hojeBR = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const somarDias = (iso: string, n: number) => {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+async function icu(chave: string, caminho: string, init: RequestInit = {}) {
+  const r = await fetch(API + caminho, {
+    ...init,
+    headers: {
+      Authorization: "Basic " + btoa("API_KEY:" + chave),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...(init.headers || {}),
+    },
+  });
+  const txt = await r.text();
+  if (!r.ok) {
+    if (r.status === 401 || r.status === 403) throw new Error("Intervals.icu recusou a chave de API (verifique a chave e o ID do atleta).");
+    throw new Error(`Intervals.icu respondeu ${r.status}: ${txt.slice(0, 200)}`);
+  }
+  return txt ? JSON.parse(txt) : null;
+}
+
+async function contexto(userId: string) {
+  const { data: perfil } = await admin.from("corrida_perfil").select("*").eq("user_id", userId).maybeSingle();
+  const { data: seg } = await admin.from("corrida_segredos").select("intervals_api_key").eq("user_id", userId).maybeSingle();
+  return { perfil, chave: seg?.intervals_api_key as string | undefined, atleta: perfil?.intervals_athlete_id as string | undefined };
+}
+
+// ---------------- conexão ----------------
+async function salvarIntervals(userId: string, atletaId: string, chave: string) {
+  if (!chave) throw new Error("Informe a chave de API.");
+  const id = (atletaId || "0").trim();
+  const ath = await icu(chave.trim(), `/athlete/${encodeURIComponent(id)}`);
+  await admin.from("corrida_segredos").upsert({ user_id: userId, intervals_api_key: chave.trim(), updated_at: new Date().toISOString() });
+  await admin.from("corrida_perfil").upsert({ user_id: userId, intervals_athlete_id: String(ath.id), intervals_nome: ath.name ?? null });
+  return { ok: true, atleta: ath.id, nome: ath.name };
+}
+
+async function desconectar(userId: string) {
+  await admin.from("corrida_segredos").delete().eq("user_id", userId);
+  await admin.from("corrida_perfil").update({ intervals_athlete_id: null, intervals_nome: null }).eq("user_id", userId);
+  return { ok: true };
+}
+
+// ---------------- envio de treinos ----------------
+async function enviarTreinos(userId: string, ids: string[]) {
+  const { chave, atleta } = await contexto(userId);
+  if (!chave || !atleta) throw new Error("Conecte o Intervals.icu em Configurações antes de enviar treinos.");
+  const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).in("id", ids);
+  const resultado: Record<string, string> = {};
+  for (const t of treinos || []) {
+    const evento = {
+      category: "WORKOUT",
+      type: "Run",
+      start_date_local: `${t.data}T00:00:00`,
+      name: t.titulo,
+      description: textoIntervals(t.estrutura || [], t.porque),
+    };
+    try {
+      let ev;
+      if (t.intervals_event_id) {
+        try {
+          ev = await icu(chave, `/athlete/${atleta}/events/${t.intervals_event_id}`, { method: "PUT", body: JSON.stringify(evento) });
+        } catch (_) {
+          ev = await icu(chave, `/athlete/${atleta}/events`, { method: "POST", body: JSON.stringify(evento) });
+        }
+      } else {
+        ev = await icu(chave, `/athlete/${atleta}/events`, { method: "POST", body: JSON.stringify(evento) });
+      }
+      await admin.from("corrida_treinos").update({
+        intervals_event_id: String(ev.id), status: t.status === "realizado" ? "realizado" : "enviado",
+        enviado_em: new Date().toISOString(), erro_envio: null,
+      }).eq("id", t.id);
+      resultado[t.id] = "ok";
+    } catch (e) {
+      await admin.from("corrida_treinos").update({ erro_envio: String((e as Error).message) }).eq("id", t.id);
+      resultado[t.id] = (e as Error).message;
+    }
+  }
+  return { ok: true, resultado };
+}
+
+async function excluirTreinos(userId: string, ids: string[]) {
+  const { chave, atleta } = await contexto(userId);
+  const { data: treinos } = await admin.from("corrida_treinos").select("id, intervals_event_id").eq("user_id", userId).in("id", ids);
+  for (const t of treinos || []) {
+    if (t.intervals_event_id && chave && atleta) {
+      try { await icu(chave, `/athlete/${atleta}/events/${t.intervals_event_id}`, { method: "DELETE" }); } catch (_) { /* já removido */ }
+    }
+  }
+  await admin.from("corrida_treinos").delete().eq("user_id", userId).in("id", ids);
+  return { ok: true, excluidos: (treinos || []).length };
+}
+
+// ---------------- sincronização de atividades ----------------
+function normalizarIntervalo(i: any) {
+  const dist = Number(i.distance) || 0;
+  const tempo = Number(i.moving_time ?? i.elapsed_time) || 0;
+  const pace = i.average_speed ? 1000 / i.average_speed : dist && tempo ? (tempo / dist) * 1000 : null;
+  return {
+    tipo: i.type || null, dist_m: dist, tempo_s: tempo, pace_s_km: pace,
+    fc_media: i.average_heartrate ? Math.round(i.average_heartrate) : null,
+    fc_max: i.max_heartrate ? Math.round(i.max_heartrate) : null,
+  };
+}
+
+async function sincronizar(userId: string, dias = 21) {
+  const { perfil, chave, atleta } = await contexto(userId);
+  if (!chave || !atleta || !perfil) throw new Error("Conecte o Intervals.icu em Configurações.");
+  const hoje = hojeBR();
+  const inicio = somarDias(hoje, -dias);
+  const lista = await icu(chave, `/athlete/${atleta}/activities?oldest=${inicio}&newest=${hoje}`);
+  const corridas = (lista || []).filter((a: any) => /run/i.test(a.type || "") && Number(a.distance) > 0);
+
+  const { data: existentes } = await admin.from("corrida_atividades").select("id, intervals_activity_id").eq("user_id", userId).gte("data", inicio);
+  const jaTem = new Set((existentes || []).map((e) => e.intervals_activity_id));
+  const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", inicio).lte("data", hoje);
+  const usados = new Set<string>();
+  const novos: any[] = [];
+
+  for (const a of corridas.sort((x: any, y: any) => String(x.start_date_local).localeCompare(String(y.start_date_local)))) {
+    if (jaTem.has(String(a.id))) continue;
+    let intervalos: any[] = [];
+    try {
+      const det = await icu(chave, `/activity/${a.id}/intervals`);
+      intervalos = (det?.icu_intervals || []).map(normalizarIntervalo);
+    } catch (_) { /* sem intervalos */ }
+    const data = String(a.start_date_local).slice(0, 10);
+    const treino =
+      (treinos || []).find((t) => !usados.has(t.id) && t.intervals_event_id && String(a.paired_event_id) === t.intervals_event_id) ||
+      (treinos || []).find((t) => !usados.has(t.id) && t.data === data && t.status !== "realizado");
+    if (treino) usados.add(treino.id);
+
+    const atividade = {
+      user_id: userId, intervals_activity_id: String(a.id), treino_id: treino?.id ?? null, data,
+      inicio: a.start_date ?? null, nome: a.name ?? null, tipo: a.type ?? null,
+      distancia_m: Number(a.distance), tempo_mov_s: Math.round(Number(a.moving_time ?? a.elapsed_time)),
+      pace_s_km: (Number(a.moving_time ?? a.elapsed_time) / Number(a.distance)) * 1000,
+      fc_media: a.average_heartrate ? Math.round(a.average_heartrate) : null,
+      fc_max: a.max_heartrate ? Math.round(a.max_heartrate) : null,
+      cadencia: a.average_cadence ?? null, carga: a.icu_training_load ?? null, intervalos,
+    };
+    const { data: salvo, error } = await admin.from("corrida_atividades").upsert(atividade, { onConflict: "user_id,intervals_activity_id" }).select().single();
+    if (error) throw error;
+    const fb = gerarFeedback({ treino, atividade: salvo, perfil });
+    await admin.from("corrida_feedbacks").upsert({ user_id: userId, atividade_id: salvo.id, treino_id: treino?.id ?? null, ...fb }, { onConflict: "atividade_id" });
+    if (treino) await admin.from("corrida_treinos").update({ status: "realizado" }).eq("id", treino.id);
+    novos.push({ data, nome: a.name, treino: treino?.titulo ?? null, nota: fb.nota, resumo: fb.resumo });
+  }
+
+  // treinos de dias anteriores sem atividade → perdido
+  await admin.from("corrida_treinos").update({ status: "perdido" }).eq("user_id", userId)
+    .lt("data", hoje).gte("data", inicio).in("status", ["planejado", "enviado"]);
+
+  // envio automático dos próximos 7 dias
+  let enviados = 0;
+  if (perfil.envio_auto) {
+    const { data: pend } = await admin.from("corrida_treinos").select("id").eq("user_id", userId)
+      .eq("status", "planejado").gte("data", hoje).lte("data", somarDias(hoje, 7));
+    if (pend?.length) {
+      const r = await enviarTreinos(userId, pend.map((p) => p.id));
+      enviados = Object.values(r.resultado).filter((v) => v === "ok").length;
+    }
+  }
+  await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
+  return { ok: true, novas: novos.length, atividades: novos, enviados };
+}
+
+async function rotinaCron() {
+  const { data } = await admin.from("corrida_segredos").select("user_id");
+  const saida: Record<string, unknown> = {};
+  for (const r of data || []) {
+    try { saida[r.user_id] = await sincronizar(r.user_id, 7); } catch (e) { saida[r.user_id] = { erro: (e as Error).message }; }
+  }
+  return saida;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  try {
+    const cronHdr = req.headers.get("x-cron-secret");
+    if (cronHdr) {
+      const { data: sis } = await admin.from("corrida_sistema").select("cron_secret").eq("id", 1).single();
+      if (cronHdr === (CRON_SECRET || sis?.cron_secret)) return resposta(await rotinaCron());
+      return resposta({ erro: "não autorizado" }, 401);
+    }
+
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const { data: u } = await admin.auth.getUser(token);
+    if (!u?.user) return resposta({ erro: "Sessão expirada. Entre novamente." }, 401);
+    const uid = u.user.id;
+    const body = await req.json().catch(() => ({}));
+
+    switch (body.action) {
+      case "salvar_intervals": return resposta(await salvarIntervals(uid, body.athlete_id, body.api_key));
+      case "desconectar": return resposta(await desconectar(uid));
+      case "enviar": return resposta(await enviarTreinos(uid, body.ids || []));
+      case "excluir": return resposta(await excluirTreinos(uid, body.ids || []));
+      case "sincronizar": return resposta(await sincronizar(uid, Number(body.dias) || 21));
+      default: return resposta({ erro: "Ação desconhecida." }, 400);
+    }
+  } catch (e) {
+    return resposta({ erro: (e as Error).message || String(e) }, 400);
+  }
+});

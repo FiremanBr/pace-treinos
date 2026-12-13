@@ -1,0 +1,178 @@
+// Motor de feedback: compara a atividade realizada com o treino planejado.
+// Mesma cópia usada no servidor (supabase/functions/corrida-api/feedback.js).
+import { zonasDePace, fmtPace, calcularVdot, vdotPorPace } from './vdot.js';
+import { passoPrincipal } from './estrutura.js';
+
+const TOL = 3; // tolerância em s/km fora da faixa
+const media = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const r1 = (x) => Math.round(x * 10) / 10;
+const br = (x, d = 1) => Number(x).toFixed(d).replace('.', ',');
+const kmt = (m) => br(m / 1000, 2);
+
+function classificar(pace, min, max) {
+  if (pace < min - TOL) return 'rapido';
+  if (pace > max + TOL) return 'lento';
+  return 'alvo';
+}
+
+// Identifica os esforços principais nos intervalos da atividade
+function esforcos(atividade, alvo) {
+  const ints = (atividade.intervalos || []).filter((i) => i.pace_s_km && i.dist_m > 50);
+  let work = ints.filter((i) => i.tipo === 'WORK');
+  if (!work.length && alvo) {
+    // sem marcação de WORK: pega trechos próximos da distância/duração planejada e mais rápidos que o leve
+    work = ints.filter((i) => {
+      const parecido = alvo.dist_m ? Math.abs(i.dist_m - alvo.dist_m) <= alvo.dist_m * 0.25
+        : Math.abs(i.tempo_s - alvo.tempo_s) <= alvo.tempo_s * 0.25;
+      return parecido && i.pace_s_km < alvo.max + 25;
+    });
+  }
+  return work;
+}
+
+export function gerarFeedback({ treino, atividade, perfil }) {
+  const z = zonasDePace(Number(perfil.vdot));
+  const pontos = [];
+  const detalhes = {};
+  const add = (tipo, texto) => pontos.push({ tipo, texto });
+  const fcTeto = perfil.fc_teto_longo || 152;
+
+  // ---------- atividade sem treino planejado ----------
+  if (!treino) {
+    const p = atividade.pace_s_km;
+    let zona = 'acima do limiar';
+    if (p >= z.E.min - TOL) zona = 'leve (E)';
+    else if (p >= z.T.max) zona = 'moderado (entre leve e limiar)';
+    else if (p >= z.T.min - TOL) zona = 'limiar (T)';
+    add('info', `Corrida livre de ${kmt(atividade.distancia_m)} km a ${fmtPace(p)}/km — intensidade ${zona}.`);
+    if (atividade.fc_media) add('info', `FC média ${atividade.fc_media} bpm${atividade.fc_max ? `, máxima ${atividade.fc_max}` : ''}.`);
+    if (zona.startsWith('moderado')) add('alerta', 'A zona moderada cansa quase como o limiar e rende menos adaptação. Nos dias sem treino marcado, prefira leve de verdade.');
+    if (atividade.distancia_m >= 4900 && atividade.distancia_m <= 5200 && p < z.T.min) {
+      detalhes.vdot_estimado = r1(calcularVdot(atividade.distancia_m, atividade.tempo_mov_s));
+    }
+    return { nota: null, resumo: `Atividade sem treino planejado (${zona}).`, pontos, sugestao: 'Registrada para o histórico de carga. Sem ajuste no plano.', detalhes };
+  }
+
+  const distPlan = treino.distancia_m || 0;
+  const cumprimento = distPlan ? Math.min(1, atividade.distancia_m / distPlan) : 1;
+  detalhes.cumprimento = Math.round(cumprimento * 100);
+  if (cumprimento >= 0.95) add('ok', `Volume cumprido: ${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km.`);
+  else if (cumprimento >= 0.8) add('info', `Volume parcial: ${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km (${detalhes.cumprimento}%).`);
+  else add('alerta', `Volume abaixo do planejado: ${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km (${detalhes.cumprimento}%).`);
+
+  let nota, resumo, sugestao;
+
+  // ---------- treinos de qualidade ----------
+  if (treino.tipo === 'tiros' || treino.tipo === 'limiar') {
+    const alvo = passoPrincipal(treino.estrutura) || { reps: 1, min: z.T.min, max: z.T.max, zona: 'T' };
+    const work = esforcos(atividade, alvo);
+    const reps = work.map((w, i) => ({
+      n: i + 1, dist_m: Math.round(w.dist_m), tempo_s: Math.round(w.tempo_s), pace: Math.round(w.pace_s_km),
+      fc: w.fc_media || null, status: classificar(w.pace_s_km, alvo.min, alvo.max),
+    }));
+    detalhes.reps = reps;
+    detalhes.alvo = { min: alvo.min, max: alvo.max, zona: alvo.zona, reps: alvo.reps };
+
+    if (!reps.length) {
+      add('alerta', 'Não identifiquei os tiros nos dados. Rode o treino estruturado no relógio (ele separa cada etapa em uma volta) para eu conseguir avaliar tiro a tiro.');
+      const p = atividade.pace_s_km;
+      nota = Math.round(40 * cumprimento + 20);
+      resumo = `Treino feito, sem leitura dos tiros (pace médio ${fmtPace(p)}/km).`;
+      sugestao = 'Na próxima, inicie o treino pelo menu Treinos do Garmin para registrar as etapas automaticamente.';
+      return { nota, resumo, pontos, sugestao, detalhes };
+    }
+
+    const noAlvo = reps.filter((r) => r.status === 'alvo').length;
+    const rapidos = reps.filter((r) => r.status === 'rapido').length;
+    const lentos = reps.filter((r) => r.status === 'lento').length;
+    const feitos = Math.min(reps.length, alvo.reps);
+    const aderencia = noAlvo / Math.max(alvo.reps, reps.length);
+    const paces = reps.map((r) => r.pace);
+    const metade = Math.floor(paces.length / 2);
+    const queda = paces.length >= 4 ? media(paces.slice(-metade)) - media(paces.slice(0, metade)) : 0;
+    detalhes.queda_s_km = Math.round(queda);
+    detalhes.pace_medio_tiros = Math.round(media(paces));
+    const dp = Math.sqrt(media(paces.map((p) => (p - media(paces)) ** 2)));
+    detalhes.variacao_s_km = Math.round(dp);
+
+    add(noAlvo === reps.length ? 'ok' : 'info',
+      `${noAlvo} de ${reps.length} ${treino.tipo === 'limiar' ? 'blocos' : 'tiros'} na faixa ${fmtPace(alvo.min)}–${fmtPace(alvo.max)}/km (média ${fmtPace(detalhes.pace_medio_tiros)}/km).`);
+    if (feitos < alvo.reps) add('alerta', `Foram ${reps.length} de ${alvo.reps} repetições planejadas.`);
+    if (rapidos >= Math.ceil(reps.length / 2)) add('alerta', `${rapidos} acima do ritmo-alvo. Passar do alvo não aumenta o ganho e cobra na recuperação.`);
+    if (lentos >= Math.ceil(reps.length / 2)) add('alerta', `${lentos} abaixo do ritmo-alvo — pode ser fadiga acumulada, calor, terreno ou um VDOT acima do momento atual.`);
+    if (queda > 5) add('alerta', `Queda de ${Math.round(queda)} s/km da primeira para a segunda metade — você começou forte demais.`);
+    else if (paces.length >= 4) add('ok', `Ritmo regular entre as repetições (variação de ±${Math.round(dp)} s/km).`);
+
+    // VDOT implícito pelos tiros (se todos foram rápidos e consistentes)
+    const fracao = alvo.zona === 'T' ? 0.88 : alvo.zona === 'I' ? 0.975 : 1.05;
+    const vdotImpl = vdotPorPace(detalhes.pace_medio_tiros, fracao);
+    if (rapidos >= Math.ceil(reps.length * 0.75) && queda <= 3 && vdotImpl > Number(perfil.vdot) + 0.5) {
+      detalhes.vdot_sugerido = r1(Math.min(vdotImpl, Number(perfil.vdot) + 1.5));
+      add('info', `Seus tiros indicam VDOT por volta de ${br(vdotImpl)}. Se isso se repetir, vale atualizar o VDOT para ${br(detalhes.vdot_sugerido)}.`);
+    }
+
+    const regular = queda <= 5 ? 1 : 0.5;
+    nota = Math.round(35 * cumprimento + 45 * aderencia + 10 * regular + 10 * (feitos / alvo.reps));
+    resumo = aderencia >= 0.8 && queda <= 5 ? 'Sessão de qualidade bem executada.'
+      : queda > 5 ? 'Sessão com queda de ritmo na segunda metade.'
+      : rapidos > lentos ? 'Sessão feita, mas forte demais em relação ao alvo.'
+      : lentos > 0 ? 'Sessão abaixo do ritmo-alvo.' : 'Sessão parcialmente no alvo.';
+
+    if (cumprimento < 0.8 || feitos < alvo.reps) sugestao = 'Repita esta sessão na mesma intensidade antes de progredir. Se foi cansaço, priorize sono e um leve de verdade antes do próximo treino forte.';
+    else if (queda > 5) sugestao = 'Na próxima, faça os 2 primeiros tiros no limite mais lento da faixa e só acelere nos finais.';
+    else if (rapidos >= Math.ceil(reps.length / 2) && !detalhes.vdot_sugerido) sugestao = 'Respeite o limite mais rápido da faixa. O objetivo é o estímulo certo, não o tiro mais rápido.';
+    else if (detalhes.vdot_sugerido) sugestao = `Bom sinal de evolução. Se o próximo treino de qualidade vier igual, atualize o VDOT para ${br(detalhes.vdot_sugerido)} (no Perfil) e os paces se ajustam sozinhos.`;
+    else if (lentos >= Math.ceil(reps.length / 2)) sugestao = 'Mantenha a faixa na próxima sessão. Se ficar lento de novo com boa recuperação, reduzimos o VDOT em 0,5.';
+    else sugestao = 'Mantenha a progressão do bloco como está.';
+    return { nota: Math.max(0, Math.min(100, nota)), resumo, pontos, sugestao, detalhes };
+  }
+
+  // ---------- prova / teste ----------
+  if (treino.tipo === 'prova') {
+    const v = calcularVdot(atividade.distancia_m, atividade.tempo_mov_s);
+    detalhes.vdot_estimado = r1(v);
+    add('info', `Tempo ${Math.floor(atividade.tempo_mov_s / 60)}:${String(Math.round(atividade.tempo_mov_s % 60)).padStart(2, '0')} em ${kmt(atividade.distancia_m)} km (${fmtPace(atividade.pace_s_km)}/km) → VDOT ${br(v)}.`);
+    if (v > Number(perfil.vdot) + 0.3) {
+      detalhes.vdot_sugerido = r1(v);
+      add('ok', `Evolução: o VDOT atual do plano é ${br(perfil.vdot)}. Atualize para ${br(v)} e todos os paces se ajustam.`);
+    } else add('info', `Resultado coerente com o VDOT atual (${br(perfil.vdot)}).`);
+    if (perfil.meta_tempo_s && atividade.distancia_m >= 4950 && atividade.distancia_m <= 5200) {
+      const dif = atividade.tempo_mov_s - perfil.meta_tempo_s;
+      add(dif <= 0 ? 'ok' : 'info', dif <= 0 ? 'Meta batida! 🎯' : `Faltam ${Math.round(dif)} s para a meta.`);
+    }
+    return { nota: null, resumo: `Prova/teste: VDOT ${br(v)}.`, pontos, sugestao: detalhes.vdot_sugerido ? 'Atualize o VDOT no Perfil e gere o próximo bloco.' : 'Mantenha o plano atual.', detalhes };
+  }
+
+  // ---------- leve / longo / livre ----------
+  const p = atividade.pace_s_km;
+  let notaPace = 1, notaFc = 1;
+  if (p < z.E.min - 5) {
+    notaPace = 0.5;
+    add('alerta', `Pace médio ${fmtPace(p)}/km, mais rápido que o leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km). Leve rápido demais rouba recuperação dos treinos fortes.`);
+  } else {
+    add('ok', `Pace médio ${fmtPace(p)}/km dentro do leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km).`);
+  }
+  if (treino.tipo === 'longo' && atividade.fc_media) {
+    if (atividade.fc_media > fcTeto) {
+      notaFc = 0.4;
+      add('alerta', `FC média ${atividade.fc_media} bpm, acima do teto de ${fcTeto} bpm para o longo.`);
+    } else if (atividade.fc_media > fcTeto - 4) {
+      notaFc = 0.8;
+      add('info', `FC média ${atividade.fc_media} bpm, perto do teto de ${fcTeto} bpm.`);
+    } else {
+      add('ok', `FC média ${atividade.fc_media} bpm, abaixo do teto de ${fcTeto} bpm — longo aeróbico de verdade.`);
+    }
+  } else if (atividade.fc_media) {
+    add('info', `FC média ${atividade.fc_media} bpm${atividade.fc_max ? `, máxima ${atividade.fc_max}` : ''}.`);
+  }
+  nota = Math.round(45 * cumprimento + 30 * notaPace + 25 * notaFc);
+  const temAlerta = pontos.some((x) => x.tipo === 'alerta');
+  resumo = !temAlerta ? (treino.tipo === 'longo' ? 'Longo bem conduzido.' : 'Treino leve bem conduzido.')
+    : notaPace < 1 ? 'Volume feito, mas rápido demais para o objetivo do dia.'
+    : notaFc < 1 ? 'Volume feito, com FC acima do teto.' : 'Treino feito com ressalvas.';
+  if (notaFc < 1) sugestao = `Na próxima, reduza o ritmo ou caminhe nas subidas para manter a FC abaixo de ${fcTeto} bpm, mesmo que o pace fique mais lento.`;
+  else if (notaPace < 1) sugestao = `Segure o ritmo em ${fmtPace(z.E.min)}/km ou mais lento. O leve só cumpre sua função se for leve.`;
+  else if (cumprimento < 0.8) sugestao = 'Sem problema pontual. Se o volume faltar com frequência, ajustamos a distância dos leves.';
+  else sugestao = 'Perfeito. Siga o plano.';
+  return { nota: Math.max(0, Math.min(100, nota)), resumo, pontos, sugestao, detalhes };
+}
