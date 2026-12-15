@@ -621,12 +621,45 @@ function zonasHtml(a) {
 }
 
 // ---------- sheets ----------
+// Detalhes abrem por cima da tela inicial. Para voltar: botão "‹ Voltar" (ou ✕), botão/gesto
+// "voltar" do celular, arrastar o painel para baixo, tecla Esc ou tocar fora do painel.
+let ignorarPop = false;
 function abrirSheet(html) {
-  $sheet.innerHTML = `<div class="painel"><div class="alca"></div>${html}</div>`;
+  const jaAberto = !$sheet.hidden;
+  $sheet.innerHTML = `<div class="painel"><div class="sheet-topo"><button type="button" class="sheet-voltar" data-fechar aria-label="Voltar para a tela inicial">‹ Voltar</button><div class="alca" aria-hidden="true"></div><button type="button" class="sheet-x" data-fechar aria-label="Fechar">✕</button></div>${html}</div>`;
   $sheet.hidden = false;
+  document.body.classList.add('sheet-aberto');
+  if (!jaAberto) history.pushState({ paceSheet: 1 }, '');
 }
-function fecharSheet() { $sheet.hidden = true; $sheet.innerHTML = ''; }
+function fecharSheet() {
+  if ($sheet.hidden) return;
+  $sheet.hidden = true; $sheet.innerHTML = '';
+  document.body.classList.remove('sheet-aberto');
+  if (history.state?.paceSheet) { ignorarPop = true; history.back(); }
+}
+window.addEventListener('popstate', () => {
+  if (ignorarPop) { ignorarPop = false; return; }
+  if (!$sheet.hidden) { $sheet.hidden = true; $sheet.innerHTML = ''; document.body.classList.remove('sheet-aberto'); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharSheet(); });
 $sheet.addEventListener('click', (e) => { if (e.target === $sheet || e.target.closest('[data-fechar]')) fecharSheet(); });
+// arrastar para baixo (pela barra do topo) fecha
+let arrasto = null;
+$sheet.addEventListener('touchstart', (e) => {
+  const topo = e.target.closest('.sheet-topo'); const painel = $sheet.querySelector('.painel');
+  if (!topo || !painel || e.target.closest('button')) return;
+  arrasto = { y0: e.touches[0].clientY, dy: 0, painel };
+}, { passive: true });
+$sheet.addEventListener('touchmove', (e) => {
+  if (!arrasto) return;
+  arrasto.dy = Math.max(0, e.touches[0].clientY - arrasto.y0);
+  arrasto.painel.style.transform = `translateY(${arrasto.dy}px)`;
+}, { passive: true });
+$sheet.addEventListener('touchend', () => {
+  if (!arrasto) return;
+  const { dy, painel } = arrasto; arrasto = null;
+  if (dy > 90) fecharSheet(); else { painel.style.transition = 'transform .18s'; painel.style.transform = ''; setTimeout(() => { painel.style.transition = ''; }, 200); }
+});
 
 function sheetTreino(id) {
   const t = S.treinos.find((x) => x.id === id);

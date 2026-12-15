@@ -131,7 +131,13 @@ ol.passos-con b { color: var(--tx); }
 .sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; justify-content: center; }
 .sheet[hidden] { display: none; }
 .sheet .painel { background: var(--bg); width: 100%; max-width: 640px; max-height: 92vh; overflow: auto; border-radius: 22px 22px 0 0; padding: 10px 18px calc(24px + env(safe-area-inset-bottom)); animation: sobe .22s ease-out; }
-.sheet .alca { width: 40px; height: 5px; border-radius: 3px; background: var(--linha); margin: 2px auto 12px; }
+.sheet .alca { width: 40px; height: 5px; border-radius: 3px; background: var(--linha); margin: 0 auto; }
+.sheet-topo { position: sticky; top: -10px; z-index: 3; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; background: var(--bg); margin: -10px -18px 12px; padding: 10px 10px 8px; border-bottom: 1px solid var(--linha); touch-action: none; }
+.sheet-voltar, .sheet-x { background: none; border: 0; cursor: pointer; color: var(--acento2); font-weight: 700; font-size: 16px; padding: 8px 10px; border-radius: 10px; }
+.sheet-voltar { justify-self: start; }
+.sheet-x { justify-self: end; color: var(--tx2); font-size: 18px; }
+.sheet-voltar:active, .sheet-x:active { background: var(--bg2); }
+body.sheet-aberto { overflow: hidden; }
 @media (min-width: 900px) { .sheet { align-items: center; } .sheet .painel { border-radius: 22px; } }
 @keyframes sobe { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
 
