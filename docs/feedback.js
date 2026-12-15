@@ -9,28 +9,40 @@ const r1 = (x) => Math.round(x * 10) / 10;
 const br = (x, d = 1) => Number(x).toFixed(d).replace('.', ',');
 const kmt = (m) => br(m / 1000, 2);
 
-function classificar(pace, min, max) {
-  if (pace < min - TOL) return 'rapido';
-  if (pace > max + TOL) return 'lento';
+function classificar(pace, min, max, tol = TOL) {
+  if (pace < min - tol) return 'rapido';
+  if (pace > max + tol) return 'lento';
   return 'alvo';
+}
+
+// Em tiros curtos o pace do GPS oscila mais (poucos metros de erro já mudam vários s/km),
+// então a tolerância em torno da faixa cresce quanto mais curto o tiro.
+function tolTiro(alvo) {
+  const d = alvo?.dist_m, t = alvo?.tempo_s;
+  if ((d && d <= 400) || (t && t <= 120)) return 6;
+  if ((d && d <= 800) || (t && t <= 240)) return 4;
+  return TOL;
 }
 
 // Identifica os esforços principais nos intervalos da atividade
 function esforcos(atividade, alvo) {
   const ints = (atividade.intervalos || []).filter((i) => i.pace_s_km && i.dist_m > 50);
-  let work = ints.filter((i) => i.tipo === 'WORK');
-  if (!work.length && alvo) {
-    // sem marcação de WORK: pega trechos próximos da distância/duração planejada e mais rápidos que o leve
-    work = ints.filter((i) => {
-      const parecido = alvo.dist_m ? Math.abs(i.dist_m - alvo.dist_m) <= alvo.dist_m * 0.25
-        : Math.abs(i.tempo_s - alvo.tempo_s) <= alvo.tempo_s * 0.25;
-      return parecido && i.pace_s_km < alvo.max + 25;
-    });
-  }
-  return work;
+  const work = ints.filter((i) => i.tipo === 'WORK');
+  if (!alvo) return work;
+  // trechos com a distância/duração do tiro planejado e mais rápidos que o leve
+  const parecido = (i) => (alvo.dist_m ? Math.abs(i.dist_m - alvo.dist_m) <= alvo.dist_m * 0.25
+    : alvo.tempo_s ? Math.abs(i.tempo_s - alvo.tempo_s) <= alvo.tempo_s * 0.25 : true);
+  const forte = (i) => i.pace_s_km < alvo.max + 25;
+  // O Intervals.icu às vezes marca todas as voltas como WORK (aquecimento e recuperações
+  // inclusive), então o filtro vale também para as voltas WORK.
+  const base = work.length ? work : ints;
+  const fortes = base.filter((i) => parecido(i) && forte(i));
+  if (fortes.length || !work.length) return fortes;
+  const pareados = work.filter(parecido);
+  return pareados.length ? pareados : work;
 }
 
-export const FB_VERSAO = 2;
+export const FB_VERSAO = 3;
 
 // esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
 function rapidosDe(atividade, z) {
@@ -144,10 +156,21 @@ function avaliar({ treino, atividade, perfil }) {
   const passoFc = (treino.estrutura || []).flatMap((s) => s.passos).find((p) => p.zona === 'Z2');
   const tempoPlan = passoFc ? (treino.estrutura || []).reduce((t, s) => t + s.passos.reduce((u, p) => u + (p.tempo_s || 0), 0) * (s.reps || 1), 0) : 0;
   const distPlan = treino.distancia_m || 0;
+  // treinos de qualidade: o volume que conta é o do bloco principal (a recuperação pode ser caminhando)
+  const qualidade = treino.tipo === 'tiros' || treino.tipo === 'limiar';
+  const alvoQ = qualidade ? (passoPrincipal(treino.estrutura) || { reps: 1, min: z.T.min, max: z.T.max, zona: 'T' }) : null;
+  const workQ = qualidade ? (treino._reps || esforcos(atividade, alvoQ)) : null;
+  const unidQ = alvoQ?.dist_m ? 'dist_m' : alvoQ?.tempo_s ? 'tempo_s' : null;
+  const princPlan = unidQ ? alvoQ.reps * alvoQ[unidQ] : 0;
+  const princFeito = princPlan && workQ.length ? workQ.reduce((s, w) => s + (Number(w[unidQ]) || 0), 0) : 0;
   const cumprimento = tempoPlan ? Math.min(1, atividade.tempo_mov_s / tempoPlan)
+    : princFeito ? Math.min(1, princFeito / princPlan)
     : distPlan ? Math.min(1, atividade.distancia_m / distPlan) : 1;
   detalhes.cumprimento = Math.round(cumprimento * 100);
-  const feito = tempoPlan ? `${Math.round(atividade.tempo_mov_s / 60)} de ${Math.round(tempoPlan / 60)} min` : `${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km`;
+  const feito = tempoPlan ? `${Math.round(atividade.tempo_mov_s / 60)} de ${Math.round(tempoPlan / 60)} min`
+    : princFeito ? (unidQ === 'dist_m' ? `${kmt(princFeito)} de ${br(princPlan / 1000)} km de ${treino.tipo === 'limiar' ? 'limiar' : 'tiros'}`
+      : `${Math.round(princFeito / 60)} de ${Math.round(princPlan / 60)} min de ${treino.tipo === 'limiar' ? 'limiar' : 'tiros'}`)
+    : `${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km`;
   if (treino._inferido) { /* sem plano: não há volume a cumprir */ }
   else if (cumprimento >= 0.95) add('ok', `Volume cumprido: ${feito}.`);
   else if (cumprimento >= 0.8) add('info', `Volume parcial: ${feito} (${detalhes.cumprimento}%).`);
@@ -157,11 +180,11 @@ function avaliar({ treino, atividade, perfil }) {
 
   // ---------- treinos de qualidade ----------
   if (treino.tipo === 'tiros' || treino.tipo === 'limiar') {
-    const alvo = passoPrincipal(treino.estrutura) || { reps: 1, min: z.T.min, max: z.T.max, zona: 'T' };
-    const work = treino._reps || esforcos(atividade, alvo);
+    const alvo = alvoQ;
+    const work = workQ;
     const reps = work.map((w, i) => ({
       n: i + 1, dist_m: Math.round(w.dist_m), tempo_s: Math.round(w.tempo_s), pace: Math.round(w.pace_s_km),
-      fc: w.fc_media || null, status: classificar(w.pace_s_km, alvo.min, alvo.max),
+      fc: w.fc_media || null, status: classificar(w.pace_s_km, alvo.min, alvo.max, tolTiro(alvo)),
     }));
     detalhes.reps = reps;
     detalhes.alvo = { min: alvo.min, max: alvo.max, zona: alvo.zona, reps: alvo.reps };
@@ -189,7 +212,7 @@ function avaliar({ treino, atividade, perfil }) {
     detalhes.variacao_s_km = Math.round(dp);
 
     add(noAlvo === reps.length ? 'ok' : 'info',
-      `${noAlvo} de ${reps.length} ${treino.tipo === 'limiar' ? 'blocos' : 'tiros'} na faixa ${fmtPace(alvo.min)}–${fmtPace(alvo.max)}/km (média ${fmtPace(detalhes.pace_medio_tiros)}/km).`);
+      `${noAlvo} de ${reps.length} ${treino.tipo === 'limiar' ? 'blocos' : 'tiros'} na faixa ${fmtPace(alvo.min)}–${fmtPace(alvo.max)}/km${tolTiro(alvo) > TOL ? ` (com margem de ±${tolTiro(alvo)} s/km do GPS)` : ''} (média ${fmtPace(detalhes.pace_medio_tiros)}/km).`);
     if (feitos < alvo.reps) add('alerta', `Foram ${reps.length} de ${alvo.reps} repetições planejadas.`);
     if (rapidos >= Math.ceil(reps.length / 2)) add('alerta', `${rapidos} acima do ritmo-alvo. Passar do alvo não aumenta o ganho e cobra na recuperação.`);
     if (lentos >= Math.ceil(reps.length / 2)) add('alerta', `${lentos} abaixo do ritmo-alvo — pode ser fadiga acumulada, calor, terreno ou um VDOT acima do momento atual.`);
@@ -208,6 +231,7 @@ function avaliar({ treino, atividade, perfil }) {
     nota = Math.round(35 * cumprimento + 45 * aderencia + 10 * regular + 10 * (feitos / alvo.reps));
     resumo = aderencia >= 0.8 && queda <= 5 ? 'Sessão de qualidade bem executada.'
       : queda > 5 ? 'Sessão com queda de ritmo na segunda metade.'
+      : aderencia >= 0.6 ? 'Sessão boa: a maioria das repetições no alvo.'
       : rapidos > lentos ? 'Sessão feita, mas forte demais em relação ao alvo.'
       : lentos > 0 ? 'Sessão abaixo do ritmo-alvo.' : 'Sessão parcialmente no alvo.';
 
