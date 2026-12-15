@@ -230,31 +230,45 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   const fbN = nivelPeloFeedback(ultimoFb), stN = freioPeloStatus(status);
   if (fbN.txt) motivos.push(fbN.txt);
   if (stN.txt) motivos.push(stN.txt);
-  let nivel = lim(fbN.n + stN.n, -1, 1);
+  const nivelBase = lim(fbN.n + stN.n, -1, 1);
   const freio = Math.max(ck?.freio || 0, recuperacao?.freio || 0);
-  if (ck) motivos.push(...ck.motivos);
-  if (recuperacao?.freio) motivos.push(...recuperacao.motivos);
-  if (freio === 2) nivel = lim(Math.min(nivel, 0) - 1, -1, 1);
-  else if (freio === 1) nivel = Math.min(nivel, 0);
-  if (treino.tipo === 'limiar' && lt.motivo) motivos.push(lt.motivo);
-  if (semana === 4) nivel = Math.min(nivel, 0);
-  // excesso de intensidade com falta de base: não progride a intensidade
-  if (sc.baixo === 'deficit' && sc.alto === 'excesso' && ['tiros', 'limiar'].includes(treino.tipo)) nivel = Math.min(nivel, 0);
-
-  let gen;
   const fator = ck?.fator ?? 1;
-  if (treino.tipo === 'leve') { // só a segunda é guiada pela carga
-    gen = treinoAerobicoBaixo({ z, fcZ2, carga, semana });
-    motivos.push(`segunda pelo aeróbico baixo (${gen.carga_nivel.replace('_', ' ')})`);
-    if (fator < 1) {
-      const p = gen.estrutura[0].passos[0], min = Math.max(25, Math.round((p.tempo_s / 60) * fator / 5) * 5);
-      p.tempo_s = min * 60; gen.titulo = `Aeróbico baixo ${min} min`;
+  const ajustaNivel = (n, f) => {
+    if (f === 2) n = lim(Math.min(n, 0) - 1, -1, 1);
+    else if (f === 1) n = Math.min(n, 0);
+    if (semana === 4) n = Math.min(n, 0);
+    // excesso de intensidade com falta de base: não progride a intensidade
+    if (sc.baixo === 'deficit' && sc.alto === 'excesso' && ['tiros', 'limiar'].includes(treino.tipo)) n = Math.min(n, 0);
+    return n;
+  };
+  if (treino.tipo === 'limiar' && lt.motivo) motivos.push(lt.motivo);
+  const gerar = (f, fat, mot) => {
+    const nivel = ajustaNivel(nivelBase, f);
+    if (treino.tipo === 'leve') { // só a segunda é guiada pela carga
+      const g = treinoAerobicoBaixo({ z, fcZ2, carga, semana });
+      mot.push(`segunda pelo aeróbico baixo (${g.carga_nivel.replace('_', ' ')})`);
+      if (fat < 1) {
+        const p = g.estrutura[0].passos[0], min = Math.max(25, Math.round((p.tempo_s / 60) * fat / 5) * 5);
+        p.tempo_s = min * 60; g.titulo = `Aeróbico baixo ${min} min`;
+      }
+      return g;
     }
-  } else if (treino.tipo === 'tiros') gen = adaptarTiros({ z, semana, bloco, sc, nivel, motivos });
-  else if (treino.tipo === 'limiar') gen = adaptarLimiar({ z, semana, bloco, sc, nivel, motivos });
-  else gen = adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos, vesperaForte: vesperaForte || stN.n < 0 || freio > 0, longos, fator });
+    if (treino.tipo === 'tiros') return adaptarTiros({ z, semana, bloco, sc, nivel, motivos: mot });
+    if (treino.tipo === 'limiar') return adaptarLimiar({ z, semana, bloco, sc, nivel, motivos: mot });
+    return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0, longos, fator: fat });
+  };
+  // check-in e dados do relógio só aparecem como motivo quando de fato mudam o treino
+  const motCom = [], gen = gerar(freio, fator, motCom);
+  const genSem = freio || fator < 1 ? gerar(0, 1, []) : gen;
+  const mudou = genSem !== gen && (gen.titulo !== genSem.titulo || estavel(gen.estrutura) !== estavel(genSem.estrutura));
+  if (mudou) {
+    if (fbN.n > 0 && fbN.txt) motivos[motivos.indexOf(fbN.txt)] = fbN.txt.replace(': progressão', ': progrediria');
+    if (ck) motivos.push(...ck.motivos);
+    if (recuperacao?.freio) motivos.push(...recuperacao.motivos);
+  }
+  motivos.push(...motCom);
   const extra = [];
-  if (ck || recuperacao?.freio) extra.push(REFERENCIAS.REC);
+  if (mudou) extra.push(REFERENCIAS.REC);
   if (treino.tipo === 'limiar' && lt.motivo) extra.push(REFERENCIAS.LT);
   return fim(gen, extra);
 }

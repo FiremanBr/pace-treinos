@@ -59,3 +59,21 @@ assert.equal(p.min, 325); assert.equal(p.max, 335);
 // sem dados novos: nada muda
 assert.equal(adaptarSemana({ treinos, atividades: [], perfil, carga: null, status: null, hoje }).filter((x) => /check-in|FC de repouso|limiar de lactato/.test(x.ajuste)).length, 0);
 console.log('\nOK: todos os testes de recuperação passaram');
+
+// 7) freio que não muda nada não aparece como motivo (caso real de 15/12: sono 5h57, último tiro nota 73)
+{
+  const bem2 = [];
+  for (let i = 30; i >= 0; i--) { const d = new Date('2026-12-21T12:00:00'); d.setDate(d.getDate() - i); bem2.push({ data: d.toLocaleDateString('en-CA'), fc_repouso: 45, sono_s: i <= 2 ? 5.9 * 3600 : 7.3 * 3600 }); }
+  const t22 = treinos.find((t) => t.data === '2026-12-22');
+  const ativ = [{ data: '2026-12-15', treino_id: 'x', fb: { nota: 73, detalhes: { cumprimento: 100, tipo_inferido: 'tiros' } } }];
+  const m7 = adaptarSemana({ treinos, atividades: ativ, perfil, carga: null, status: null, hoje: '2026-12-21', bemestar: bem2 });
+  const x = m7.find((q) => q.id === t22.id);
+  console.log('\nSono 5h54 e último tiro nota 73:', x ? x.ajuste : '(sem mudança)');
+  assert.ok(!x || !/sono/.test(x.ajuste), 'sono não aparece quando não muda o treino');
+  // com último tiro nota 92 (progrediria), o sono aparece porque segura a progressão
+  const ativ2 = [{ data: '2026-12-15', treino_id: 'x', fb: { nota: 92, detalhes: { cumprimento: 100, queda_s_km: 0, tipo_inferido: 'tiros' } } }];
+  const y = adaptarSemana({ treinos, atividades: ativ2, perfil, carga: null, status: null, hoje: '2026-12-21', bemestar: bem2 }).find((q) => q.id === t22.id);
+  console.log('Sono 5h54 e último tiro nota 92:', y.titulo, '|', y.ajuste);
+  assert.match(y.ajuste, /sono/);
+}
+console.log('OK: motivos só quando mudam o treino');
