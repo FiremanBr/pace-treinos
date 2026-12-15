@@ -2,7 +2,7 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY, VAPID_PUBLICO } from './config.js';
 import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } from './vdot.js';
 import { gerarBloco } from './plano.js';
-import { adaptarSemana, situacaoCarga } from './adaptar.js';
+import { adaptarSemana, situacaoCarga, sinaisRecuperacao } from './adaptar.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 
@@ -13,7 +13,7 @@ const $toast = document.getElementById('toast');
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw', e));
 
-const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], adaptado: false, ocupado: false };
+const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], bemestar: [], checkin: null, adaptado: false, ocupado: false };
 
 const TIPOS = {
   leve: { nome: 'Leve', ic: '🟢' }, tiros: { nome: 'Tiros', ic: '⚡' }, limiar: { nome: 'Limiar', ic: '🔥' },
@@ -91,6 +91,12 @@ async function carregar() {
     sb.from('corrida_status').select('*').order('data', { ascending: false }).order('created_at', { ascending: false }).limit(1),
     sb.from('corrida_zonas').select('*').gte('data', desde).order('data', { ascending: false }),
   ]);
+  const [{ data: bem }, { data: cks }] = await Promise.all([
+    sb.from('corrida_bemestar').select('*').gte('data', somarDias(hoje(), -35)).order('data'),
+    sb.from('corrida_checkin').select('*').order('data', { ascending: false }).limit(1),
+  ]);
+  S.bemestar = bem || [];
+  S.checkin = cks?.[0] || null;
   S.carga = cargas?.[0] || null;
   S.status = stats?.[0] || null;
   S.zonas = zonas || [];
@@ -107,7 +113,7 @@ const SIT = { deficit: { txt: 'abaixo do ideal', cor: 'var(--alerta)' }, ok: { t
 
 // Refaz os treinos do bloco (próximas 4 semanas) com os dados mais recentes e reenvia ao Garmin o que mudou
 async function adaptarProximos() {
-  const mud = adaptarSemana({ treinos: S.treinos, atividades: S.atividades, perfil: S.perfil, carga: cargaRecente(), status: statusRecente(), hoje: hoje() });
+  const mud = adaptarSemana({ treinos: S.treinos, atividades: S.atividades, perfil: S.perfil, carga: cargaRecente(), status: statusRecente(), hoje: hoje(), checkin: S.checkin, bemestar: S.bemestar });
   if (!mud.length) return [];
   for (const m of mud) {
     const { error } = await sb.from('corrida_treinos').update({
@@ -162,7 +168,73 @@ function cardGarmin() {
       ${campo('status', 'Status de treinamento', 'tela com VO₂máx e carga de 7 dias')}
     </div>
     <button class="btn peq" style="margin-top:8px" data-acao="carga">Digitar o foco de carga à mão</button>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--linha)">
+      <div class="linha entre"><b>Limiar de lactato</b>${S.perfil.limiar_fc ? `<span class="muted pequeno">${dataCurta(S.perfil.limiar_data)}</span>` : ''}</div>
+      ${S.perfil.limiar_fc ? `<div class="pequeno" style="margin-top:4px">FC <b>${S.perfil.limiar_fc} bpm</b>${S.perfil.limiar_pace_s ? ` · ritmo <b>${fmtPace(S.perfil.limiar_pace_s)}/km</b>` : ''} · zona 2 até ${fcZ2()} bpm</div>`
+        : '<p class="muted pequeno" style="margin:4px 0 0">Não é semanal: suba quando o relógio avisar um limiar novo. O Forerunner só detecta correndo com cinta peitoral.</p>'}
+      <div class="uploads" style="margin-top:8px">${campo('limiar', 'Limiar de lactato', 'Desempenho › Limiar de lactato')}</div>
+      <button class="btn peq" style="margin-top:8px" data-acao="limiar">Digitar o limiar à mão</button>
+    </div>
   </div>`;
+}
+
+// ---------- check-in de domingo ----------
+const LOCAIS_DOR = ['Pé', 'Tornozelo', 'Canela', 'Panturrilha', 'Joelho', 'Coxa', 'Quadril', 'Lombar', 'Outro'];
+const checkinDaSemana = () => (S.checkin && S.checkin.data >= somarDias(hoje(), -6) ? S.checkin : null);
+const horasTxt = (s) => `${Math.floor(s / 3600)}h${String(Math.round((s % 3600) / 60)).padStart(2, '0')}`;
+function cardCheckin() {
+  const ck = checkinDaSemana();
+  const dow = dt(hoje()).getDay();
+  const pedir = !ck && [0, 1, 6].includes(dow);
+  const rec = sinaisRecuperacao(S.bemestar, hoje());
+  const ult = S.bemestar.slice().reverse().find((b) => b.fc_repouso || b.sono_s);
+  const relogio = ult ? `<div class="pequeno" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--linha)">⌚ <b>Do relógio</b> (${dataCurta(ult.data)}): ${ult.fc_repouso ? `FC de repouso ${ult.fc_repouso} bpm${rec.fcBase ? ` (normal ${rec.fcBase})` : ''}` : ''}${ult.fc_repouso && ult.sono_s ? ' · ' : ''}${ult.sono_s ? `sono ${horasTxt(ult.sono_s)}${ult.sono_nota ? ` (nota ${ult.sono_nota})` : ''}` : ''}
+      ${rec.motivos.length ? `<div style="color:var(--alerta);margin-top:4px">⚠️ ${esc(rec.motivos.join(' · '))}. Os treinos dos próximos 3 dias já levam isso em conta.</div>` : ''}</div>`
+    : conectado() ? '<p class="muted pequeno" style="margin:10px 0 0">Ainda sem FC de repouso e sono do relógio. No Intervals.icu, em Configurações → Garmin Connect, deixe marcados os dados de bem-estar (wellness).</p>' : '';
+  const resumo = ck ? `<div style="margin-top:6px">Cansaço <b>${ck.cansaco}/10</b> · ${ck.dor_nivel ? `dor <b>${ck.dor_nivel}/10</b>${ck.dor_local ? ` (${esc(ck.dor_local.toLowerCase())})` : ''}` : 'sem dor'}</div>
+      <div class="muted pequeno">${dataCurta(ck.data)} · vale para os treinos até ${dataCurta(somarDias(ck.data, 8))}</div>` : '';
+  return `<div class="card"${pedir ? ' style="border-color:var(--acento)"' : ''}>
+    <div class="linha entre"><h2 style="margin:0">Check-in da semana</h2><button class="btn peq${ck ? '' : ' prim'}" data-acao="checkin">${ck ? 'Editar' : 'Responder'}</button></div>
+    ${ck ? resumo : `<p class="muted pequeno" style="margin:6px 0 0">Leva 20 segundos. Responda no domingo: cansaço e dor que o relógio não mede. Os treinos da semana se ajustam.</p>`}
+    ${relogio}
+  </div>`;
+}
+
+function sheetCheckin() {
+  const ck = checkinDaSemana() || {};
+  const cans = ck.cansaco || 5, dor = ck.dor_nivel || 0;
+  const rotCans = (v) => (v <= 2 ? 'muito descansado' : v <= 4 ? 'descansado' : v <= 5 ? 'normal' : v <= 7 ? 'cansado' : v <= 8 ? 'muito cansado' : 'exausto');
+  const rotDor = (v) => (v <= 3 ? 'leve: um passo atrás na intensidade' : v <= 6 ? 'moderada: sem tiros e limiar, longo menor' : 'forte: só rodagem curta, se não doer');
+  abrirSheet(`<h3 style="font-size:22px">Check-in da semana</h3>
+    <p class="muted pequeno" style="margin-top:4px">Pense na semana que passou e em como você está hoje.</p>
+    <form class="form" id="form-checkin">
+      <label class="campo">Cansaço geral: <b id="ck-cans-v">${cans}/10 · ${rotCans(cans)}</b><input type="range" name="cansaco" min="1" max="10" value="${cans}"></label>
+      <label class="toggle"><span>Sinto alguma dor ao correr ou depois</span><input type="checkbox" name="temdor" ${dor ? 'checked' : ''}></label>
+      <div id="ck-dor" ${dor ? '' : 'hidden'} class="form" style="gap:10px">
+        <label class="campo">Onde<select name="local">${LOCAIS_DOR.map((l) => `<option ${ck.dor_local === l ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="campo">Intensidade da dor: <b id="ck-dor-v">${dor || 3}/10 · ${rotDor(dor || 3)}</b><input type="range" name="dor" min="1" max="10" value="${dor || 3}"></label>
+      </div>
+      <label class="campo">Observação (opcional)<input name="obs" value="${esc(ck.obs || '')}" placeholder="ex.: dormi mal, semana puxada no trabalho"></label>
+      <p class="ref" style="margin:0">Dor forte ou que piora ao correr pede avaliação de um fisioterapeuta ou médico.</p>
+      <button class="btn prim">Salvar e ajustar a semana</button>
+    </form>`);
+  const f = document.getElementById('form-checkin');
+  f.cansaco.addEventListener('input', () => { document.getElementById('ck-cans-v').textContent = `${f.cansaco.value}/10 · ${rotCans(+f.cansaco.value)}`; });
+  f.dor.addEventListener('input', () => { document.getElementById('ck-dor-v').textContent = `${f.dor.value}/10 · ${rotDor(+f.dor.value)}`; });
+  f.temdor.addEventListener('change', () => { document.getElementById('ck-dor').hidden = !f.temdor.checked; });
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    comCarga(f.querySelector('button.prim'), async () => {
+      const reg = { user_id: S.sessao.user.id, data: ck.data || hoje(), cansaco: Number(f.cansaco.value), dor_nivel: f.temdor.checked ? Number(f.dor.value) : 0,
+        dor_local: f.temdor.checked ? f.local.value : null, obs: f.obs.value.trim() || null };
+      const { error } = await sb.from('corrida_checkin').upsert(reg, { onConflict: 'user_id,data' });
+      if (error) throw error;
+      await carregar();
+      const mud = await adaptarProximos();
+      fecharSheet(); render();
+      toast(mud.length ? `Check-in salvo. ${mud.length} treino(s) ajustado(s)${conectado() ? ' e reenviado(s) ao Garmin' : ''}.` : 'Check-in salvo. Nenhum treino precisou mudar.');
+    });
+  });
 }
 
 // Conferência do que foi lido antes de salvar
@@ -180,6 +252,13 @@ function sheetConferir(tipo, lido, arquivo) {
     corpo = `<label class="campo">Status<input name="status" value="${esc(n('status'))}"></label>
       <div class="grade2">${inp('vo2max', 'VO₂máx')}<label class="campo">Classificação<input name="vo2_class" value="${esc(n('vo2_class'))}"></label></div>
       <div class="grade2">${inp('carga7d', 'Carga de 7 dias')}<label class="campo">Classificação<input name="carga7d_class" value="${esc(n('carga7d_class'))}"></label></div>`;
+  } else if (tipo === 'limiar') {
+    const fc0 = lido.fc || '';
+    const alvo = (fc) => (fc ? `zona 2 até <b>${Math.round(fc * 0.89)} bpm</b> e longo até <b>${Math.round(fc * 0.9)} bpm</b>` : 'zona 2 e longo pela FC de limiar');
+    corpo = `<div class="grade2">${inp('fc', 'FC de limiar (bpm)')}<label class="campo">Ritmo de limiar (min/km)<input name="pace" inputmode="numeric" placeholder="4:55" value="${lido.pace_s ? fmtPace(lido.pace_s) : ''}"></label></div>
+      <label class="toggle pequeno"><span id="lt-alvo">Ajustar ${alvo(fc0)} (89–90% do limiar)</span><input type="checkbox" name="atualizar" checked></label>
+      <p class="ref" style="margin:0">Friel: zona 2 até 89% da FC de limiar. O ritmo só é usado se for mais lento que o limiar do seu VDOT (nunca deixa o treino mais forte).</p>`;
+    setTimeout(() => { const f = document.getElementById('form-conferir'); f?.fc?.addEventListener('input', () => { const v = Number(f.fc.value); document.getElementById('lt-alvo').innerHTML = `Ajustar ${alvo(v > 100 ? v : 0)} (89–90% do limiar)`; }); });
   } else {
     const ats = S.atividades.slice(0, 15);
     corpo = `<table class="reps"><thead><tr><th>Zona</th><th>Faixa</th><th>Tempo</th><th>%</th></tr></thead><tbody>
@@ -189,8 +268,8 @@ function sheetConferir(tipo, lido, arquivo) {
       ${ats.length ? `<label class="campo">Ligar à corrida<select name="atividade"><option value="">Pela data</option>${ats.map((a) => `<option value="${a.id}">${dataCurta(a.data)} · ${km(a.distancia_m)} km</option>`).join('')}</select></label>` : ''}
       <label class="toggle pequeno"><span>Atualizar minhas zonas de FC com estes limites</span><input type="checkbox" name="atualizar" checked></label>`;
   }
-  abrirSheet(`<h3 style="font-size:22px">Confira o que foi lido</h3>
-    <p class="muted pequeno" style="margin-top:4px">Corrija qualquer número antes de salvar.</p>
+  abrirSheet(`<h3 style="font-size:22px">${arquivo ? 'Confira o que foi lido' : 'Limiar de lactato'}</h3>
+    <p class="muted pequeno" style="margin-top:4px">${arquivo ? 'Corrija qualquer número antes de salvar.' : 'No Garmin Connect: Desempenho › Limiar de lactato.'}</p>
     <form class="form" id="form-conferir">${corpo}<button class="btn prim">Salvar${tipo === 'zonas' ? '' : ' e ajustar a semana'}</button></form>`);
   const f = document.getElementById('form-conferir');
   const num = (k) => { const v = f[k]?.value; return v == null || String(v).trim() === '' ? null : Number(String(v).replace(/\D/g, '')); };
@@ -198,12 +277,19 @@ function sheetConferir(tipo, lido, arquivo) {
     e.preventDefault();
     comCarga(f.querySelector('button.prim'), async () => {
       const uid = S.sessao.user.id;
-      const print_path = await guardarPrint(arquivo, tipo);
+      const print_path = arquivo ? await guardarPrint(arquivo, tipo) : null;
       if (tipo === 'foco') {
         const reg = { user_id: uid, data: hoje(), print_path, status_texto: lido.status_texto || null, periodo: lido.periodo || null };
         for (const k of ['anaerobico', 'aerobico_alto', 'aerobico_baixo', 'an_min', 'an_max', 'aa_min', 'aa_max', 'ab_min', 'ab_max']) reg[k] = num(k);
         if (reg.aerobico_baixo == null) throw new Error('Informe o aeróbico baixo.');
         const { error } = await sb.from('corrida_carga').insert(reg); if (error) throw error;
+      } else if (tipo === 'limiar') {
+        const fc = num('fc'), pace_s = lerTempo(f.pace.value) || null;
+        if (!(fc > 100 && fc < 220)) throw new Error('Informe a FC de limiar (bpm).');
+        if (pace_s && !(pace_s > 150 && pace_s < 600)) throw new Error('Ritmo de limiar inválido (use mm:ss).');
+        const campos = { limiar_fc: fc, limiar_pace_s: pace_s, limiar_data: hoje(), limiar_print: print_path };
+        if (f.atualizar.checked) { campos.fc_z2_max = Math.round(fc * 0.89); campos.fc_teto_longo = Math.round(fc * 0.9); }
+        const { error } = await sb.from('corrida_perfil').update(campos).eq('user_id', uid); if (error) throw error;
       } else if (tipo === 'status') {
         const reg = { user_id: uid, data: hoje(), print_path, status: f.status.value.trim() || null, vo2max: num('vo2max'), vo2_class: f.vo2_class.value.trim() || null, carga7d: num('carga7d'), carga7d_class: f.carga7d_class.value.trim() || null, aclimatacao: lido.aclimatacao ?? null };
         const { error } = await sb.from('corrida_status').insert(reg); if (error) throw error;
@@ -236,7 +322,7 @@ async function processarPrint(input) {
     sheetConferir(tipo, lido, arquivo);
   } catch (e) {
     abrirSheet(`<h3 style="font-size:22px">Não consegui ler</h3><p>${esc(e.message)}</p><p class="muted pequeno">Confira se o print é da tela certa e está inteiro. Você também pode digitar os números.</p>
-      <div class="acoes"><button class="btn" data-fechar>Fechar</button>${tipo === 'foco' ? '<button class="btn prim" data-acao="carga">Digitar à mão</button>' : ''}</div>`);
+      <div class="acoes"><button class="btn" data-fechar>Fechar</button>${tipo === 'foco' ? '<button class="btn prim" data-acao="carga">Digitar à mão</button>' : tipo === 'limiar' ? '<button class="btn prim" data-acao="limiar">Digitar à mão</button>' : ''}</div>`);
   }
 }
 
@@ -384,6 +470,7 @@ function telaHoje() {
     <div class="semana">${semana}</div>
     ${heroHtml}
     ${fbHtml}
+    ${cardCheckin()}
     ${cardGarmin()}
     ${metaHtml}
   </main>`;
@@ -937,6 +1024,8 @@ document.addEventListener('click', (e) => {
   const acao = el.dataset.acao;
   if (acao === 'novo-bloco') return sheetNovoBloco();
   if (acao === 'carga') return sheetCarga();
+  if (acao === 'checkin') return sheetCheckin();
+  if (acao === 'limiar') return sheetConferir('limiar', { fc: S.perfil.limiar_fc, pace_s: S.perfil.limiar_pace_s }, null);
   if (acao === 'nova-prova') return sheetProva(false);
   if (acao === 'novo-avulso') return sheetProva(true);
   if (acao === 'sync') {

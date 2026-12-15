@@ -1,5 +1,5 @@
 // Leitor de prints do Garmin Connect (roda no próprio aparelho, sem enviar a imagem a terceiros).
-// Telas: Foco de carga · Status de treinamento · Tempo em zonas FC.
+// Telas: Foco de carga · Status de treinamento · Tempo em zonas FC · Limiar de lactato.
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const OPCOES = {
   workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
@@ -134,6 +134,18 @@ function lerStatus(dados) {
   return res;
 }
 
+// Limiar de lactato: FC (bpm) e ritmo (min/km)
+function lerLimiar(dados) {
+  const t = dados.text.replace(/\s+/g, ' ');
+  const res = {};
+  const fcs = [...t.matchAll(/(\d{3})\s*b\s*\.?\s*p\s*\.?\s*m/gi)].map((m) => Number(m[1])).filter((x) => x > 100 && x < 220);
+  if (fcs.length) res.fc = fcs[0];
+  const pc = t.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*\/?\s*km/i);
+  if (pc) res.pace_s = Number(pc[1]) * 60 + Number(pc[2]);
+  if (!res.fc && !res.pace_s) throw new Error('Não encontrei a FC nem o ritmo de limiar neste print.');
+  return res;
+}
+
 const paraSeg = (t) => t.split(':').map(Number).reduce((a, n) => a * 60 + n, 0);
 async function lerZonas(dados, w, W) {
   const zonas = [];
@@ -168,10 +180,11 @@ export function detectarTipo(texto) {
   if (t.includes('foco de carga') || (t.includes('aerobico baixo') && t.includes('anaerobico'))) return 'foco';
   if (t.includes('zonas fc') || /zona\s*2/.test(t)) return 'zonas';
   if (t.includes('status de treinamento') || t.includes('carga de treinamento de 7')) return 'status';
+  if (t.includes('limiar de lactato')) return 'limiar';
   return null;
 }
 
-// Lê um print. tipoEsperado: 'foco' | 'status' | 'zonas' (o tipo é conferido pelo texto)
+// Lê um print. tipoEsperado: 'foco' | 'status' | 'zonas' | 'limiar' (o tipo é conferido pelo texto)
 export async function lerPrint(arquivo, tipoEsperado, aoProgredir = () => {}) {
   aoProgredir('Carregando o leitor…');
   const w = await worker();
@@ -180,13 +193,14 @@ export async function lerPrint(arquivo, tipoEsperado, aoProgredir = () => {}) {
   const { data } = await w.recognize(c);
   data._img = c;
   const tipo = detectarTipo(data.text);
-  if (tipoEsperado && tipo && tipo !== tipoEsperado) {
-    const nomes = { foco: 'Foco de carga', status: 'Status de treinamento', zonas: 'Tempo em zonas FC' };
+  if (tipoEsperado && tipo && tipo !== tipoEsperado && tipoEsperado !== 'limiar') {
+    const nomes = { foco: 'Foco de carga', status: 'Status de treinamento', zonas: 'Tempo em zonas FC', limiar: 'Limiar de lactato' };
     throw new Error(`Este print parece ser de "${nomes[tipo]}", não de "${nomes[tipoEsperado]}".`);
   }
   const t = tipoEsperado || tipo;
   if (t === 'foco') return { tipo: t, ...lerFoco(data, ctx, W) };
   if (t === 'status') return { tipo: t, ...lerStatus(data) };
+  if (t === 'limiar') return { tipo: t, ...lerLimiar(data) };
   if (t === 'zonas') { aoProgredir('Lendo os tempos de cada zona…'); return { tipo: t, ...(await lerZonas(data, w, W)) }; }
   throw new Error('Não reconheci esta tela do Garmin Connect.');
 }

@@ -87,6 +87,8 @@ export function gerarFeedback(args) {
 }
 
 function avaliar({ treino, atividade, perfil }) {
+  // tiros/limiar trocados por rodagem leve (dor no check-in) são avaliados como leve
+  if (['tiros', 'limiar'].includes(treino?.tipo) && treino.estrutura?.length && !treino.estrutura.some((sec) => sec.passos?.some((p) => ['T', 'I', 'R'].includes(p.zona)))) treino = { ...treino, tipo: 'leve' };
   const z = zonasDePace(Number(perfil.vdot));
   const pontos = [];
   const detalhes = {};

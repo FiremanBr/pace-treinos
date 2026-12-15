@@ -7,6 +7,8 @@ export const REFERENCIAS = {
   T: 'Daniels (2022) — ritmo de limiar (T); Seiler, IJSPP 2010 — distribuição de intensidade.',
   E: 'Seiler, IJSPP 2010; Kenneally et al., IJSPP 2018; Oliveira et al., Sports Med 2024 — maior parte do volume em baixa intensidade.',
   D: 'Bompa & Buzzichelli, Periodização (6ª ed.) — semana de descarga a cada 3–4 semanas.',
+  REC: 'Plews et al., Sports Med 2013 e Buchheit, Front Physiol 2014 — FC de repouso e sono como sinais de recuperação; Foster et al., JSCR 2001 — percepção de esforço/cansaço para ajustar a carga.',
+  LT: 'Friel, J. The Triathlete\'s Training Bible (4ª ed.) — zonas de FC pela FC de limiar de lactato (zona 2 até 89%).',
   FC: 'Garmin — Foco de carga de treinamento (aeróbico baixo, aeróbico alto, anaeróbico); FC para limitar a intensidade nos dias leves, pace nos treinos de qualidade (Buchheit & Laursen, 2013; Ranieri et al., 2025).',
 };
 
@@ -110,7 +112,7 @@ export function treinoAerobicoBaixo({ z, fcZ2 = 142, carga, semana = 1 }) {
   };
 }
 
-function leve(z, semana) {
+export function leve(z, semana) {
   const d = semana === 4 ? 4000 : 5000;
   return { titulo: `Leve ${d / 1000} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : PORQUE.leve,
     estrutura: [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: d, nota: 'ritmo de conversa' })] }] };

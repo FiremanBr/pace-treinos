@@ -185,3 +185,5 @@ body.sheet-aberto { overflow: hidden; }
 .analise p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--tx); }
 .titulo-sec { margin: 18px 0 0; font-size: 15px; font-weight: 800; }
 .nova { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--acento); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; vertical-align: middle; }
+
+.campo input[type="range"] { padding: 0; height: 32px; accent-color: var(--acento); background: none; border: 0; }

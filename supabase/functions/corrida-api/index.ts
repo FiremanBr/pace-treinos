@@ -234,6 +234,10 @@ async function sincronizar(userId: string, dias = 21) {
 
   const refeitos = await refazerFeedbacks(userId, perfil);
 
+  // bem-estar do relógio (FC de repouso, VFC, sono) que o Garmin manda ao Intervals.icu
+  let bemestar = 0;
+  try { bemestar = await sincronizarBemestar(userId, chave, atleta, Math.max(dias, 35)); } catch (e) { console.error("bemestar", e); }
+
   // treinos de dias anteriores sem atividade → perdido
   await admin.from("corrida_treinos").update({ status: "perdido" }).eq("user_id", userId)
     .lt("data", hoje).gte("data", inicio).in("status", ["planejado", "enviado"]);
@@ -255,7 +259,24 @@ async function sincronizar(userId: string, dias = 21) {
   let notificados = 0;
   if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados };
+  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar };
+}
+
+async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
+  const hoje = hojeBR();
+  const lista = await icu(chave, `/athlete/${atleta}/wellness?oldest=${somarDias(hoje, -dias)}&newest=${hoje}`);
+  const num = (v: any) => (typeof v === "number" && isFinite(v) ? v : null);
+  const linhas = (lista || []).map((w: any) => ({
+    user_id: userId, data: String(w.id).slice(0, 10),
+    fc_repouso: num(w.restingHR) != null ? Math.round(w.restingHR) : null,
+    hrv: num(w.hrv), sono_s: num(w.sleepSecs) != null ? Math.round(w.sleepSecs) : null,
+    sono_nota: num(w.sleepScore) != null ? Math.round(w.sleepScore) : null, peso: num(w.weight),
+    updated_at: new Date().toISOString(),
+  })).filter((l: any) => /^\d{4}-\d{2}-\d{2}$/.test(l.data) && (l.fc_repouso || l.hrv || l.sono_s || l.peso));
+  if (!linhas.length) return 0;
+  const { error } = await admin.from("corrida_bemestar").upsert(linhas, { onConflict: "user_id,data" });
+  if (error) throw error;
+  return linhas.length;
 }
 
 // feedbacks gerados por uma versão antiga do motor são refeitos com os dados já salvos
@@ -281,14 +302,16 @@ async function refazerFeedbacks(userId: string, perfil: any) {
 async function adaptarServidor(userId: string, perfil: any) {
   const hoje = hojeBR();
   const desde = somarDias(hoje, -60), recente = somarDias(hoje, -10);
-  const [{ data: treinos }, { data: ats }, { data: cargas }, { data: stats }] = await Promise.all([
+  const [{ data: treinos }, { data: ats }, { data: cargas }, { data: stats }, { data: bem }, { data: cks }] = await Promise.all([
     admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", desde),
     admin.from("corrida_atividades").select("*, corrida_feedbacks(*)").eq("user_id", userId).gte("data", desde),
     admin.from("corrida_carga").select("*").eq("user_id", userId).gte("data", recente).order("data", { ascending: false }).limit(1),
     admin.from("corrida_status").select("*").eq("user_id", userId).gte("data", recente).order("data", { ascending: false }).limit(1),
+    admin.from("corrida_bemestar").select("*").eq("user_id", userId).gte("data", somarDias(hoje, -35)).order("data"),
+    admin.from("corrida_checkin").select("*").eq("user_id", userId).order("data", { ascending: false }).limit(1),
   ]);
   const atividades = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
-  const mud = adaptarSemana({ treinos: treinos || [], atividades, perfil, carga: cargas?.[0] || null, status: stats?.[0] || null, hoje });
+  const mud = adaptarSemana({ treinos: treinos || [], atividades, perfil, carga: cargas?.[0] || null, status: stats?.[0] || null, hoje, checkin: cks?.[0] || null, bemestar: bem || [] });
   for (const m of mud) {
     await admin.from("corrida_treinos").update({
       titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
