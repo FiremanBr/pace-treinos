@@ -366,68 +366,76 @@ class PaceAlvoView extends WatchUi.DataField {
             return;
         }
 
-        // ---- meia-lua do alvo ----
+        // ---- meia-lua do alvo: 3 faixas (fora | alvo | fora) ----
         var r = (w < h ? w : h) / 2 - 7;
         var cy = h / 2;
         var lim = limitesArco();
+        var cinza = escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY;
+        // pace: esquerda = rápido demais (vermelho), direita = lento demais (azul)
+        // FC: esquerda = abaixo (azul), direita = acima (vermelho)
+        var corEsq = mTipo == FC ? azul : Graphics.COLOR_RED;
+        var corDir = mTipo == FC ? Graphics.COLOR_RED : azul;
         dc.setPenWidth(9);
         if (lim != null) {
+            dc.setColor(corEsq, Graphics.COLOR_TRANSPARENT);
+            dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 111, 150);
             dc.setColor(verde, Graphics.COLOR_TRANSPARENT);
+            dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 70, 110);
+            dc.setColor(corDir, Graphics.COLOR_TRANSPARENT);
+            dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 30, 69);
         } else {
-            dc.setColor(escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(cinza, Graphics.COLOR_TRANSPARENT);
+            dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 30, 150);
         }
-        dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 30, 150);
         dc.setPenWidth(1);
 
         if (lim != null) {
-            // marcador da posição atual dentro da faixa (preso nas pontas quando sai dela)
+            var lo = lim[0].toFloat();
+            var hi = lim[1].toFloat();
+            var m = hi - lo;
+            var mMin = mTipo == FC ? 5.0 : 6.0;
+            if (m < mMin) { m = mMin; }
             if (mValor != null) {
-                var lo = lim[0].toFloat();
-                var hi = lim[1].toFloat();
-                var f = hi > lo ? (mValor.toFloat() - lo) / (hi - lo) : 0.5;
+                var f = (mValor.toFloat() - (lo - m)) / (hi - lo + 2 * m);
                 if (f < 0) { f = 0.0; }
                 if (f > 1) { f = 1.0; }
                 var ang = Math.toRadians(150.0 - 120.0 * f);
-                var c = Math.cos(ang);
-                var sn = Math.sin(ang);
-                var rp = r - 6;  // ponta do triângulo
-                var rb = r - 20; // base
-                var px = Math.cos(ang + 0.09);
-                var py = Math.sin(ang + 0.09);
-                var qx = Math.cos(ang - 0.09);
-                var qy = Math.sin(ang - 0.09);
-                dc.setColor(cor == fg ? fg : cor, Graphics.COLOR_TRANSPARENT);
+                var rp = r - 6;
+                var rb = r - 21;
+                dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
                 dc.fillPolygon([
-                    [cx + rp * c, cy - rp * sn],
-                    [cx + rb * px, cy - rb * py],
-                    [cx + rb * qx, cy - rb * qy]
+                    [cx + rp * Math.cos(ang), cy - rp * Math.sin(ang)],
+                    [cx + rb * Math.cos(ang + 0.1), cy - rb * Math.sin(ang + 0.1)],
+                    [cx + rb * Math.cos(ang - 0.1), cy - rb * Math.sin(ang - 0.1)]
                 ]);
             }
-            // valores das pontas
+            // limites do alvo nas divisas da faixa verde
+            var rl = r - 28;
+            var a1 = Math.toRadians(110.0);
+            var a2 = Math.toRadians(70.0);
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            var yl = cy - r * 0.5 + 14;
-            dc.drawText(cx - r * 0.866 + 26, yl, Graphics.FONT_TINY, rotuloLimite(lim[0]), cent);
-            dc.drawText(cx + r * 0.866 - 26, yl, Graphics.FONT_TINY, rotuloLimite(lim[1]), cent);
+            dc.drawText(cx + rl * Math.cos(a1) - 4, cy - rl * Math.sin(a1) + 3, Graphics.FONT_TINY, rotuloLimite(lim[0]), cent);
+            dc.drawText(cx + rl * Math.cos(a2) + 4, cy - rl * Math.sin(a2) + 3, Graphics.FONT_TINY, rotuloLimite(lim[1]), cent);
         } else if (mTipo == FC && mZona != null) {
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.27, Graphics.FONT_TINY, "alvo zona " + mZona.format("%d"), cent);
+            dc.drawText(cx, h * 0.17, Graphics.FONT_TINY, "alvo zona " + mZona.format("%d"), cent);
         }
-
-        // nome da etapa
-        var rotulo = mRotulo;
-        if (mTipo == FC) {
-            rotulo = mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo;
-        }
-        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.15, Graphics.FONT_XTINY, rotulo, cent);
 
         // número principal
         dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, h * 0.45, Graphics.FONT_NUMBER_THAI_HOT, valor, cent);
 
+        // nome da etapa, pequeno, logo acima da divisão
+        var rotulo = mRotulo;
+        if (mTipo == FC) {
+            rotulo = mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo;
+        }
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, h * 0.61, Graphics.FONT_XTINY, rotulo, cent);
+
         // ---- divisão de baixo: distância | FC (ou pace, quando o alvo é a FC) ----
         var yLinha = (h * 0.66).toNumber();
-        dc.setColor(escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(cinza, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(2);
         dc.drawLine(0, yLinha, w, yLinha);
         dc.drawLine(cx, yLinha, cx, h);
@@ -435,29 +443,62 @@ class PaceAlvoView extends WatchUi.DataField {
 
         var xe = cx - w * 0.21;
         var xd = cx + w * 0.21;
-        var yRot = yLinha + 13;
-        var yVal = yLinha + 36;
+        var yRot = yLinha + 11;
+        var yVal = yLinha + 30;
+        var yPe = yLinha + 54;
 
         var rotDist = "ETAPA";
         var valDist = mResta;
+        var pe = "";
         if (mTipo == LIVRE) {
             rotDist = "DISTÂNCIA";
         } else if (mResta.find("faltam ") == 0) {
             rotDist = "FALTAM";
             valDist = mResta.substring(7, mResta.length());
+            if (mDurVal != null) {
+                pe = "de " + (mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE ? fmtDist(mDurVal.toFloat()) : fmtTempo(mDurVal.toFloat()));
+            }
         }
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
         dc.drawText(xe, yVal, Graphics.FONT_MEDIUM, valDist, cent);
+        if (!pe.equals("")) {
+            dc.drawText(xe + 4, yPe, Graphics.FONT_XTINY, pe, cent);
+        }
 
         if (mTipo == FC) {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, "PACE", cent);
             dc.drawText(xd, yVal, Graphics.FONT_MEDIUM, fmtPace(mPaceAtual), cent);
         } else {
             var z = zonaFc(mFc);
-            dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · Z" + z.format("%d") : "FC", cent);
+            dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", cent);
             dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
             dc.drawText(xd, yVal, Graphics.FONT_NUMBER_MILD, mFc != null ? mFc.format("%d") : "--", cent);
+            // régua das zonas, igual ao medidor de FC do Garmin
+            if (mZonasFc != null && mZonasFc.size() >= 6) {
+                var bx = xd - 32;
+                var bw = 12;
+                var by = yPe + 1;
+                for (var k = 1; k <= 5; k++) {
+                    dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
+                    dc.fillRectangle(bx + (k - 1) * (bw + 1), by, bw, 6);
+                }
+                if (mFc != null) {
+                    var pos = 0.0;
+                    if (mFc > mZonasFc[0]) {
+                        var k2 = z;
+                        var de = mZonasFc[k2 - 1].toFloat();
+                        var ate = mZonasFc[k2].toFloat();
+                        var dentro = ate > de ? (mFc - de) / (ate - de) : 0.5;
+                        if (dentro > 1) { dentro = 1.0; }
+                        if (dentro < 0) { dentro = 0.0; }
+                        pos = (k2 - 1 + dentro) * (bw + 1);
+                    }
+                    var mx = bx + pos;
+                    dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+                    dc.fillPolygon([[mx, by - 1], [mx - 4, by - 7], [mx + 4, by - 7]]);
+                }
+            }
         }
     }
 }
