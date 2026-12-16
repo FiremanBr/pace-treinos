@@ -325,11 +325,8 @@ class PaceAlvoView extends WatchUi.DataField {
                 rod = "pace " + fmtPace(mPaceAtual);
             } else {
                 rod = "FC " + (mFc != null ? mFc.format("%d") : "--");
-                if (mTipo != LIVRE && mMedia != null) {
-                    rod = rod + " · méd " + fmtPace(mMedia);
-                }
             }
-            dc.drawText(cx, h * 0.865, Graphics.FONT_TINY, rod, cent);
+            dc.drawText(cx, h * 0.865, Graphics.FONT_SMALL, rod, cent);
         } else if (h >= 100) {
             // meia tela
             dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
