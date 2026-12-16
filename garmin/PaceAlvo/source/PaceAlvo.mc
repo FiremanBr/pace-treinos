@@ -32,6 +32,7 @@ class PaceAlvoView extends WatchUi.DataField {
     var mHigh = null;     // pace: s/km mais lento | FC: bpm máximo
     var mZona = null;     // FC por zona (1–5), quando o alvo vem assim
     var mRotulo as String = "PACE";
+    var mDiag as String = "";  // alvo que não consegui interpretar (para diagnóstico)
     var mDurTipo as Number = -1;
     var mDurVal = null;
 
@@ -83,6 +84,7 @@ class PaceAlvoView extends WatchUi.DataField {
         mDurTipo = -1;
         mDurVal = null;
         mRotulo = "PACE";
+        mDiag = "";
         if (!(Activity has :getCurrentWorkoutStep)) {
             return;
         }
@@ -113,13 +115,13 @@ class PaceAlvoView extends WatchUi.DataField {
         var lo = st.targetValueLow;
         var hi = st.targetValueHigh;
         if (tt == Activity.WORKOUT_STEP_TARGET_SPEED || tt == Activity.WORKOUT_STEP_TARGET_SPEED_LAP) {
-            var a = velocidade(lo);
-            var b = velocidade(hi);
+            var a = paceDe(lo);
+            var b = paceDe(hi);
+            if (a == null && b != null) { a = b; }
+            if (b == null && a != null) { b = a; }
             if (a != null && b != null) {
-                var vMax = a > b ? a : b;
-                var vMin = a > b ? b : a;
-                mLow = 1000.0 / vMax;
-                mHigh = 1000.0 / vMin;
+                mLow = a < b ? a : b;
+                mHigh = a < b ? b : a;
                 mTipo = PACE;
                 return;
             }
@@ -136,18 +138,32 @@ class PaceAlvoView extends WatchUi.DataField {
             return;
         }
         mTipo = SEM_ALVO;
+        mDiag = "alvo t" + (tt != null ? tt.toString() : "-") + " " + (lo != null ? lo.toString() : "-") + " " + (hi != null ? hi.toString() : "-");
     }
 
-    // a API devolve a velocidade em m/s; alguns firmwares mandam em mm/s
-    function velocidade(v) {
+    // Converte o valor do alvo de velocidade em pace (s/km), aceitando as unidades
+    // que os relógios usam: m/s, mm/s (como no arquivo FIT), km/h ou o próprio pace em s/km.
+    function paceDe(v) {
         if (v == null) {
             return null;
         }
         var f = v.toFloat();
-        if (f > 50.0) {
-            f = f / 1000.0;
+        if (f <= 0) {
+            return null;
         }
-        return (f > 0.3 && f < 15.0) ? f : null;
+        if (f >= 1.0 && f <= 7.5) {         // m/s
+            return 1000.0 / f;
+        }
+        if (f >= 1000.0 && f <= 7500.0) {   // mm/s
+            return 1000000.0 / f;
+        }
+        if (f >= 150.0 && f <= 900.0) {     // já é pace em s/km
+            return f;
+        }
+        if (f > 7.5 && f <= 27.0) {         // km/h
+            return 3600.0 / f;
+        }
+        return null;
     }
 
     // FC em bpm; no arquivo FIT os valores em bpm vêm somados de 100
@@ -422,6 +438,9 @@ class PaceAlvoView extends WatchUi.DataField {
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx + rl * Math.cos(a1) - 4, cy - rl * Math.sin(a1) + 3, Graphics.FONT_XTINY, rotuloLimite(lim[0]), cent);
             dc.drawText(cx + rl * Math.cos(a2) + 4, cy - rl * Math.sin(a2) + 3, Graphics.FONT_XTINY, rotuloLimite(lim[1]), cent);
+        } else if (!mDiag.equals("")) {
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h * 0.17, Graphics.FONT_XTINY, mDiag, cent);
         } else if (mTipo == FC && mZona != null) {
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, h * 0.17, Graphics.FONT_XTINY, "alvo zona " + mZona.format("%d"), cent);
