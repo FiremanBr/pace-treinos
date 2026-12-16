@@ -42,6 +42,8 @@ class PaceAlvoView extends WatchUi.DataField {
     var mValor = null;    // pace (s/km) ou FC (bpm) atual
     var mMedia = null;    // pace médio da etapa (s/km)
     var mResta as String = "";
+    var mFc = null;       // FC atual (bpm)
+    var mPaceAtual = null; // pace atual (s/km), mostrado embaixo quando o alvo é FC
 
     function initialize() {
         DataField.initialize();
@@ -186,11 +188,9 @@ class PaceAlvoView extends WatchUi.DataField {
 
         lerEtapa();
 
-        if (mTipo == FC) {
-            mValor = info.currentHeartRate;
-        } else {
-            mValor = vm > 0.5 ? 1000.0 / vm : null;
-        }
+        mFc = info.currentHeartRate;
+        mPaceAtual = vm > 0.5 ? 1000.0 / vm : null;
+        mValor = mTipo == FC ? mFc : mPaceAtual;
 
         var dd = mDist - mIniDist;
         var ts = (mTempo - mIniTempo) / 1000.0;
@@ -319,10 +319,17 @@ class PaceAlvoView extends WatchUi.DataField {
             if (!fx.equals("")) {
                 dc.drawText(cx, h * 0.62, Graphics.FONT_MEDIUM, "alvo " + fx, cent);
             }
-            dc.drawText(cx, h * 0.77, Graphics.FONT_SMALL, mResta, cent);
-            if (mTipo != LIVRE && mTipo != FC && mMedia != null) {
-                dc.drawText(cx, h * 0.89, Graphics.FONT_XTINY, "média " + fmtPace(mMedia), cent);
+            dc.drawText(cx, h * 0.765, Graphics.FONT_MEDIUM, mResta, cent);
+            var rod = "";
+            if (mTipo == FC) {
+                rod = "pace " + fmtPace(mPaceAtual);
+            } else {
+                rod = "FC " + (mFc != null ? mFc.format("%d") : "--");
+                if (mTipo != LIVRE && mMedia != null) {
+                    rod = rod + "  méd " + fmtPace(mMedia);
+                }
             }
+            dc.drawText(cx, h * 0.895, Graphics.FONT_TINY, rod, cent);
         } else if (h >= 100) {
             // meia tela
             dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
