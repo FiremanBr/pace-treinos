@@ -51,7 +51,8 @@ def tela(arq,p):
     else:
         t(xd,yRot,'FC · ZONA %d'%p['z'],'XTINY'); t(xd,yVal+3,p['fc'],'NMED',ZC[p['z']-1])
     for k in range(5):
-        a0=225+k*18; arc(a0+1,a0+17,ZC[k])
-    tri2(225+90*p['fz'],BLK)
+        a0=225+k*18; atual=(p.get('zfc')==k+1)
+        rr=r+2 if atual else r+1; bx=((cx-rr)*S,(cy-rr)*S,(cx+rr)*S,(cy+rr)*S)
+        d.arc(bx,360-(a0+17),360-(a0+1),fill=ZC[k],width=(15 if atual else 6)*S)
     m=Image.new('L',im.size,0); ImageDraw.Draw(m).ellipse((0,0,W*S,H*S),fill=255)
     out=Image.new('RGB',im.size,(25,25,25)); out.paste(im,(0,0),m); out.resize((W*2,H*2),Image.LANCZOS).save(arq)

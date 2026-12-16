@@ -535,35 +535,17 @@ class PaceAlvoView extends WatchUi.DataField {
             dc.drawText(xd, yVal + 3, Graphics.FONT_NUMBER_MEDIUM, mFc != null ? mFc.format("%d") : "--", cent);
         }
 
-        // ---- meia-lua de baixo: zonas de FC (Z1 cinza → Z5 vermelho), como no medidor do Garmin ----
+        // ---- meia-lua de baixo: zonas de FC (Z1 cinza → Z5 vermelho); a zona atual fica mais grossa ----
         if (mZonasFc != null && mZonasFc.size() >= 6) {
-            dc.setPenWidth(9);
+            var zAtual = mFc != null ? z : null;
             for (var k = 1; k <= 5; k++) {
-                dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
                 var a0 = 225 + (k - 1) * 18;
-                dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
+                var atual = (zAtual != null && zAtual == k);
+                dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
+                dc.setPenWidth(atual ? 15 : 6);
+                dc.drawArc(cx, cy, atual ? r + 2 : r + 1, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
             }
             dc.setPenWidth(1);
-            if (mFc != null) {
-                var fz = 0.0;
-                if (mFc > mZonasFc[0]) {
-                    var de = mZonasFc[z - 1].toFloat();
-                    var ate = mZonasFc[z].toFloat();
-                    var dentro = ate > de ? (mFc - de) / (ate - de) : 0.5;
-                    if (dentro > 1) { dentro = 1.0; }
-                    if (dentro < 0) { dentro = 0.0; }
-                    fz = (z - 1 + dentro) / 5.0;
-                }
-                var angz = Math.toRadians(225.0 + 90.0 * fz);
-                var rp2 = r - 6;
-                var rb2 = r - 19;
-                dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-                dc.fillPolygon([
-                    [cx + rp2 * Math.cos(angz), cy - rp2 * Math.sin(angz)],
-                    [cx + rb2 * Math.cos(angz + 0.1), cy - rb2 * Math.sin(angz + 0.1)],
-                    [cx + rb2 * Math.cos(angz - 0.1), cy - rb2 * Math.sin(angz - 0.1)]
-                ]);
-            }
         }
     }
 }
