@@ -439,10 +439,7 @@ class PaceAlvoView extends WatchUi.DataField {
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, h * 0.61, Graphics.FONT_XTINY, linha, cent);
         } else {
-            linha = "MÉDIA GERAL " + fmtPace(mMediaGeral);
-            if (!mRotulo.equals("PACE")) {
-                linha = mRotulo + " · MÉDIA " + fmtPace(mMediaGeral);
-            }
+            linha = "PACE MÉDIO " + fmtPace(mMediaGeral);
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, h * 0.605, Graphics.FONT_TINY, linha, cent);
         }
