@@ -3,6 +3,8 @@ import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
+import Toybox.UserProfile;
+import Toybox.Math;
 
 // Pace Alvo: campo de dados que lê a etapa atual do treino estruturado e
 // mostra em destaque o que importa nela: o pace (etapas com alvo de ritmo) ou a
@@ -45,8 +47,15 @@ class PaceAlvoView extends WatchUi.DataField {
     var mFc = null;       // FC atual (bpm)
     var mPaceAtual = null; // pace atual (s/km), mostrado embaixo quando o alvo é FC
 
+    var mZonasFc = null;  // limites das zonas de FC de corrida do relógio
+
     function initialize() {
         DataField.initialize();
+        try {
+            mZonasFc = UserProfile.getHeartRateZones(UserProfile.HR_ZONE_SPORT_RUNNING);
+        } catch (e) {
+            mZonasFc = null;
+        }
     }
 
     // ---------- eventos ----------
@@ -278,6 +287,52 @@ class PaceAlvoView extends WatchUi.DataField {
     }
 
     // ---------- desenho ----------
+    // zona de FC (1–5) pelas zonas de corrida do relógio
+    function zonaFc(fc) {
+        if (fc == null || mZonasFc == null || mZonasFc.size() < 6) {
+            return null;
+        }
+        for (var z = 1; z <= 4; z++) {
+            if (fc <= mZonasFc[z]) {
+                return z;
+            }
+        }
+        return 5;
+    }
+
+    function corZona(z, escuro) {
+        if (z == null) {
+            return escuro ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK;
+        }
+        if (z <= 1) {
+            return escuro ? Graphics.COLOR_LT_GRAY : Graphics.COLOR_DK_GRAY;
+        } else if (z == 2) {
+            return escuro ? Graphics.COLOR_BLUE : Graphics.COLOR_DK_BLUE;
+        } else if (z == 3) {
+            return escuro ? Graphics.COLOR_GREEN : Graphics.COLOR_DK_GREEN;
+        } else if (z == 4) {
+            return Graphics.COLOR_ORANGE;
+        }
+        return Graphics.COLOR_RED;
+    }
+
+    // limites da meia-lua: [esquerda, direita] (pace: rápido→lento; FC: baixa→alta)
+    function limitesArco() {
+        if (mTipo == PACE && mLow != null) {
+            return [mLow, mHigh];
+        }
+        if (mTipo == FC && mZona == null && (mLow != null || mHigh != null)) {
+            var a = mLow != null ? mLow : mHigh - 20;
+            var b = mHigh != null ? mHigh : mLow + 20;
+            return [a, b];
+        }
+        return null;
+    }
+
+    function rotuloLimite(v) as String {
+        return mTipo == PACE ? fmtPace(v) : v.format("%d");
+    }
+
     function onUpdate(dc as Graphics.Dc) as Void {
         var bg = getBackgroundColor();
         var escuro = (bg == Graphics.COLOR_BLACK);
@@ -288,54 +343,121 @@ class PaceAlvoView extends WatchUi.DataField {
         var w = dc.getWidth();
         var h = dc.getHeight();
         var cx = w / 2;
+        var cent = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
 
+        var verde = escuro ? Graphics.COLOR_GREEN : Graphics.COLOR_DK_GREEN;
+        var azul = escuro ? Graphics.COLOR_BLUE : Graphics.COLOR_DK_BLUE;
         var cor = fg;
         var sit = situacao();
         if (sit != null) {
-            if (sit == 0) {
-                cor = escuro ? Graphics.COLOR_GREEN : Graphics.COLOR_DK_GREEN;
-            } else if (sit > 0) {
-                cor = Graphics.COLOR_RED;
-            } else {
-                cor = escuro ? Graphics.COLOR_BLUE : Graphics.COLOR_DK_BLUE;
+            cor = sit == 0 ? verde : (sit > 0 ? Graphics.COLOR_RED : azul);
+        }
+        var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
+
+        if (h < 180) {
+            // campo pequeno: só o número principal e o alvo
+            dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h * 0.40, h >= 100 ? Graphics.FONT_NUMBER_MEDIUM : Graphics.FONT_NUMBER_MILD, valor, cent);
+            if (h >= 100) {
+                var fx = faixa();
+                dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+                dc.drawText(cx, h * 0.80, Graphics.FONT_SMALL, fx.equals("") ? mResta : fx, cent);
             }
+            return;
         }
 
-        var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
+        // ---- meia-lua do alvo ----
+        var r = (w < h ? w : h) / 2 - 7;
+        var cy = h / 2;
+        var lim = limitesArco();
+        dc.setPenWidth(9);
+        if (lim != null) {
+            dc.setColor(verde, Graphics.COLOR_TRANSPARENT);
+        } else {
+            dc.setColor(escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        }
+        dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, 30, 150);
+        dc.setPenWidth(1);
+
+        if (lim != null) {
+            // marcador da posição atual dentro da faixa (preso nas pontas quando sai dela)
+            if (mValor != null) {
+                var lo = lim[0].toFloat();
+                var hi = lim[1].toFloat();
+                var f = hi > lo ? (mValor.toFloat() - lo) / (hi - lo) : 0.5;
+                if (f < 0) { f = 0.0; }
+                if (f > 1) { f = 1.0; }
+                var ang = Math.toRadians(150.0 - 120.0 * f);
+                var c = Math.cos(ang);
+                var sn = Math.sin(ang);
+                var rp = r - 6;  // ponta do triângulo
+                var rb = r - 20; // base
+                var px = Math.cos(ang + 0.09);
+                var py = Math.sin(ang + 0.09);
+                var qx = Math.cos(ang - 0.09);
+                var qy = Math.sin(ang - 0.09);
+                dc.setColor(cor == fg ? fg : cor, Graphics.COLOR_TRANSPARENT);
+                dc.fillPolygon([
+                    [cx + rp * c, cy - rp * sn],
+                    [cx + rb * px, cy - rb * py],
+                    [cx + rb * qx, cy - rb * qy]
+                ]);
+            }
+            // valores das pontas
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            var yl = cy - r * 0.5 + 14;
+            dc.drawText(cx - r * 0.866 + 26, yl, Graphics.FONT_TINY, rotuloLimite(lim[0]), cent);
+            dc.drawText(cx + r * 0.866 - 26, yl, Graphics.FONT_TINY, rotuloLimite(lim[1]), cent);
+        } else if (mTipo == FC && mZona != null) {
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h * 0.27, Graphics.FONT_TINY, "alvo zona " + mZona.format("%d"), cent);
+        }
+
+        // nome da etapa
         var rotulo = mRotulo;
         if (mTipo == FC) {
             rotulo = mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo;
         }
-        var fx = faixa();
-        var cent = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, h * 0.15, Graphics.FONT_XTINY, rotulo, cent);
 
-        if (h >= 180) {
-            // tela cheia (layout de 1 campo)
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.15, Graphics.FONT_XTINY, rotulo, cent);
-            dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.39, Graphics.FONT_NUMBER_THAI_HOT, valor, cent);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            if (!fx.equals("")) {
-                dc.drawText(cx, h * 0.605, Graphics.FONT_MEDIUM, "alvo " + fx, cent);
-            }
-            dc.drawText(cx, h * 0.745, Graphics.FONT_MEDIUM, mResta, cent);
-            var rod = "";
-            if (mTipo == FC) {
-                rod = "pace " + fmtPace(mPaceAtual);
-            } else {
-                rod = "FC " + (mFc != null ? mFc.format("%d") : "--");
-            }
-            dc.drawText(cx, h * 0.865, Graphics.FONT_SMALL, rod, cent);
-        } else if (h >= 100) {
-            // meia tela
-            dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.38, Graphics.FONT_NUMBER_MEDIUM, valor, cent);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.78, Graphics.FONT_SMALL, fx.equals("") ? mResta : fx, cent);
+        // número principal
+        dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, h * 0.45, Graphics.FONT_NUMBER_THAI_HOT, valor, cent);
+
+        // ---- divisão de baixo: distância | FC (ou pace, quando o alvo é a FC) ----
+        var yLinha = (h * 0.66).toNumber();
+        dc.setColor(escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(2);
+        dc.drawLine(0, yLinha, w, yLinha);
+        dc.drawLine(cx, yLinha, cx, h);
+        dc.setPenWidth(1);
+
+        var xe = cx - w * 0.21;
+        var xd = cx + w * 0.21;
+        var yRot = yLinha + 13;
+        var yVal = yLinha + 36;
+
+        var rotDist = "ETAPA";
+        var valDist = mResta;
+        if (mTipo == LIVRE) {
+            rotDist = "DISTÂNCIA";
+        } else if (mResta.find("faltam ") == 0) {
+            rotDist = "FALTAM";
+            valDist = mResta.substring(7, mResta.length());
+        }
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
+        dc.drawText(xe, yVal, Graphics.FONT_MEDIUM, valDist, cent);
+
+        if (mTipo == FC) {
+            dc.drawText(xd, yRot, Graphics.FONT_XTINY, "PACE", cent);
+            dc.drawText(xd, yVal, Graphics.FONT_MEDIUM, fmtPace(mPaceAtual), cent);
         } else {
-            dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.45, Graphics.FONT_NUMBER_MILD, valor, cent);
+            var z = zonaFc(mFc);
+            dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · Z" + z.format("%d") : "FC", cent);
+            dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
+            dc.drawText(xd, yVal, Graphics.FONT_NUMBER_MILD, mFc != null ? mFc.format("%d") : "--", cent);
         }
     }
 }

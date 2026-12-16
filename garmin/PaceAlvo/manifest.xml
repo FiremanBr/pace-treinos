@@ -4,7 +4,9 @@
         <iq:products>
             <iq:product id="fr945"/>
         </iq:products>
-        <iq:permissions/>
+        <iq:permissions>
+            <iq:uses-permission id="UserProfile"/>
+        </iq:permissions>
         <iq:languages>
             <iq:language>por</iq:language>
             <iq:language>eng</iq:language>
