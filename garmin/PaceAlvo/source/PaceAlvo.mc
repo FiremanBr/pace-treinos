@@ -449,8 +449,8 @@ class PaceAlvoView extends WatchUi.DataField {
         // ---- medidas reais das fontes deste relógio ----
         var hX = dc.getFontHeight(Graphics.FONT_XTINY);
         var hT = dc.getFontHeight(Graphics.FONT_TINY);
-        var hS = dc.getFontHeight(Graphics.FONT_MEDIUM);
-        var yLinha = (h * 0.56).toNumber();
+        var hS = dc.getFontHeight(Graphics.FONT_LARGE);
+        var yLinha = (h * 0.53).toNumber();
 
         // linha logo acima da divisão: pace médio (alvo de pace) ou nome da etapa (alvo de FC)
         var yMed = yLinha - 3 - hT / 2;
@@ -479,7 +479,7 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.setColor(cinza, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(2);
         dc.drawLine(0, yLinha, w, yLinha);
-        dc.drawLine(cx, yLinha, cx, h);
+        dc.drawLine(cx, yLinha, cx, h - 30);
         dc.setPenWidth(1);
 
         var xe = cx - w * 0.2;
@@ -502,44 +502,50 @@ class PaceAlvoView extends WatchUi.DataField {
         }
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
-        dc.drawText(xe, yVal, Graphics.FONT_MEDIUM, valDist, cent);
+        dc.drawText(xe, yVal, Graphics.FONT_LARGE, valDist, cent);
         if (!pe.equals("")) {
-            dc.drawText(xe + 6, yPe, Graphics.FONT_XTINY, pe, cent);
+            dc.drawText(xe + 10, yPe, Graphics.FONT_XTINY, pe, cent);
         }
 
+        var z = zonaFc(mFc);
         if (mTipo == FC) {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, "PACE", cent);
-            dc.drawText(xd, yVal, Graphics.FONT_MEDIUM, fmtPace(mPaceAtual), cent);
-            dc.drawText(xd - 6, yPe, Graphics.FONT_XTINY, "média " + fmtPace(mMediaGeral), cent);
+            dc.drawText(xd, yVal, Graphics.FONT_LARGE, fmtPace(mPaceAtual), cent);
+            dc.drawText(xd - 10, yPe, Graphics.FONT_XTINY, "média " + fmtPace(mMediaGeral), cent);
         } else {
-            var z = zonaFc(mFc);
-            dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · Z" + z.format("%d") : "FC", cent);
+            dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", cent);
             dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
-            dc.drawText(xd, yVal, Graphics.FONT_MEDIUM, mFc != null ? mFc.format("%d") : "--", cent);
-            // régua das zonas, igual ao medidor de FC do Garmin
-            if (mZonasFc != null && mZonasFc.size() >= 6) {
-                var bw = 11;
-                var bx = xd - 6 - (5 * (bw + 1)) / 2;
-                var by = yPe;
-                for (var k = 1; k <= 5; k++) {
-                    dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
-                    dc.fillRectangle(bx + (k - 1) * (bw + 1), by, bw, 6);
+            dc.drawText(xd, yVal + 2, Graphics.FONT_NUMBER_MILD, mFc != null ? mFc.format("%d") : "--", cent);
+        }
+
+        // ---- meia-lua de baixo: zonas de FC (Z1 cinza → Z5 vermelho), como no medidor do Garmin ----
+        if (mZonasFc != null && mZonasFc.size() >= 6) {
+            dc.setPenWidth(9);
+            for (var k = 1; k <= 5; k++) {
+                dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
+                var a0 = 225 + (k - 1) * 18;
+                dc.drawArc(cx, cy, r, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
+            }
+            dc.setPenWidth(1);
+            if (mFc != null) {
+                var fz = 0.0;
+                if (mFc > mZonasFc[0]) {
+                    var de = mZonasFc[z - 1].toFloat();
+                    var ate = mZonasFc[z].toFloat();
+                    var dentro = ate > de ? (mFc - de) / (ate - de) : 0.5;
+                    if (dentro > 1) { dentro = 1.0; }
+                    if (dentro < 0) { dentro = 0.0; }
+                    fz = (z - 1 + dentro) / 5.0;
                 }
-                if (mFc != null) {
-                    var pos = 0.0;
-                    if (mFc > mZonasFc[0]) {
-                        var k2 = z;
-                        var de = mZonasFc[k2 - 1].toFloat();
-                        var ate = mZonasFc[k2].toFloat();
-                        var dentro = ate > de ? (mFc - de) / (ate - de) : 0.5;
-                        if (dentro > 1) { dentro = 1.0; }
-                        if (dentro < 0) { dentro = 0.0; }
-                        pos = (k2 - 1 + dentro) * (bw + 1);
-                    }
-                    var mx = bx + pos;
-                    dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-                    dc.fillPolygon([[mx, by - 1], [mx - 4, by - 6], [mx + 4, by - 6]]);
-                }
+                var angz = Math.toRadians(225.0 + 90.0 * fz);
+                var rp2 = r - 6;
+                var rb2 = r - 19;
+                dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+                dc.fillPolygon([
+                    [cx + rp2 * Math.cos(angz), cy - rp2 * Math.sin(angz)],
+                    [cx + rb2 * Math.cos(angz + 0.1), cy - rb2 * Math.sin(angz + 0.1)],
+                    [cx + rb2 * Math.cos(angz - 0.1), cy - rb2 * Math.sin(angz - 0.1)]
+                ]);
             }
         }
     }
