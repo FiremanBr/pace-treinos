@@ -353,6 +353,23 @@ class PaceAlvoView extends WatchUi.DataField {
         return mTipo == PACE ? fmtPace(v) : v.format("%d");
     }
 
+    // número grande com a unidade (m / km) pequena ao lado
+    function valorComUnidade(dc as Graphics.Dc, x, y, txt as String) as Void {
+        var i = txt.find(" ");
+        var vc = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
+        if (i == null) {
+            dc.drawText(x, y, Graphics.FONT_LARGE, txt, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            return;
+        }
+        var num = txt.substring(0, i);
+        var uni = txt.substring(i + 1, txt.length());
+        var wn = dc.getTextWidthInPixels(num, Graphics.FONT_LARGE);
+        var wu = dc.getTextWidthInPixels(uni, Graphics.FONT_XTINY);
+        var x0 = x - (wn + 3 + wu) / 2;
+        dc.drawText(x0, y, Graphics.FONT_LARGE, num, vc);
+        dc.drawText(x0 + wn + 3, y + 4, Graphics.FONT_XTINY, uni, vc);
+    }
+
     function onUpdate(dc as Graphics.Dc) as Void {
         var bg = getBackgroundColor();
         var escuro = (bg == Graphics.COLOR_BLACK);
@@ -432,12 +449,12 @@ class PaceAlvoView extends WatchUi.DataField {
                 ]);
             }
             // limites do alvo nas divisas da faixa verde
-            var rl = r - 25;
+            var rl = r - 27;
             var a1 = Math.toRadians(110.0);
             var a2 = Math.toRadians(70.0);
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx + rl * Math.cos(a1) - 4, cy - rl * Math.sin(a1) + 3, Graphics.FONT_XTINY, rotuloLimite(lim[0]), cent);
-            dc.drawText(cx + rl * Math.cos(a2) + 4, cy - rl * Math.sin(a2) + 3, Graphics.FONT_XTINY, rotuloLimite(lim[1]), cent);
+            dc.drawText(cx + rl * Math.cos(a1) - 4, cy - rl * Math.sin(a1) + 3, Graphics.FONT_TINY, rotuloLimite(lim[0]), cent);
+            dc.drawText(cx + rl * Math.cos(a2) + 4, cy - rl * Math.sin(a2) + 3, Graphics.FONT_TINY, rotuloLimite(lim[1]), cent);
         } else if (!mDiag.equals("")) {
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, h * 0.17, Graphics.FONT_XTINY, mDiag, cent);
@@ -486,7 +503,7 @@ class PaceAlvoView extends WatchUi.DataField {
         var xd = cx + w * 0.2;
         var yRot = yLinha + 2 + hX / 2;
         var yVal = yRot + hX / 2 + hS / 2 - 1;
-        var yPe = yVal + hS / 2 + hX / 2 - 1;
+        var yPe = yVal + hS / 2 + hX / 2 - 6;
 
         var rotDist = "ETAPA";
         var valDist = mResta;
@@ -502,7 +519,7 @@ class PaceAlvoView extends WatchUi.DataField {
         }
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
-        dc.drawText(xe, yVal, Graphics.FONT_LARGE, valDist, cent);
+        valorComUnidade(dc, xe, yVal, valDist);
         if (!pe.equals("")) {
             dc.drawText(xe + 10, yPe, Graphics.FONT_XTINY, pe, cent);
         }
@@ -515,7 +532,7 @@ class PaceAlvoView extends WatchUi.DataField {
         } else {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", cent);
             dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
-            dc.drawText(xd, yVal + 2, Graphics.FONT_NUMBER_MILD, mFc != null ? mFc.format("%d") : "--", cent);
+            dc.drawText(xd, yVal + 3, Graphics.FONT_NUMBER_MEDIUM, mFc != null ? mFc.format("%d") : "--", cent);
         }
 
         // ---- meia-lua de baixo: zonas de FC (Z1 cinza → Z5 vermelho), como no medidor do Garmin ----
