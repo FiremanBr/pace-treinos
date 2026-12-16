@@ -463,7 +463,7 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
         dc.drawText(xe, yVal, Graphics.FONT_MEDIUM, valDist, cent);
         if (!pe.equals("")) {
-            dc.drawText(xe + 4, yPe, Graphics.FONT_XTINY, pe, cent);
+            dc.drawText(xe + 8, yPe, Graphics.FONT_XTINY, pe, cent);
         }
 
         if (mTipo == FC) {
@@ -476,9 +476,9 @@ class PaceAlvoView extends WatchUi.DataField {
             dc.drawText(xd, yVal, Graphics.FONT_NUMBER_MILD, mFc != null ? mFc.format("%d") : "--", cent);
             // régua das zonas, igual ao medidor de FC do Garmin
             if (mZonasFc != null && mZonasFc.size() >= 6) {
-                var bx = xd - 32;
-                var bw = 12;
-                var by = yPe + 1;
+                var bx = xd - 40;
+                var bw = 10;
+                var by = yPe - 2;
                 for (var k = 1; k <= 5; k++) {
                     dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
                     dc.fillRectangle(bx + (k - 1) * (bw + 1), by, bw, 6);
