@@ -428,13 +428,17 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, h * 0.45, Graphics.FONT_NUMBER_THAI_HOT, valor, cent);
 
-        // nome da etapa, pequeno, logo acima da divisão
-        var rotulo = mRotulo;
-        if (mTipo == FC) {
-            rotulo = mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo;
+        // pace médio da etapa (com o nome da etapa quando não é a principal)
+        var med = "MÉDIA " + fmtPace(mMedia);
+        if (!mRotulo.equals("PACE")) {
+            med = mRotulo + " · MÉD " + fmtPace(mMedia);
         }
-        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.61, Graphics.FONT_XTINY, rotulo, cent);
+        var corMed = fg;
+        if (mTipo == PACE && mLow != null && mMedia != null) {
+            corMed = mMedia < mLow - 3 ? Graphics.COLOR_RED : (mMedia > mHigh + 3 ? azul : verde);
+        }
+        dc.setColor(corMed, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, h * 0.605, Graphics.FONT_TINY, med, cent);
 
         // ---- divisão de baixo: distância | FC (ou pace, quando o alvo é a FC) ----
         var yLinha = (h * 0.66).toNumber();
