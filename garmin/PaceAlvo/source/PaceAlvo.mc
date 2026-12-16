@@ -416,47 +416,58 @@ class PaceAlvoView extends WatchUi.DataField {
                 ]);
             }
             // limites do alvo nas divisas da faixa verde
-            var rl = r - 28;
+            var rl = r - 25;
             var a1 = Math.toRadians(110.0);
             var a2 = Math.toRadians(70.0);
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx + rl * Math.cos(a1) - 4, cy - rl * Math.sin(a1) + 3, Graphics.FONT_TINY, rotuloLimite(lim[0]), cent);
-            dc.drawText(cx + rl * Math.cos(a2) + 4, cy - rl * Math.sin(a2) + 3, Graphics.FONT_TINY, rotuloLimite(lim[1]), cent);
+            dc.drawText(cx + rl * Math.cos(a1) - 4, cy - rl * Math.sin(a1) + 3, Graphics.FONT_XTINY, rotuloLimite(lim[0]), cent);
+            dc.drawText(cx + rl * Math.cos(a2) + 4, cy - rl * Math.sin(a2) + 3, Graphics.FONT_XTINY, rotuloLimite(lim[1]), cent);
         } else if (mTipo == FC && mZona != null) {
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.17, Graphics.FONT_TINY, "alvo zona " + mZona.format("%d"), cent);
+            dc.drawText(cx, h * 0.17, Graphics.FONT_XTINY, "alvo zona " + mZona.format("%d"), cent);
         }
 
-        // número principal
-        dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.45, Graphics.FONT_NUMBER_THAI_HOT, valor, cent);
+        // ---- medidas reais das fontes deste relógio ----
+        var hX = dc.getFontHeight(Graphics.FONT_XTINY);
+        var hT = dc.getFontHeight(Graphics.FONT_TINY);
+        var hS = dc.getFontHeight(Graphics.FONT_MEDIUM);
+        var yLinha = (h * 0.56).toNumber();
 
-        // linha abaixo do número: pace médio geral da corrida (alvo de pace)
-        // ou o nome da etapa (alvo de FC; a média vai para o quadro do pace)
-        var linha = "";
+        // linha logo acima da divisão: pace médio (alvo de pace) ou nome da etapa (alvo de FC)
+        var yMed = yLinha - 3 - hT / 2;
+        dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         if (mTipo == FC) {
-            linha = mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo;
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.61, Graphics.FONT_XTINY, linha, cent);
+            dc.drawText(cx, yMed, Graphics.FONT_XTINY, mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo, cent);
         } else {
-            linha = "PACE MÉDIO " + fmtPace(mMediaGeral);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h * 0.605, Graphics.FONT_TINY, linha, cent);
+            dc.drawText(cx, yMed, Graphics.FONT_TINY, "PACE MÉDIO " + fmtPace(mMediaGeral), cent);
         }
+
+        // número principal: a maior fonte que cabe entre a meia-lua e a linha do pace médio
+        var topo = (h * 0.21).toNumber();
+        var base = yMed - hT / 2 - 1;
+        var espaco = base - topo;
+        // (as fontes numéricas têm muita folga em cima e embaixo: o dígito ocupa ~40% da altura da linha)
+        var fonte = Graphics.FONT_NUMBER_MILD;
+        if (dc.getFontHeight(Graphics.FONT_NUMBER_HOT) * 0.55 <= espaco) {
+            fonte = Graphics.FONT_NUMBER_HOT;
+        } else if (dc.getFontHeight(Graphics.FONT_NUMBER_MEDIUM) * 0.65 <= espaco) {
+            fonte = Graphics.FONT_NUMBER_MEDIUM;
+        }
+        dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, topo + espaco / 2 + 2, fonte, valor, cent);
 
         // ---- divisão de baixo: distância | FC (ou pace, quando o alvo é a FC) ----
-        var yLinha = (h * 0.66).toNumber();
         dc.setColor(cinza, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(2);
         dc.drawLine(0, yLinha, w, yLinha);
         dc.drawLine(cx, yLinha, cx, h);
         dc.setPenWidth(1);
 
-        var xe = cx - w * 0.21;
-        var xd = cx + w * 0.21;
-        var yRot = yLinha + 11;
-        var yVal = yLinha + 30;
-        var yPe = yLinha + 54;
+        var xe = cx - w * 0.2;
+        var xd = cx + w * 0.2;
+        var yRot = yLinha + 2 + hX / 2;
+        var yVal = yRot + hX / 2 + hS / 2 - 1;
+        var yPe = yVal + hS / 2 + hX / 2 - 1;
 
         var rotDist = "ETAPA";
         var valDist = mResta;
@@ -474,7 +485,7 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
         dc.drawText(xe, yVal, Graphics.FONT_MEDIUM, valDist, cent);
         if (!pe.equals("")) {
-            dc.drawText(xe + 8, yPe, Graphics.FONT_XTINY, pe, cent);
+            dc.drawText(xe + 6, yPe, Graphics.FONT_XTINY, pe, cent);
         }
 
         if (mTipo == FC) {
@@ -483,14 +494,14 @@ class PaceAlvoView extends WatchUi.DataField {
             dc.drawText(xd - 6, yPe, Graphics.FONT_XTINY, "média " + fmtPace(mMediaGeral), cent);
         } else {
             var z = zonaFc(mFc);
-            dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", cent);
+            dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · Z" + z.format("%d") : "FC", cent);
             dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
-            dc.drawText(xd, yVal, Graphics.FONT_NUMBER_MILD, mFc != null ? mFc.format("%d") : "--", cent);
+            dc.drawText(xd, yVal, Graphics.FONT_MEDIUM, mFc != null ? mFc.format("%d") : "--", cent);
             // régua das zonas, igual ao medidor de FC do Garmin
             if (mZonasFc != null && mZonasFc.size() >= 6) {
-                var bx = xd - 40;
-                var bw = 10;
-                var by = yPe - 2;
+                var bw = 11;
+                var bx = xd - 6 - (5 * (bw + 1)) / 2;
+                var by = yPe;
                 for (var k = 1; k <= 5; k++) {
                     dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
                     dc.fillRectangle(bx + (k - 1) * (bw + 1), by, bw, 6);
@@ -508,7 +519,7 @@ class PaceAlvoView extends WatchUi.DataField {
                     }
                     var mx = bx + pos;
                     dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-                    dc.fillPolygon([[mx, by - 1], [mx - 4, by - 7], [mx + 4, by - 7]]);
+                    dc.fillPolygon([[mx, by - 1], [mx - 4, by - 6], [mx + 4, by - 6]]);
                 }
             }
         }
