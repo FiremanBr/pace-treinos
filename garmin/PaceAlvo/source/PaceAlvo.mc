@@ -319,7 +319,8 @@ class PaceAlvoView extends WatchUi.DataField {
     // limites da meia-lua: [esquerda, direita] (pace: rápido→lento; FC: baixa→alta)
     function limitesArco() {
         if (mTipo == PACE && mLow != null) {
-            return [mLow, mHigh];
+            // como no Garmin: lento à esquerda, rápido à direita
+            return [mHigh, mLow];
         }
         if (mTipo == FC && mZona == null && (mLow != null || mHigh != null)) {
             var a = mLow != null ? mLow : mHigh - 20;
@@ -371,10 +372,9 @@ class PaceAlvoView extends WatchUi.DataField {
         var cy = h / 2;
         var lim = limitesArco();
         var cinza = escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY;
-        // pace: esquerda = rápido demais (vermelho), direita = lento demais (azul)
-        // FC: esquerda = abaixo (azul), direita = acima (vermelho)
-        var corEsq = mTipo == FC ? azul : Graphics.COLOR_RED;
-        var corDir = mTipo == FC ? Graphics.COLOR_RED : azul;
+        // esquerda = fraco (pace lento / FC baixa, azul); direita = forte (pace rápido / FC alta, vermelho)
+        var corEsq = azul;
+        var corDir = Graphics.COLOR_RED;
         dc.setPenWidth(9);
         if (lim != null) {
             dc.setColor(corEsq, Graphics.COLOR_TRANSPARENT);
@@ -392,11 +392,14 @@ class PaceAlvoView extends WatchUi.DataField {
         if (lim != null) {
             var lo = lim[0].toFloat();
             var hi = lim[1].toFloat();
-            var m = hi - lo;
+            var dir = hi >= lo ? 1.0 : -1.0;
+            var m = (hi - lo) * dir;
             var mMin = mTipo == FC ? 5.0 : 6.0;
             if (m < mMin) { m = mMin; }
             if (mValor != null) {
-                var f = (mValor.toFloat() - (lo - m)) / (hi - lo + 2 * m);
+                var ini = lo - dir * m;
+                var fim = hi + dir * m;
+                var f = (mValor.toFloat() - ini) / (fim - ini);
                 if (f < 0) { f = 0.0; }
                 if (f > 1) { f = 1.0; }
                 var ang = Math.toRadians(150.0 - 120.0 * f);
