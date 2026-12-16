@@ -45,6 +45,7 @@ class PaceAlvoView extends WatchUi.DataField {
     var mMedia = null;    // pace médio da etapa (s/km)
     var mResta as String = "";
     var mFc = null;       // FC atual (bpm)
+    var mMediaGeral = null; // pace médio de toda a corrida (s/km)
     var mPaceAtual = null; // pace atual (s/km), mostrado embaixo quando o alvo é FC
 
     var mZonasFc = null;  // limites das zonas de FC de corrida do relógio
@@ -198,6 +199,8 @@ class PaceAlvoView extends WatchUi.DataField {
         lerEtapa();
 
         mFc = info.currentHeartRate;
+        var av = info.averageSpeed;
+        mMediaGeral = (av != null && av > 0.5) ? 1000.0 / av : null;
         mPaceAtual = vm > 0.5 ? 1000.0 / vm : null;
         mValor = mTipo == FC ? mFc : mPaceAtual;
 
@@ -428,17 +431,21 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, h * 0.45, Graphics.FONT_NUMBER_THAI_HOT, valor, cent);
 
-        // pace médio da etapa (com o nome da etapa quando não é a principal)
-        var med = "MÉDIA " + fmtPace(mMedia);
-        if (!mRotulo.equals("PACE")) {
-            med = mRotulo + " · MÉD " + fmtPace(mMedia);
+        // linha abaixo do número: pace médio geral da corrida (alvo de pace)
+        // ou o nome da etapa (alvo de FC; a média vai para o quadro do pace)
+        var linha = "";
+        if (mTipo == FC) {
+            linha = mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo;
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h * 0.61, Graphics.FONT_XTINY, linha, cent);
+        } else {
+            linha = "MÉDIA GERAL " + fmtPace(mMediaGeral);
+            if (!mRotulo.equals("PACE")) {
+                linha = mRotulo + " · MÉDIA " + fmtPace(mMediaGeral);
+            }
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h * 0.605, Graphics.FONT_TINY, linha, cent);
         }
-        var corMed = fg;
-        if (mTipo == PACE && mLow != null && mMedia != null) {
-            corMed = mMedia < mLow - 3 ? Graphics.COLOR_RED : (mMedia > mHigh + 3 ? azul : verde);
-        }
-        dc.setColor(corMed, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.605, Graphics.FONT_TINY, med, cent);
 
         // ---- divisão de baixo: distância | FC (ou pace, quando o alvo é a FC) ----
         var yLinha = (h * 0.66).toNumber();
@@ -476,6 +483,7 @@ class PaceAlvoView extends WatchUi.DataField {
         if (mTipo == FC) {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, "PACE", cent);
             dc.drawText(xd, yVal, Graphics.FONT_MEDIUM, fmtPace(mPaceAtual), cent);
+            dc.drawText(xd - 6, yPe, Graphics.FONT_XTINY, "média " + fmtPace(mMediaGeral), cent);
         } else {
             var z = zonaFc(mFc);
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", cent);
