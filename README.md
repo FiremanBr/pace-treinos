@@ -7,3 +7,5 @@ Plataforma pessoal: gera treinos (VDOT/Daniels), envia ao Garmin via Intervals.i
 - Banco: projeto Supabase "meu-financeiro-extras", tabelas `corrida_*`
 - Sincronização automática: pg_cron a cada 30 min
 - `test/` — testes do motor de paces/feedback (`node test/teste.mjs`) e da interface (`python3 test/ui.py`)
+- Ao mexer na leitura dos tiros (`feedback.js`), rode `node test/teste-voltas.mjs` e `node test/teste-voltas-simulacao.mjs` (simula todos os formatos de treino com volta automática de 1 km)
+- A função publicada importa este repositório fixado em um commit: depois do push, reimplante trocando o commit no `index.ts` da função

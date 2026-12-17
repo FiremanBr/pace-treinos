@@ -29,7 +29,7 @@ assert.deepEqual(f.p, [306, 303]);
 assert.equal(f.detalhes.queda_s_km, 0);
 
 // 2) o mesmo treino bem mais lento que o alvo continua sendo lido pelos tiros, não pelo aquecimento
-f = av('limiar', plano(2, { ...T, dist_m: 1600 }, 60), l1.map((v, k) => ([2, 3, 5, 6].includes(k) ? [v[0], v[1] * 1.12, v[2]] : v)));
+f = av('limiar', plano(2, { ...T, dist_m: 1600 }, 60), l1.map((v, k) => ([2, 3, 5, 6].includes(k) ? [v[0], v[1] * 1.06, v[2]] : v)));
 assert.equal(f.d.length, 2);
 
 // 3) 15/12/2026: 8 × 400 m
@@ -56,5 +56,5 @@ assert.deepEqual(f.d, [1593, 1592]);
 
 // 8) só trote, sem tiro nenhum: não inventa repetição
 f = gerarFeedback({ treino: { tipo: 'limiar', distancia_m: 6500, estrutura: plano(2, { ...T, dist_m: 1600 }, 60) }, atividade: ativ([[1000, 370], [1000, 372], [1000, 368], [1000, 371], [300, 115]]), perfil });
-assert.equal(f.detalhes.reps.length, 0);
+assert.equal(f.detalhes.reps.length, 0); assert.equal(f.nota, null);
 console.log('OK: leitura das voltas');

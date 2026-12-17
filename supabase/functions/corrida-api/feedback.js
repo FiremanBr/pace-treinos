@@ -38,23 +38,31 @@ function juntar(voltas) {
   };
 }
 
+// voltas do mesmo tiro têm ritmo parecido (pedaços com menos de 100 m oscilam demais no GPS)
+function uniforme(voltas) {
+  const ps = voltas.filter((v) => v.dist_m >= 100).map((v) => v.pace_s_km);
+  return ps.length < 2 || Math.max(...ps) <= Math.min(...ps) * 1.12;
+}
+
 // Segue as voltas na ordem do treino planejado (aquecimento → repetições e pausas → desaquecimento).
 // A volta automática de 1 km do relógio parte as etapas longas em pedaços (1600 m vira 1000 + 600),
 // então voltas seguidas no mesmo ritmo são somadas até fechar a etapa.
 // Devolve só as repetições, ou null se as voltas não seguem o plano.
-function repeticoesPeloPlano(atividade, estrutura) {
+function repeticoesPeloPlano(atividade, estrutura, alvo) {
   const voltas = (atividade.intervalos || []).filter((i) => i.dist_m > 0 || i.tempo_s > 1);
   const etapas = (estrutura || []).flatMap((sec) => Array.from({ length: sec.reps || 1 }, () => sec.passos || []).flat());
   const qualidade = (p) => ['R', 'I', 'T'].includes(p.zona);
   const ultima = etapas.map(qualidade).lastIndexOf(true);
   if (ultima < 0 || !voltas.length) return null;
-  const reps = [];
+  const reps = [], leves = [];
   let i = 0;
   for (const p of etapas.slice(0, ultima + 1)) {
     const un = p.dist_m ? 'dist_m' : 'tempo_s', meta = p[un];
     if (!meta) return null;
     if (i >= voltas.length) break; // treino encerrado antes do fim
     const tol = Math.max(meta * 0.12, un === 'tempo_s' ? 10 : 30);
+    // sobra curta do aquecimento antes do tiro: as voltas não seguem o plano
+    if (qualidade(p) && voltas[i].dist_m < Math.min(100, (p.dist_m || 1000) / 2)) return null;
     const partes = [voltas[i++]];
     let soma = Number(partes[0][un]) || 0;
     while (i < voltas.length) {
@@ -65,14 +73,34 @@ function repeticoesPeloPlano(atividade, estrutura) {
     }
     const fim = i >= voltas.length;
     if (Math.abs(soma - meta) > tol && !(fim && soma < meta)) return null;
-    if (qualidade(p) && soma >= meta * 0.75) reps.push(juntar(partes));
+    if (!qualidade(p)) { if (p.zona === 'E') leves.push(juntar(partes).pace_s_km); continue; }
+    if (soma >= meta * 0.75) reps.push({ ...juntar([...partes]), partes });
   }
-  return reps.length && reps.every((r) => r.pace_s_km) ? reps : null;
+  // trava: tiro tem de ser rápido (perto do alvo ou, se saiu lento, bem mais rápido que o aquecimento
+  // feito no dia) e de ritmo uniforme. Desaquecimento no lugar do último tiro cai aqui.
+  const depois = voltas.slice(i).filter((v) => v.dist_m > 300 && v.pace_s_km).map((v) => v.pace_s_km);
+  const leve = leves.length && depois.length ? Math.min(...leves, ...depois) : null; // só compara se houve desaquecimento
+  // aquecimento, pausas e desaquecimento fecharam com o plano: o treino foi seguido etapa por etapa,
+  // então um tiro que saiu lento continua sendo tiro
+  const restoPlano = etapas.slice(ultima + 1).filter((p) => p.dist_m).reduce((s, p) => s + p.dist_m, 0);
+  const restoFeito = depois.length ? voltas.slice(i).filter((v) => v.pace_s_km).reduce((s, v) => s + v.dist_m, 0) : 0;
+  const completo = restoPlano > 0 && Math.abs(restoFeito - restoPlano) <= restoPlano * 0.1 && etapas.slice(0, ultima).some((p) => p.zona === 'rec');
+  const valido = (r) => uniforme(r.partes) && (completo || r.pace_s_km < alvo.max + 25 || (leve && r.pace_s_km < leve * 0.94));
+  // ponta em ritmo de trote e o resto em ritmo de tiro: é aquecimento ou desaquecimento grudado no tiro
+  const semPausa = !etapas.some((p) => p.zona === 'rec');
+  const grudado = ({ partes }) => partes.length > 1 && [0, ...(semPausa ? [partes.length - 1] : [])].some((k) => {
+    const resto = juntar(partes.filter((_, j) => j !== k)), v = partes[k];
+    return v.pace_s_km >= alvo.max + 25 && resto.pace_s_km < alvo.max + 25 && v.pace_s_km > resto.pace_s_km * 1.04;
+  });
+  if (reps.some(grudado)) return null;
+  while (reps.length && !valido(reps[reps.length - 1])) reps.pop();
+  if (!reps.length || !reps.every(valido)) return null;
+  return reps.map(({ partes: _, ...r }) => r);
 }
 
 // Identifica os esforços principais nos intervalos da atividade
 function esforcos(atividade, alvo, estrutura) {
-  const peloPlano = alvo ? repeticoesPeloPlano(atividade, estrutura) : null;
+  const peloPlano = alvo ? repeticoesPeloPlano(atividade, estrutura, alvo) : null;
   if (peloPlano) return peloPlano;
   const ints = (atividade.intervalos || []).filter((i) => i.pace_s_km && i.dist_m > 50);
   const work = ints.filter((i) => i.tipo === 'WORK');
@@ -83,28 +111,23 @@ function esforcos(atividade, alvo, estrutura) {
   const forte = (i) => i.pace_s_km < alvo.max + 25;
   // O Intervals.icu às vezes marca todas as voltas como WORK (aquecimento e recuperações
   // inclusive), então o filtro vale também para as voltas WORK.
-  const base = work.length ? work : ints;
-  const fortes = base.filter((i) => parecido(i) && forte(i));
-  if (fortes.length) return fortes;
   // voltas fortes seguidas, partidas pela volta automática, contam como um esforço só
+  const todas = (atividade.intervalos || []).filter((i) => i.dist_m > 0 || i.tempo_s > 1);
   const blocos = [];
-  ints.forEach((v, k) => {
-    if (!forte(v) || v.tipo === 'RECOVERY') return;
-    if (k && blocos.length && blocos[blocos.length - 1].includes(ints[k - 1])) blocos[blocos.length - 1].push(v);
-    else blocos.push([v]);
-  });
-  const juntos = blocos.map(juntar);
-  const bons = juntos.filter(parecido);
-  if (bons.length) return bons;
-  // só aceita as voltas WORK como vieram se o arquivo separa esforço de recuperação
-  if (work.length && work.length < ints.length) {
-    const pareados = work.filter(parecido);
-    return pareados.length ? pareados : work;
+  let aberto = null;
+  for (const v of todas) {
+    if (!v.pace_s_km || v.tipo === 'RECOVERY' || !forte(v)) { aberto = null; continue; }
+    if (aberto && uniforme([...aberto, v])) aberto.push(v);
+    else blocos.push(aberto = [v]);
   }
-  return juntos;
+  const juntos = blocos.map(juntar).filter(parecido);
+  if (juntos.length) return juntos;
+  // trava: só entram voltas rápidas do tamanho do tiro. Sem nenhuma, melhor não avaliar
+  // do que contar aquecimento como tiro.
+  return (work.length ? work : ints).filter((i) => parecido(i) && forte(i));
 }
 
-export const FB_VERSAO = 4;
+export const FB_VERSAO = 5;
 
 // esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
 function rapidosDe(atividade, z) {
@@ -252,9 +275,9 @@ function avaliar({ treino, atividade, perfil }) {
     detalhes.alvo = { min: alvo.min, max: alvo.max, zona: alvo.zona, reps: alvo.reps };
 
     if (!reps.length) {
-      add('alerta', 'Não identifiquei os tiros nos dados. Rode o treino estruturado no relógio (ele separa cada etapa em uma volta) para eu conseguir avaliar tiro a tiro.');
+      add('alerta', 'Não identifiquei os tiros nos dados, então não dei nota. Rode o treino estruturado no relógio (ele separa cada etapa em uma volta) para eu conseguir avaliar tiro a tiro.');
       const p = atividade.pace_s_km;
-      nota = Math.round(40 * cumprimento + 20);
+      nota = null; // sem leitura confiável não há nota, e o plano não é ajustado por ela
       resumo = `Treino feito, sem leitura dos tiros (pace médio ${fmtPace(p)}/km).`;
       sugestao = 'Na próxima, inicie o treino pelo menu Treinos do Garmin para registrar as etapas automaticamente.';
       return { nota, resumo, pontos, sugestao, detalhes };
