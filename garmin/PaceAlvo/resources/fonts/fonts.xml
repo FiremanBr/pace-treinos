@@ -1,0 +1,4 @@
+<fonts>
+    <font id="NumDist" filename="numdist.fnt" antialias="true"/>
+    <font id="NumFc" filename="numfc.fnt" antialias="true"/>
+</fonts>

@@ -51,8 +51,14 @@ class PaceAlvoView extends WatchUi.DataField {
 
     var mZonasFc = null;  // limites das zonas de FC de corrida do relógio
 
+    // fontes próprias dos números de baixo (sem folga em cima e embaixo, por isso cabem maiores)
+    var mFonteDist = null;
+    var mFonteFc = null;
+
     function initialize() {
         DataField.initialize();
+        mFonteDist = WatchUi.loadResource(Rez.Fonts.NumDist);
+        mFonteFc = WatchUi.loadResource(Rez.Fonts.NumFc);
         try {
             mZonasFc = UserProfile.getHeartRateZones(UserProfile.HR_ZONE_SPORT_RUNNING);
         } catch (e) {
@@ -258,6 +264,23 @@ class PaceAlvoView extends WatchUi.DataField {
         return (m / 1000.0).format("%.2f") + " km";
     }
 
+    // total da etapa, curto: 2 km, 1.6 km, 400 m
+    function fmtTotal(m) as String {
+        var t = fmtDist(m);
+        var i = t.find(" km");
+        if (i == null) {
+            return t;
+        }
+        var n = t.substring(0, i);
+        while (n.substring(n.length() - 1, n.length()).equals("0")) {
+            n = n.substring(0, n.length() - 1);
+        }
+        if (n.substring(n.length() - 1, n.length()).equals(".")) {
+            n = n.substring(0, n.length() - 1);
+        }
+        return n + " km";
+    }
+
     function faixa() as String {
         if (mTipo == PACE && mLow != null) {
             return fmtPace(mLow) + "–" + fmtPace(mHigh);
@@ -353,21 +376,17 @@ class PaceAlvoView extends WatchUi.DataField {
         return mTipo == PACE ? fmtPace(v) : v.format("%d");
     }
 
-    // número grande com a unidade (m / km) pequena ao lado
-    function valorComUnidade(dc as Graphics.Dc, x, y, txt as String) as Void {
-        var i = txt.find(" ");
-        var vc = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
-        if (i == null) {
-            dc.drawText(x, y, Graphics.FONT_LARGE, txt, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-            return;
+    // número de baixo na maior fonte que cabe na metade do visor
+    function numeroGrande(dc as Graphics.Dc, x, y, txt as String, fonte, largMax) as Void {
+        var opcoes = [fonte, mFonteDist, Graphics.FONT_NUMBER_MILD, Graphics.FONT_LARGE];
+        var f = Graphics.FONT_LARGE;
+        for (var i = 0; i < opcoes.size(); i++) {
+            if (dc.getTextWidthInPixels(txt, opcoes[i]) <= largMax) {
+                f = opcoes[i];
+                break;
+            }
         }
-        var num = txt.substring(0, i);
-        var uni = txt.substring(i + 1, txt.length());
-        var wn = dc.getTextWidthInPixels(num, Graphics.FONT_LARGE);
-        var wu = dc.getTextWidthInPixels(uni, Graphics.FONT_XTINY);
-        var x0 = x - (wn + 3 + wu) / 2;
-        dc.drawText(x0, y, Graphics.FONT_LARGE, num, vc);
-        dc.drawText(x0 + wn + 3, y + 4, Graphics.FONT_XTINY, uni, vc);
+        dc.drawText(x, y, f, txt, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {
@@ -466,7 +485,6 @@ class PaceAlvoView extends WatchUi.DataField {
         // ---- medidas reais das fontes deste relógio ----
         var hX = dc.getFontHeight(Graphics.FONT_XTINY);
         var hT = dc.getFontHeight(Graphics.FONT_TINY);
-        var hS = dc.getFontHeight(Graphics.FONT_LARGE);
         var yLinha = (h * 0.53).toNumber();
 
         // linha logo acima da divisão: pace médio (alvo de pace) ou nome da etapa (alvo de FC)
@@ -499,11 +517,12 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.drawLine(cx, yLinha, cx, h - 30);
         dc.setPenWidth(1);
 
-        var xe = cx - w * 0.2;
-        var xd = cx + w * 0.2;
+        var xe = cx - (w * 0.213).toNumber();
+        var xd = cx + (w * 0.213).toNumber();
+        var largMax = (w * 0.39).toNumber();
         var yRot = yLinha + 2 + hX / 2;
-        var yVal = yRot + hX / 2 + hS / 2 - 1;
-        var yPe = yVal + hS / 2 + hX / 2 - 6;
+        var yVal = yRot + (h * 0.117).toNumber();
+        var yPe = yRot + (h * 0.232).toNumber();
 
         var rotDist = "ETAPA";
         var valDist = mResta;
@@ -514,25 +533,34 @@ class PaceAlvoView extends WatchUi.DataField {
             rotDist = "FALTAM";
             valDist = mResta.substring(7, mResta.length());
             if (mDurVal != null) {
-                pe = "de " + (mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE ? fmtDist(mDurVal.toFloat()) : fmtTempo(mDurVal.toFloat()));
+                pe = "de " + (mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE ? fmtTotal(mDurVal.toFloat()) : fmtTempo(mDurVal.toFloat()));
+            }
+        }
+        // a unidade (m / km) vai para o título, e o número fica com a largura toda
+        var esp = valDist.find(" ");
+        if (esp != null) {
+            rotDist = rotDist + " · " + valDist.substring(esp + 1, valDist.length());
+            valDist = valDist.substring(0, esp);
+            if (valDist.length() > 4) {
+                valDist = valDist.substring(0, 4); // 10.25 km -> 10.2
             }
         }
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
-        valorComUnidade(dc, xe, yVal, valDist);
+        numeroGrande(dc, xe, yVal, valDist, mFonteDist, largMax);
         if (!pe.equals("")) {
-            dc.drawText(xe + 10, yPe, Graphics.FONT_XTINY, pe, cent);
+            dc.drawText(xe + 12, yPe, Graphics.FONT_XTINY, pe, cent);
         }
 
         var z = zonaFc(mFc);
         if (mTipo == FC) {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, "PACE", cent);
-            dc.drawText(xd, yVal, Graphics.FONT_LARGE, fmtPace(mPaceAtual), cent);
-            dc.drawText(xd - 10, yPe, Graphics.FONT_XTINY, "média " + fmtPace(mMediaGeral), cent);
+            numeroGrande(dc, xd, yVal, fmtPace(mPaceAtual), mFonteDist, largMax);
+            dc.drawText(xd - 12, yPe, Graphics.FONT_XTINY, "média " + fmtPace(mMediaGeral), cent);
         } else {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", cent);
             dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
-            dc.drawText(xd, yVal + 3, Graphics.FONT_NUMBER_MEDIUM, mFc != null ? mFc.format("%d") : "--", cent);
+            numeroGrande(dc, xd - 2, yVal + 4, mFc != null ? mFc.format("%d") : "--", mFonteFc, largMax);
         }
 
         // ---- meia-lua de baixo: zonas de FC (Z1 cinza → Z5 vermelho); a zona atual fica mais grossa ----
