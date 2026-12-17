@@ -24,8 +24,56 @@ function tolTiro(alvo) {
   return TOL;
 }
 
+// Junta voltas seguidas em um trecho só (distância e tempo somados, FC ponderada pelo tempo)
+function juntar(voltas) {
+  if (voltas.length === 1) return voltas[0];
+  const soma = (k) => voltas.reduce((s, v) => s + (Number(v[k]) || 0), 0);
+  const dist_m = soma('dist_m'), tempo_s = soma('tempo_s');
+  const comFc = voltas.filter((v) => v.fc_media && v.tempo_s);
+  const tFc = comFc.reduce((s, v) => s + v.tempo_s, 0);
+  return {
+    tipo: voltas[0].tipo, dist_m, tempo_s, pace_s_km: dist_m && tempo_s ? (tempo_s / dist_m) * 1000 : null,
+    fc_media: tFc ? Math.round(comFc.reduce((s, v) => s + v.fc_media * v.tempo_s, 0) / tFc) : null,
+    fc_max: Math.max(0, ...voltas.map((v) => v.fc_max || 0)) || null,
+  };
+}
+
+// Segue as voltas na ordem do treino planejado (aquecimento → repetições e pausas → desaquecimento).
+// A volta automática de 1 km do relógio parte as etapas longas em pedaços (1600 m vira 1000 + 600),
+// então voltas seguidas no mesmo ritmo são somadas até fechar a etapa.
+// Devolve só as repetições, ou null se as voltas não seguem o plano.
+function repeticoesPeloPlano(atividade, estrutura) {
+  const voltas = (atividade.intervalos || []).filter((i) => i.dist_m > 0 || i.tempo_s > 1);
+  const etapas = (estrutura || []).flatMap((sec) => Array.from({ length: sec.reps || 1 }, () => sec.passos || []).flat());
+  const qualidade = (p) => ['R', 'I', 'T'].includes(p.zona);
+  const ultima = etapas.map(qualidade).lastIndexOf(true);
+  if (ultima < 0 || !voltas.length) return null;
+  const reps = [];
+  let i = 0;
+  for (const p of etapas.slice(0, ultima + 1)) {
+    const un = p.dist_m ? 'dist_m' : 'tempo_s', meta = p[un];
+    if (!meta) return null;
+    if (i >= voltas.length) break; // treino encerrado antes do fim
+    const tol = Math.max(meta * 0.12, un === 'tempo_s' ? 10 : 30);
+    const partes = [voltas[i++]];
+    let soma = Number(partes[0][un]) || 0;
+    while (i < voltas.length) {
+      const v = voltas[i], ant = partes[partes.length - 1], prox = soma + (Number(v[un]) || 0);
+      const mesmoRitmo = v.pace_s_km && ant.pace_s_km && v.pace_s_km < ant.pace_s_km * 1.25 && v.pace_s_km > ant.pace_s_km * 0.8;
+      if (!mesmoRitmo || Math.abs(prox - meta) >= Math.abs(soma - meta)) break;
+      partes.push(v); soma = prox; i++;
+    }
+    const fim = i >= voltas.length;
+    if (Math.abs(soma - meta) > tol && !(fim && soma < meta)) return null;
+    if (qualidade(p) && soma >= meta * 0.75) reps.push(juntar(partes));
+  }
+  return reps.length && reps.every((r) => r.pace_s_km) ? reps : null;
+}
+
 // Identifica os esforços principais nos intervalos da atividade
-function esforcos(atividade, alvo) {
+function esforcos(atividade, alvo, estrutura) {
+  const peloPlano = alvo ? repeticoesPeloPlano(atividade, estrutura) : null;
+  if (peloPlano) return peloPlano;
   const ints = (atividade.intervalos || []).filter((i) => i.pace_s_km && i.dist_m > 50);
   const work = ints.filter((i) => i.tipo === 'WORK');
   if (!alvo) return work;
@@ -37,12 +85,26 @@ function esforcos(atividade, alvo) {
   // inclusive), então o filtro vale também para as voltas WORK.
   const base = work.length ? work : ints;
   const fortes = base.filter((i) => parecido(i) && forte(i));
-  if (fortes.length || !work.length) return fortes;
-  const pareados = work.filter(parecido);
-  return pareados.length ? pareados : work;
+  if (fortes.length) return fortes;
+  // voltas fortes seguidas, partidas pela volta automática, contam como um esforço só
+  const blocos = [];
+  ints.forEach((v, k) => {
+    if (!forte(v) || v.tipo === 'RECOVERY') return;
+    if (k && blocos.length && blocos[blocos.length - 1].includes(ints[k - 1])) blocos[blocos.length - 1].push(v);
+    else blocos.push([v]);
+  });
+  const juntos = blocos.map(juntar);
+  const bons = juntos.filter(parecido);
+  if (bons.length) return bons;
+  // só aceita as voltas WORK como vieram se o arquivo separa esforço de recuperação
+  if (work.length && work.length < ints.length) {
+    const pareados = work.filter(parecido);
+    return pareados.length ? pareados : work;
+  }
+  return juntos;
 }
 
-export const FB_VERSAO = 3;
+export const FB_VERSAO = 4;
 
 // esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
 function rapidosDe(atividade, z) {
@@ -159,7 +221,7 @@ function avaliar({ treino, atividade, perfil }) {
   // treinos de qualidade: o volume que conta é o do bloco principal (a recuperação pode ser caminhando)
   const qualidade = treino.tipo === 'tiros' || treino.tipo === 'limiar';
   const alvoQ = qualidade ? (passoPrincipal(treino.estrutura) || { reps: 1, min: z.T.min, max: z.T.max, zona: 'T' }) : null;
-  const workQ = qualidade ? (treino._reps || esforcos(atividade, alvoQ)) : null;
+  const workQ = qualidade ? (treino._reps || esforcos(atividade, alvoQ, treino.estrutura)) : null;
   const unidQ = alvoQ?.dist_m ? 'dist_m' : alvoQ?.tempo_s ? 'tempo_s' : null;
   const princPlan = unidQ ? alvoQ.reps * alvoQ[unidQ] : 0;
   const princFeito = princPlan && workQ.length ? workQ.reduce((s, w) => s + (Number(w[unidQ]) || 0), 0) : 0;
@@ -184,7 +246,7 @@ function avaliar({ treino, atividade, perfil }) {
     const work = workQ;
     const reps = work.map((w, i) => ({
       n: i + 1, dist_m: Math.round(w.dist_m), tempo_s: Math.round(w.tempo_s), pace: Math.round(w.pace_s_km),
-      fc: w.fc_media || null, status: classificar(w.pace_s_km, alvo.min, alvo.max, tolTiro(alvo)),
+      fc: w.fc_media || null, status: classificar(Math.round(w.pace_s_km), alvo.min, alvo.max, tolTiro(alvo)),
     }));
     detalhes.reps = reps;
     detalhes.alvo = { min: alvo.min, max: alvo.max, zona: alvo.zona, reps: alvo.reps };
