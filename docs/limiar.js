@@ -53,17 +53,24 @@ export function estimarLimiar({ atividades, perfil, hoje }) {
   blocos.sort((x, y) => String(y.data).localeCompare(String(x.data)));
   for (const b of blocos.slice(0, 3)) cand.push(b.amostra);
   if (blocos.length) base.blocos = blocos.slice(0, 3).map((b) => ({ data: b.data, pace: Math.round(b.pace), fc: b.fc }));
-  const vTeste = atividades.filter((a) => a.data >= somar(hoje, -42)).map((a) => Number(fbDe(a)?.detalhes?.vdot_estimado)).filter((x) => x > 20);
-  if (vTeste.length) { const pT = paceFracao(Math.max(...vTeste), 0.88); cand.push(pT); base.pace_teste = Math.round(pT); }
+  // melhor teste/prova das últimas 6 semanas: VDOT do resultado → ritmo de limiar equivalente
+  const tst = atividades.filter((a) => a.data >= somar(hoje, -42) && Number(fbDe(a)?.detalhes?.vdot_estimado) > 20)
+    .sort((x, y) => Number(fbDe(y).detalhes.vdot_estimado) - Number(fbDe(x).detalhes.vdot_estimado))[0];
+  if (tst) {
+    const pT = paceFracao(Number(fbDe(tst).detalhes.vdot_estimado), 0.88); cand.push(pT); base.pace_teste = Math.round(pT);
+    base.teste = { data: tst.data, km: Math.round(tst.distancia_m / 100) / 10, pace: Math.round(tst.pace_s_km || (tst.tempo_mov_s / tst.distancia_m) * 1000) };
+  }
   if (!cand.length) return null;
   let pace = mediana(cand);
   if (tVdot) pace = Math.min(tVdot + 15, Math.max(tVdot - 12, pace)); // nunca longe do VDOT
   pace = Math.round(pace);
 
   const partes = [];
-  if (base.blocos) partes.push(base.blocos.map((b) => `limiar de ${b.data.split('-').reverse().slice(0, 2).join('/')} (${fmtPace(b.pace)}/km, FC ${b.fc})`).join('; '));
-  if (base.pace_teste) partes.push(`teste/prova recente (${fmtPace(base.pace_teste)}/km)`);
-  if (base.pace_vdot) partes.push(`VDOT ${String(vdot).replace('.', ',')} (${fmtPace(base.pace_vdot)}/km)`);
+  if (base.blocos) partes.push(base.blocos.map((b) => `treino de limiar de ${b.data.split('-').reverse().slice(0, 2).join('/')} (${fmtPace(b.pace)}/km, FC ${b.fc})`).join('; '));
+  if (base.pace_teste) partes.push(base.teste
+    ? `teste de ${String(base.teste.km).replace('.', ',')} km em ${base.teste.data.split('-').reverse().slice(0, 2).join('/')}, corrido a ${fmtPace(base.teste.pace)}/km, que equivale a limiar de ${fmtPace(base.pace_teste)}/km`
+    : `teste/prova recente (limiar equivalente ${fmtPace(base.pace_teste)}/km)`);
+  if (base.pace_vdot) partes.push(`limiar do VDOT ${String(vdot).replace('.', ',')} (${fmtPace(base.pace_vdot)}/km)`);
   base.texto = `Ritmo pela mediana de: ${partes.join('; ')}.${base.fc_teste ? ` FC pela 2ª metade do teste de ${String(base.fc_teste.km).replace('.', ',')} km em ${base.fc_teste.data.split('-').reverse().slice(0, 2).join('/')} (${base.fc_teste.fc2} bpm).` : ' FC mantida até um teste ou prova contínua de 18 min ou mais.'}`;
   return { fc, pace_s: pace, base };
 }
@@ -73,7 +80,7 @@ export function camposLimiarAuto(perfil, est, hoje) {
   if (!est || perfil.limiar_auto === false) return null;
   const mudouFc = Number(perfil.limiar_fc) !== est.fc;
   const mudouPace = Math.abs(Number(perfil.limiar_pace_s || 0) - est.pace_s) >= 2;
-  if (!mudouFc && !mudouPace && perfil.limiar_fonte === 'auto') return null;
+  if (!mudouFc && !mudouPace && perfil.limiar_fonte === 'auto' && perfil.limiar_base?.texto === est.base.texto) return null;
   const c = { limiar_fc: est.fc, limiar_pace_s: est.pace_s, limiar_data: hoje, limiar_fonte: 'auto', limiar_base: est.base };
   if (mudouFc && perfil.limiar_fc) { c.fc_z2_max = Math.round(est.fc * 0.89); c.fc_teto_longo = Math.round(est.fc * 0.9); }
   return c;
