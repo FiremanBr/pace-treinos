@@ -5,6 +5,7 @@ import { adaptarSemana, situacaoCarga } from "./adaptar.js";
 import { analisarAmplo, textoNotificacao } from "./analise.js";
 import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
+import { estimarLimiar, camposLimiarAuto } from "./limiar.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -165,8 +166,22 @@ async function analisarStreams(chave: string, id: string, zonasFc: any[] | null)
   return { zonas, metades, desacoplamento };
 }
 
+// limiar automático (sem cinta peitoral): reestima pelos treinos e testes e grava se mudou
+async function limiarAutomatico(userId: string, perfil: any) {
+  if (perfil.limiar_auto === false) return perfil;
+  const hoje = hojeBR();
+  const { data: ats } = await admin.from("corrida_atividades").select("*, corrida_feedbacks(detalhes)").eq("user_id", userId).gte("data", somarDias(hoje, -120));
+  const atividades = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
+  const campos = camposLimiarAuto(perfil, estimarLimiar({ atividades, perfil, hoje }), hoje);
+  if (!campos) return perfil;
+  const { data } = await admin.from("corrida_perfil").update(campos).eq("user_id", userId).select().single();
+  return data || { ...perfil, ...campos };
+}
+
 async function sincronizar(userId: string, dias = 21) {
-  const { perfil, chave, atleta } = await contexto(userId);
+  const ctx = await contexto(userId);
+  const { chave, atleta } = ctx;
+  let perfil = ctx.perfil;
   if (!chave || !atleta || !perfil) throw new Error("Conecte o Intervals.icu em Configurações.");
   const hoje = hojeBR();
   const inicio = somarDias(hoje, -dias);
@@ -233,6 +248,7 @@ async function sincronizar(userId: string, dias = 21) {
   }
 
   const refeitos = await refazerFeedbacks(userId, perfil);
+  try { perfil = await limiarAutomatico(userId, perfil); } catch (e) { console.error("limiar", e); }
 
   // bem-estar do relógio (FC de repouso, VFC, sono) que o Garmin manda ao Intervals.icu
   let bemestar = 0;

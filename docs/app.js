@@ -2,9 +2,10 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY, VAPID_PUBLICO } from './config.js';
 import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } from './vdot.js';
 import { gerarBloco } from './plano.js';
-import { adaptarSemana, situacaoCarga, sinaisRecuperacao } from './adaptar.js';
+import { adaptarSemana, situacaoCarga, sinaisRecuperacao, zonasComLimiar } from './adaptar.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
+import { estimarLimiar, camposLimiarAuto } from './limiar.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $app = document.getElementById('app');
@@ -102,6 +103,7 @@ async function carregar() {
   S.zonas = zonas || [];
   S.treinos = treinos || [];
   S.atividades = (atividades || []).map((a) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
+  try { await limiarAuto(); } catch (e) { console.warn('limiar automático', e); }
 }
 
 const conectado = () => !!S.perfil?.intervals_athlete_id;
@@ -112,6 +114,17 @@ const statusRecente = () => (S.status && S.status.data >= somarDias(hoje(), -10)
 const SIT = { deficit: { txt: 'abaixo do ideal', cor: 'var(--alerta)' }, ok: { txt: 'no ideal', cor: 'var(--ok)' }, excesso: { txt: 'acima do ideal', cor: 'var(--info)' } };
 
 // Refaz os treinos do bloco (próximas 4 semanas) com os dados mais recentes e reenvia ao Garmin o que mudou
+// Limiar automático: estima pelos resultados e grava se mudou (desligado quando o limiar vem do Garmin com cinta)
+async function limiarAuto() {
+  if (!S.perfil || S.perfil.limiar_auto === false) return false;
+  const est = estimarLimiar({ atividades: S.atividades || [], perfil: S.perfil, hoje: hoje() });
+  const c = camposLimiarAuto(S.perfil, est, hoje());
+  if (!c) return false;
+  const { data, error } = await sb.from('corrida_perfil').update(c).eq('user_id', S.sessao.user.id).select().single();
+  if (!error && data) S.perfil = data;
+  return !error;
+}
+
 async function adaptarProximos() {
   const mud = adaptarSemana({ treinos: S.treinos, atividades: S.atividades, perfil: S.perfil, carga: cargaRecente(), status: statusRecente(), hoje: hoje(), checkin: S.checkin, bemestar: S.bemestar });
   if (!mud.length) return [];
@@ -169,10 +182,12 @@ function cardGarmin() {
     </div>
     <button class="btn peq" style="margin-top:8px" data-acao="carga">Digitar o foco de carga à mão</button>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--linha)">
-      <div class="linha entre"><b>Limiar de lactato</b>${S.perfil.limiar_fc ? `<span class="muted pequeno">${dataCurta(S.perfil.limiar_data)}</span>` : ''}</div>
+      <div class="linha entre"><b>Limiar de lactato</b>${S.perfil.limiar_fc ? `<span class="muted pequeno">${S.perfil.limiar_fonte === 'auto' ? 'automático · ' : S.perfil.limiar_fonte === 'garmin' ? 'Garmin · ' : ''}${dataCurta(S.perfil.limiar_data)}</span>` : ''}</div>
       ${S.perfil.limiar_fc ? `<div class="pequeno" style="margin-top:4px">FC <b>${S.perfil.limiar_fc} bpm</b>${S.perfil.limiar_pace_s ? ` · ritmo <b>${fmtPace(S.perfil.limiar_pace_s)}/km</b>` : ''} · zona 2 até ${fcZ2()} bpm</div>`
         : '<p class="muted pequeno" style="margin:4px 0 0">Não é semanal: suba quando o relógio avisar um limiar novo. O Forerunner só detecta correndo com cinta peitoral.</p>'}
-      <div class="uploads" style="margin-top:8px">${campo('limiar', 'Limiar de lactato', 'Desempenho › Limiar de lactato')}</div>
+      ${S.perfil.limiar_fonte === 'auto' && S.perfil.limiar_base?.texto ? `<p class="ref" style="margin:6px 0 0">${esc(S.perfil.limiar_base.texto)}</p>` : ''}
+      <label class="toggle pequeno" style="margin-top:8px"><span>Ajustar o limiar automaticamente pelos meus treinos (sem cinta peitoral)</span><input type="checkbox" data-limiar-auto ${S.perfil.limiar_auto === false ? '' : 'checked'}></label>
+      <div class="uploads" style="margin-top:8px">${campo('limiar', 'Limiar de lactato', 'Desempenho › Limiar de lactato (com cinta)')}</div>
       <button class="btn peq" style="margin-top:8px" data-acao="limiar">Digitar o limiar à mão</button>
     </div>
   </div>`;
@@ -290,7 +305,7 @@ function sheetConferir(tipo, lido, arquivo) {
         const fc = num('fc'), pace_s = lerTempo(f.pace.value) || null;
         if (!(fc > 100 && fc < 220)) throw new Error('Informe a FC de limiar (bpm).');
         if (pace_s && !(pace_s > 150 && pace_s < 600)) throw new Error('Ritmo de limiar inválido (use mm:ss).');
-        const campos = { limiar_fc: fc, limiar_pace_s: pace_s, limiar_data: hoje(), limiar_print: print_path };
+        const campos = { limiar_fc: fc, limiar_pace_s: pace_s, limiar_data: hoje(), limiar_print: print_path, limiar_fonte: 'garmin', limiar_auto: false, limiar_base: null };
         if (f.atualizar.checked) { campos.fc_z2_max = Math.round(fc * 0.89); campos.fc_teto_longo = Math.round(fc * 0.9); }
         const { error } = await sb.from('corrida_perfil').update(campos).eq('user_id', uid); if (error) throw error;
       } else if (tipo === 'status') {
@@ -413,7 +428,7 @@ function telaHoje() {
   const seg = segundaDe(h);
   const proximo = S.treinos.find((t) => t.data >= h && t.status !== 'realizado') || null;
   const ultimo = S.atividades[0];
-  const z = zonasDePace(Number(S.perfil.vdot));
+  const z = zonasComLimiar(zonasDePace(Number(S.perfil.vdot)), S.perfil, h).z; // limiar automático aparece nas faixas
 
   const semana = Array.from({ length: 7 }, (_, i) => {
     const d = somarDias(seg, i);
@@ -537,7 +552,7 @@ function telaFeedbacks() {
 
 function telaPerfil() {
   const p = S.perfil;
-  const z = zonasDePace(Number(p.vdot));
+  const z = zonasComLimiar(zonasDePace(Number(p.vdot)), p, hoje()).z;
   const st = p.semana_tipo || {};
   const opc = (dia) => ['', 'leve', 'tiros', 'limiar', 'longo'].map((t) => `<option value="${t}" ${st[dia] === t || (!st[dia] && !t) ? 'selected' : ''}>${t ? TIPOS[t].nome : 'Descanso'}</option>`).join('');
   return `<header class="topo"><div><h1>Perfil</h1><div class="sub">${esc(S.sessao.user.email)}</div></div></header>
@@ -963,6 +978,16 @@ function ligarFormsPerfil() {
 
 document.addEventListener('change', (e) => {
   if (e.target.matches('input[data-print]')) return processarPrint(e.target);
+  if (e.target.matches('input[data-limiar-auto]')) {
+    const ligar = e.target.checked;
+    return comCarga(null, async () => {
+      await salvarPerfil({ limiar_auto: ligar, ...(ligar ? {} : { limiar_fonte: S.perfil.limiar_fonte === 'auto' ? 'manual' : S.perfil.limiar_fonte }) }, ligar ? 'Limiar automático ligado.' : 'Limiar automático desligado.');
+      if (ligar && await limiarAuto()) {
+        const mud = await adaptarProximos(); render();
+        toast(`Limiar ajustado: ${S.perfil.limiar_fc} bpm · ${fmtPace(S.perfil.limiar_pace_s)}/km${mud.length ? ` · ${mud.length} treino(s) ajustado(s)` : ''}.`);
+      }
+    });
+  }
   if (e.target.matches('input[data-upload-icu]')) {
     const arquivos = [...(e.target.files || [])];
     e.target.value = '';

@@ -86,9 +86,16 @@ export function efeitoCheckin(ck, dataTreino) {
   return r;
 }
 
-// Limiar de lactato do Garmin (pace), válido por 6 meses: só deixa o limiar mais lento, nunca mais rápido.
+// Limiar de lactato.
+// • automático (limiar.js, pelos seus treinos e testes): define o ritmo de limiar nos dois sentidos —
+//   já vem preso perto do limiar do VDOT;
+// • do Garmin (pace), válido por 6 meses: só deixa o limiar mais lento, nunca mais rápido.
 export function zonasComLimiar(z, perfil, dataTreino) {
   const lt = Number(perfil?.limiar_pace_s);
+  if (lt && perfil.limiar_fonte === 'auto' && perfil.limiar_auto !== false) {
+    if (Math.abs(lt - (z.T.min + z.T.max) / 2) < 2) return { z, motivo: null };
+    return { z: { ...z, T: { ...z.T, min: lt - 4, max: lt + 4 } }, motivo: `limiar ajustado pelos seus treinos e testes (${fmtPace(lt)}/km)` };
+  }
   if (!lt || !perfil.limiar_data || perfil.limiar_data < somar(dataTreino, -180)) return { z, motivo: null };
   if (lt <= z.T.max + 5) return { z, motivo: null };
   return { z: { ...z, T: { ...z.T, min: lt - 5, max: lt + 5 } }, motivo: `limiar de lactato do Garmin (${fmtPace(lt)}/km) mais lento que o do VDOT → limiar pelo Garmin` };

@@ -10,3 +10,4 @@ Plataforma pessoal: gera treinos (VDOT/Daniels), envia ao Garmin via Intervals.i
 - Ao mexer na leitura dos tiros (`feedback.js`), rode `node test/teste-voltas.mjs` e `node test/teste-voltas-simulacao.mjs` (simula todos os formatos de treino com volta automática de 1 km)
 - A função publicada importa este repositório fixado em um commit: depois do push, reimplante trocando o commit no `index.ts` da função
 - Ao mexer no leitor do Limiar de lactato (`leitor.js`), rode `python3 test/limiar-gerar.py && python3 test/limiar-ler.py` (16 prints sintéticos; todos devem trazer FC e ritmo)
+- Limiar automático (`limiar.js`, também copiado para a função): reestimado a cada sincronização e ao abrir o app, enquanto `limiar_auto` estiver ligado; um limiar do Garmin (print ou digitado) desliga o automático. Teste: `node test/teste-limiar.mjs`
