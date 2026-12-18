@@ -255,7 +255,10 @@ function sheetConferir(tipo, lido, arquivo) {
   } else if (tipo === 'limiar') {
     const fc0 = lido.fc || '';
     const alvo = (fc) => (fc ? `zona 2 até <b>${Math.round(fc * 0.89)} bpm</b> e longo até <b>${Math.round(fc * 0.9)} bpm</b>` : 'zona 2 e longo pela FC de limiar');
-    corpo = `<div class="grade2">${inp('fc', 'FC de limiar (bpm)')}<label class="campo">Ritmo de limiar (min/km)<input name="pace" inputmode="numeric" placeholder="4:55" value="${lido.pace_s ? fmtPace(lido.pace_s) : ''}"></label></div>
+    const falta = !lido.fc || !lido.pace_s;
+    const foto = arquivo && falta ? `<p class="pequeno" style="margin:0">${lido._falhou ? 'Não consegui ler os números deste print.' : `Não consegui ler ${lido.fc ? 'o ritmo' : 'a FC'}.`} Digite olhando a imagem:</p><img id="lt-print" alt="Print do limiar" style="width:100%;max-height:260px;object-fit:cover;object-position:bottom;border-radius:12px">` : '';
+    if (foto) setTimeout(() => { const im = document.getElementById('lt-print'); if (im) { im.src = URL.createObjectURL(arquivo); im.onload = () => URL.revokeObjectURL(im.src); } });
+    corpo = `${foto}<div class="grade2">${inp('fc', 'FC de limiar (bpm)')}<label class="campo">Ritmo de limiar (min/km)<input name="pace" inputmode="numeric" placeholder="4:55" value="${lido.pace_s ? fmtPace(lido.pace_s) : ''}"></label></div>
       <label class="toggle pequeno"><span id="lt-alvo">Ajustar ${alvo(fc0)} (89–90% do limiar)</span><input type="checkbox" name="atualizar" checked></label>
       <p class="ref" style="margin:0">Friel: zona 2 até 89% da FC de limiar. O ritmo só é usado se for mais lento que o limiar do seu VDOT (nunca deixa o treino mais forte).</p>`;
     setTimeout(() => { const f = document.getElementById('form-conferir'); f?.fc?.addEventListener('input', () => { const v = Number(f.fc.value); document.getElementById('lt-alvo').innerHTML = `Ajustar ${alvo(v > 100 ? v : 0)} (89–90% do limiar)`; }); });
@@ -321,6 +324,7 @@ async function processarPrint(input) {
     const lido = await lerPrint(arquivo, tipo, (m) => { const p = document.getElementById('prog'); if (p) p.textContent = m; });
     sheetConferir(tipo, lido, arquivo);
   } catch (e) {
+    if (tipo === 'limiar') return sheetConferir('limiar', { _falhou: true }, arquivo);
     abrirSheet(`<h3 style="font-size:22px">Não consegui ler</h3><p>${esc(e.message)}</p><p class="muted pequeno">Confira se o print é da tela certa e está inteiro. Você também pode digitar os números.</p>
       <div class="acoes"><button class="btn" data-fechar>Fechar</button>${tipo === 'foco' ? '<button class="btn prim" data-acao="carga">Digitar à mão</button>' : tipo === 'limiar' ? '<button class="btn prim" data-acao="limiar">Digitar à mão</button>' : ''}</div>`);
   }

@@ -135,15 +135,128 @@ function lerStatus(dados) {
 }
 
 // Limiar de lactato: FC (bpm) e ritmo (min/km)
-function lerLimiar(dados) {
-  const t = dados.text.replace(/\s+/g, ' ');
-  const res = {};
-  const fcs = [...t.matchAll(/(\d{3})\s*b\s*\.?\s*p\s*\.?\s*m/gi)].map((m) => Number(m[1])).filter((x) => x > 100 && x < 220);
-  if (fcs.length) res.fc = fcs[0];
-  const pc = t.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*\/?\s*km/i);
-  if (pc) res.pace_s = Number(pc[1]) * 60 + Number(pc[2]);
-  if (!res.fc && !res.pace_s) throw new Error('Não encontrei a FC nem o ritmo de limiar neste print.');
-  return res;
+// Os números grandes e coloridos do Garmin Connect (ex.: "168" em vermelho e "5:10" em azul,
+// com "bpm" e "/km" pequenos embaixo) costumam sair truncados na leitura normal. Por isso:
+// 1) procura o número junto da unidade (ao lado ou logo acima) ou do rótulo; 2) se faltar algo,
+// lê de novo uma versão realçada da imagem (texto preto no fundo branco), em modo de texto esparso.
+const FC_OK = (n) => n >= 120 && n <= 215;
+const PACE_OK = (s) => s >= 150 && s <= 600;
+const ehBpm = (t) => /^[bp6h8o][a-z]{0,2}[mn]$|^pm$|^bp[a-z]?$/.test(t);
+const ehKm = (t) => /(^|\/|i|l|1)k(m|rn|n)$|^\/?km|min\/?k/.test(t);
+const ehRotFC = (t) => /^(frequencia|cardiaca|fc|lthr|freq)$/.test(t);
+const ehRotPace = (t) => /^(ritmo|pace)$/.test(t);
+const corrigeDig = (t) => (/\d/.test(t) ? t.replace(/[oO]/g, '0').replace(/[lI|]/g, '1') : t);
+const lerPaceTxt = (t) => { const m = corrigeDig(t).match(/^(\d{1,2})[:.;,'’](\d{2})/); return m && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+function palavras(dados, escala = 1, dy = 0, H = Infinity) {
+  const out = [];
+  for (const w of dados.words || []) {
+    const t = w.text.trim(); if (!t) continue;
+    const b = { x0: w.bbox.x0 / escala, x1: w.bbox.x1 / escala, y0: w.bbox.y0 / escala + dy, y1: w.bbox.y1 / escala + dy };
+    if (b.y1 < H * 0.06) continue; // barra de status (relógio do celular)
+    out.push({ t, n: norm(t).replace(/[^a-z0-9:/.,;]/g, ''), ...b, h: b.y1 - b.y0, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2 });
+  }
+  // junta dígitos quebrados na mesma linha ("1 68" → "168", "5:1 0" → "5:10")
+  const dig = (t) => /^[\d:.]+$/.test(corrigeDig(t)) && /\d/.test(t);
+  let mudou = true;
+  while (mudou) {
+    mudou = false;
+    for (const a of out) for (const b of out) {
+      if (a === b || a.morto || b.morto || !dig(a.t) || !/^[\d0oOlI]+$/.test(b.t) || b.x0 <= a.x0) continue;
+      const h = Math.max(a.h, b.h);
+      if (Math.abs(a.cy - b.cy) > h * 0.5 || b.x0 - a.x1 > h * 0.6) continue;
+      Object.assign(a, { t: a.t + b.t, n: a.n + b.n, x1: b.x1, y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) });
+      a.h = a.y1 - a.y0; a.cx = (a.x0 + a.x1) / 2; a.cy = (a.y0 + a.y1) / 2; b.morto = mudou = true;
+    }
+  }
+  return out.filter((x) => !x.morto);
+}
+
+// u (unidade/rótulo) está ao lado (mesma linha, à direita) ou logo abaixo do número?
+function perto(num, u, rotulo = false) {
+  const h = Math.max(num.h, u.h);
+  const mesmaLinha = Math.abs(num.cy - u.cy) < h * 0.8 && u.x0 >= num.x0 && u.x0 - num.x1 < (rotulo ? 12 : 3) * h;
+  const sobrepoeX = Math.min(num.x1, u.x1) - Math.max(num.x0, u.x0) > -h * 0.5;
+  const abaixo = u.y0 >= num.y0 && u.y0 - num.y1 < 1.8 * h && sobrepoeX; // unidade embaixo do número
+  const acima = num.y0 >= u.y0 && num.y0 - u.y1 < 2.5 * h && sobrepoeX; // rótulo em cima do número
+  const antes = Math.abs(num.cy - u.cy) < h * 0.8 && u.x1 <= num.x0 + h && num.x0 - u.x1 < 14 * h; // rótulo à esquerda
+  return rotulo ? acima || antes : mesmaLinha || abaixo;
+}
+
+function extrairLimiar(ws) {
+  let fc = null, pace = null, fcNota = 0, paceNota = 0;
+  for (const w of ws) {
+    const txt = corrigeDig(w.n);
+    // tudo junto numa palavra: "168bpm", "5:10/km", "5:10min/km"
+    let m = txt.match(/^(\d{3})([bp6h][a-z]{0,2}[mn])$/);
+    if (m && FC_OK(Number(m[1])) && fcNota < 3) { fc = Number(m[1]); fcNota = 3; }
+    const ps = lerPaceTxt(w.t);
+    if (ps && PACE_OK(ps) && /^\d{1,2}[:.;,'’]\d{2}(min)?[\/il1]?k?(m|rn|n)$/.test(corrigeDig(w.n)) && paceNota < 3) { pace = ps; paceNota = 3; }
+    if (/^\d{3}$/.test(txt) && FC_OK(Number(txt))) {
+      const nota = ws.some((u) => u !== w && ehBpm(u.n) && perto(w, u)) ? 3 : ws.some((u) => ehRotFC(u.n) && perto(w, u, true)) ? 2 : 0;
+      if (nota > fcNota || (nota && nota === fcNota && w.cy > (fc?.cy ?? -1))) { fc = Number(txt); fcNota = nota; }
+    }
+    if (ps && PACE_OK(ps) && /^\d{1,2}[:.;,'’]\d{2}$/.test(corrigeDig(w.t))) {
+      const nota = ws.some((u) => u !== w && ehKm(u.n) && perto(w, u)) ? 3 : ws.some((u) => ehRotPace(u.n) && perto(w, u, true)) ? 2 : 0;
+      if (nota > paceNota) { pace = ps; paceNota = nota; }
+    }
+  }
+  return { fc: fcNota ? fc : null, pace_s: paceNota ? pace : null };
+}
+
+// texto corrido (versão antiga, ainda útil quando tudo sai numa linha só)
+function extrairTexto(texto) {
+  const t = corrigeDig(texto.replace(/\s+/g, ' '));
+  const fcs = [...t.matchAll(/(\d{3})\s*(?:b\s*\.?\s*p\s*\.?\s*m|ppm|bprn)/gi)].map((m) => Number(m[1])).filter(FC_OK);
+  const pc = t.match(/(\d{1,2})\s*[:.]\s*(\d{2})\s*(?:min)?\s*\/?\s*k\s*m/i);
+  const pace = pc ? Number(pc[1]) * 60 + Number(pc[2]) : null;
+  return { fc: fcs[0] ?? null, pace_s: pace && PACE_OK(pace) ? pace : null };
+}
+
+// Imagem realçada: texto (branco, cinza ou colorido) vira preto sobre branco; amplia prints pequenos
+function realcar(c, W, H, ini = 0.06, esc = W < 900 ? 2 : 1) {
+  const top = Math.round(H * ini), alt = H - top;
+  const o = document.createElement('canvas');
+  o.width = W * esc; o.height = alt * esc;
+  const octx = o.getContext('2d', { willReadFrequently: true });
+  octx.imageSmoothingEnabled = true;
+  octx.drawImage(c, 0, top, W, alt, 0, 0, o.width, o.height);
+  const img = octx.getImageData(0, 0, o.width, o.height), d = img.data;
+  const borda = [];
+  for (let y = 0; y < o.height; y += 7) for (const x of [2, o.width - 3]) { const i = (y * o.width + x) * 4; borda.push((d[i] + d[i + 1] + d[i + 2]) / 3); }
+  borda.sort((a, b) => a - b);
+  const escuro = (borda[Math.floor(borda.length / 2)] ?? 255) < 128;
+  for (let i = 0; i < d.length; i += 4) {
+    const tinta = escuro ? Math.max(d[i], d[i + 1], d[i + 2]) : 255 - Math.min(d[i], d[i + 1], d[i + 2]);
+    const v = tinta > 100 ? 0 : 255;
+    d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  octx.putImageData(img, 0, 0);
+  return { canvas: o, esc, top };
+}
+
+async function lerLimiar(dados, w, c, W, H, aoProgredir) {
+  const res = { fc: null, pace_s: null };
+  const juntar = (r) => { if (res.fc == null && r.fc) res.fc = r.fc; if (res.pace_s == null && r.pace_s) res.pace_s = r.pace_s; };
+  juntar(extrairLimiar(palavras(dados, 1, 0, H)));
+  juntar(extrairTexto(dados.text));
+  // 2ª leitura: imagem inteira realçada · 3ª: só a metade de baixo (onde ficam FC e ritmo), ampliada
+  for (const [ini, esc] of [[0.06, W < 900 ? 2 : 1], [0.5, W < 900 ? 3 : 2]]) {
+    if (res.fc != null && res.pace_s != null) break;
+    aoProgredir('Lendo os números grandes…');
+    const { canvas, top } = realcar(c, W, H, ini, esc);
+    try {
+      await w.setParameters({ tessedit_pageseg_mode: '11' });
+      const { data } = await w.recognize(canvas);
+      juntar(extrairLimiar(palavras(data, esc, top, H)));
+      juntar(extrairTexto(data.text));
+    } finally { await w.setParameters({ tessedit_pageseg_mode: '6' }); }
+  }
+  if (res.fc == null && res.pace_s == null) throw new Error('Não encontrei a FC nem o ritmo de limiar neste print.');
+  const out = {};
+  if (res.fc != null) out.fc = res.fc;
+  if (res.pace_s != null) out.pace_s = res.pace_s;
+  return out;
 }
 
 const paraSeg = (t) => t.split(':').map(Number).reduce((a, n) => a * 60 + n, 0);
@@ -189,7 +302,7 @@ export async function lerPrint(arquivo, tipoEsperado, aoProgredir = () => {}) {
   aoProgredir('Carregando o leitor…');
   const w = await worker();
   aoProgredir('Lendo a imagem…');
-  const { c, ctx, W } = await arquivoParaCanvas(arquivo);
+  const { c, ctx, W, H } = await arquivoParaCanvas(arquivo);
   const { data } = await w.recognize(c);
   data._img = c;
   const tipo = detectarTipo(data.text);
@@ -200,7 +313,7 @@ export async function lerPrint(arquivo, tipoEsperado, aoProgredir = () => {}) {
   const t = tipoEsperado || tipo;
   if (t === 'foco') return { tipo: t, ...lerFoco(data, ctx, W) };
   if (t === 'status') return { tipo: t, ...lerStatus(data) };
-  if (t === 'limiar') return { tipo: t, ...lerLimiar(data) };
+  if (t === 'limiar') return { tipo: t, ...(await lerLimiar(data, w, c, W, H, aoProgredir)) };
   if (t === 'zonas') { aoProgredir('Lendo os tempos de cada zona…'); return { tipo: t, ...(await lerZonas(data, w, W)) }; }
   throw new Error('Não reconheci esta tela do Garmin Connect.');
 }
