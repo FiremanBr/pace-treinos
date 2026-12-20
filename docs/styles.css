@@ -254,3 +254,4 @@ body.sheet-aberto { overflow: hidden; }
 }
 
 .aviso-bloco { padding: 12px 16px; line-height: 1.45; }
+.item .data .mes { display: block; margin-top: 1px; }

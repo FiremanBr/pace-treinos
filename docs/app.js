@@ -656,7 +656,7 @@ function telaFeedbacks() {
     const t = S.treinos.find((x) => x.id === a.treino_id);
     const d = dt(a.data);
     return `<div class="item" data-atividade="${a.id}">
-      <div class="data"><span>${DIAS[d.getDay()]}</span><b>${d.getDate()}</b></div>
+      <div class="data"><span>${DIAS[d.getDay()]}</span><b>${d.getDate()}</b><span class="mes">${MESES[d.getMonth()]}</span></div>
       <div class="corpo"><div class="tit">${esc(t?.titulo || a.nome || 'Corrida')}</div>
         <div class="muted pequeno">${km(a.distancia_m)} km · ${fmtPace(a.pace_s_km)}/km${a.fc_media ? ` · ${a.fc_media} bpm` : ''}</div>
         <div class="pequeno" style="margin-top:2px">${a.fb && !a.fb.visto_em ? '<span class="nova">nova</span> ' : ''}${esc(a.fb?.resumo || '')}</div></div>
