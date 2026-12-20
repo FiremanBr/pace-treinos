@@ -6,6 +6,9 @@ import { analisarAmplo, textoNotificacao } from "./analise.js";
 import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
 import { estimarLimiar, camposLimiarAuto } from "./limiar.js";
+import { gerarBloco } from "./plano.js";
+import { provaDoPerfil } from "./prova.js";
+import { proximoBloco } from "./blocos.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -258,6 +261,10 @@ async function sincronizar(userId: string, dias = 21) {
   await admin.from("corrida_treinos").update({ status: "perdido" }).eq("user_id", userId)
     .lt("data", hoje).gte("data", inicio).in("status", ["planejado", "enviado"]);
 
+  // bloco automático: na última semana do bloco, cria o próximo (sem data de prova e até atingir a meta)
+  let blocoNovo: any = null;
+  try { blocoNovo = await blocoAutomatico(userId, perfil); } catch (e) { console.error("bloco", e); }
+
   // motor adaptativo: refaz o bloco com as corridas, o Foco de carga e o Status mais recentes
   let adaptados = 0;
   try { adaptados = await adaptarServidor(userId, perfil); } catch (e) { console.error("adaptar", e); }
@@ -275,7 +282,7 @@ async function sincronizar(userId: string, dias = 21) {
   let notificados = 0;
   if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar };
+  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
@@ -293,6 +300,33 @@ async function sincronizarBemestar(userId: string, chave: string, atleta: string
   const { error } = await admin.from("corrida_bemestar").upsert(linhas, { onConflict: "user_id,data" });
   if (error) throw error;
   return linhas.length;
+}
+
+// Próximo bloco de 4 semanas, criado sozinho na última semana do bloco atual
+async function blocoAutomatico(userId: string, perfil: any) {
+  const hoje = hojeBR();
+  const desde = somarDias(hoje, -150);
+  const [{ data: treinos }, { data: ats }, { data: cargas }] = await Promise.all([
+    admin.from("corrida_treinos").select("id, data, tipo, bloco").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_atividades").select("id, data, treino_id, distancia_m, tempo_mov_s, corrida_feedbacks(detalhes)").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_carga").select("*").eq("user_id", userId).gte("data", somarDias(hoje, -10)).order("data", { ascending: false }).limit(1),
+  ]);
+  const atividades = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
+  const pb: any = proximoBloco({ perfil, treinos: treinos || [], atividades, hoje });
+  if (pb.estado !== "criar") return null;
+  const cfg = provaDoPerfil(perfil);
+  const ts = gerarBloco({ vdot: Number(perfil.vdot), inicioSegunda: pb.inicio, bloco: pb.bloco, semanaTipo: perfil.semana_tipo,
+    tetoFc: perfil.fc_teto_longo || 152, fcZ2: perfil.fc_z2_max || 142, carga: cargas?.[0] || null, prova: cfg });
+  if (!ts.length) return null;
+  const { error } = await admin.from("corrida_treinos").insert(ts.map((t: any) => ({ ...t, user_id: userId })));
+  if (error) throw error;
+  const br = (iso: string) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+  const fim = ts[ts.length - 1].data;
+  const meta = perfil.meta_tempo_s ? ` Rumo à meta de ${Math.floor(perfil.meta_tempo_s / 60)}:${String(perfil.meta_tempo_s % 60).padStart(2, "0")} nos ${cfg.nome}.` : "";
+  try {
+    await enviarPush(userId, { titulo: `📅 Bloco ${pb.bloco} criado`, corpo: `${ts.length} treinos de ${br(pb.inicio)} a ${br(fim)}, com base no bloco anterior.${meta} Toque para ver o plano.`, url: "./#plano", tag: `bloco-${pb.bloco}` });
+  } catch (e) { console.error("push bloco", e); }
+  return { bloco: pb.bloco, inicio: pb.inicio, fim, treinos: ts.length };
 }
 
 // feedbacks gerados por uma versão antiga do motor são refeitos com os dados já salvos

@@ -4,6 +4,7 @@ import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } f
 import { gerarBloco } from './plano.js';
 import { adaptarSemana, situacaoCarga, sinaisRecuperacao, zonasComLimiar, treinoDaProva, longosRecentes } from './adaptar.js';
 import { PROVAS, provaDoPerfil, faseDaProva, ritmoDeProva, prazoDoLongo } from './prova.js';
+import { proximoBloco } from './blocos.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
@@ -620,8 +621,23 @@ function telaPlano() {
       <button class="btn peq" data-acao="novo-avulso">＋ Treino avulso</button>
       ${conectado() ? '<button class="btn peq" data-acao="enviar-semana">⌚ Enviar próximos 7 dias</button>' : ''}
     </div>
+    ${avisoBlocoAuto()}
     <div class="lista lista-semanas">${blocos || '<div class="card vazio">Nenhum treino ainda. Toque em <b>＋ Bloco</b> para gerar 4 semanas de treino.</div>'}</div>
   </main>`;
+}
+
+// situação do bloco automático (o servidor cria o próximo na última semana do bloco)
+function avisoBlocoAuto() {
+  const pb = proximoBloco({ perfil: S.perfil, treinos: S.treinos, atividades: S.atividades, hoje: hoje() });
+  const cfg = provaDoPerfil(S.perfil);
+  const meta = S.perfil.meta_tempo_s ? ` até a meta de ${fmtTempo(S.perfil.meta_tempo_s)} nos ${cfg.nome}` : '';
+  const txt = {
+    aguardando: `🔁 Blocos automáticos${meta}: o bloco ${pb.bloco} será criado sozinho em ${dataCurta(pb.quando)}, começando ${dataCurta(pb.inicio)}, com base no bloco atual.`,
+    criar: `🔁 O bloco ${pb.bloco} (a partir de ${dataCurta(pb.inicio)}) será criado na próxima sincronização.`,
+    prova: `⏸️ Blocos automáticos pausados: há prova marcada para ${dataCurta(S.perfil.meta_data)}. Crie os blocos até a prova com ＋ Bloco.`,
+    meta: `🎯 Meta atingida${pb.atividade ? ` em ${dataCurta(pb.atividade.data)}` : ''}! Os blocos automáticos pararam. Defina uma nova meta no Perfil para continuar.`,
+  }[pb.estado];
+  return txt ? `<div class="card pequeno aviso-bloco">${esc(txt)}</div>` : '';
 }
 
 function itemTreino(t, h) {
@@ -1224,6 +1240,7 @@ document.addEventListener('click', (e) => {
 
 // ---------- link da notificação (#atividade=<id>) ----------
 function abrirDoHash() {
+  if (location.hash === '#plano' && S.perfil) { history.replaceState(null, '', location.pathname + location.search); S.aba = 'plano'; render(); return; }
   const m = location.hash.match(/atividade=([\w-]+)/);
   if (!m || !S.perfil) return;
   history.replaceState(null, '', location.pathname + location.search);
