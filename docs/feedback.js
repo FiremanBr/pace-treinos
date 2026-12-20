@@ -346,7 +346,8 @@ function avaliar({ treino, atividade, perfil }) {
       detalhes.vdot_sugerido = r1(v);
       add('ok', `Evolução: o VDOT atual do plano é ${br(perfil.vdot)}. Atualize para ${br(v)} e todos os paces se ajustam.`);
     } else add('info', `Resultado coerente com o VDOT atual (${br(perfil.vdot)}).`);
-    if (perfil.meta_tempo_s && atividade.distancia_m >= 4950 && atividade.distancia_m <= 5200) {
+    const distMeta = Number(perfil.meta_dist_m) || 5000;
+    if (perfil.meta_tempo_s && atividade.distancia_m >= distMeta * 0.99 && atividade.distancia_m <= distMeta * 1.04) {
       const dif = atividade.tempo_mov_s - perfil.meta_tempo_s;
       add(dif <= 0 ? 'ok' : 'info', dif <= 0 ? 'Meta batida! 🎯' : `Faltam ${Math.round(dif)} s para a meta.`);
     }

@@ -2,7 +2,8 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY, VAPID_PUBLICO } from './config.js';
 import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } from './vdot.js';
 import { gerarBloco } from './plano.js';
-import { adaptarSemana, situacaoCarga, sinaisRecuperacao, zonasComLimiar } from './adaptar.js';
+import { adaptarSemana, situacaoCarga, sinaisRecuperacao, zonasComLimiar, treinoDaProva, longosRecentes } from './adaptar.js';
+import { PROVAS, provaDoPerfil, faseDaProva, ritmoDeProva, prazoDoLongo } from './prova.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
@@ -131,7 +132,7 @@ async function adaptarProximos() {
   for (const m of mud) {
     const { error } = await sb.from('corrida_treinos').update({
       titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
-      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(),
+      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(), ...(m.tipo ? { tipo: m.tipo } : {}),
     }).eq('id', m.id);
     if (error) throw error;
   }
@@ -190,6 +191,77 @@ function cardGarmin() {
       <div class="uploads" style="margin-top:8px">${campo('limiar', 'Limiar de lactato', 'Desempenho › Limiar de lactato (com cinta)')}</div>
       <button class="btn peq" style="margin-top:8px" data-acao="limiar">Digitar o limiar à mão</button>
     </div>
+  </div>`;
+}
+
+// ---------- prova-alvo ----------
+const diasAte = (iso) => Math.round((dt(iso) - dt(hoje())) / 86400000);
+const fmtDif = (s) => (s < 60 ? `${s} s` : fmtTempo(s));
+function prazoProva() {
+  const p = S.perfil, cfg = provaDoPerfil(p);
+  if (!p.meta_data || p.meta_data < hoje()) return null;
+  const lg = longosRecentes(S.atividades, S.treinos, hoje());
+  return prazoDoLongo(lg?.maior, cfg, diasAte(p.meta_data));
+}
+function cardMeta(z) {
+  const p = S.perfil, cfg = provaDoPerfil(p);
+  const prev = preverTempo(Number(p.vdot), cfg.dist);
+  const meta = p.meta_tempo_s;
+  const dias = p.meta_data && p.meta_data >= hoje() ? diasAte(p.meta_data) : null;
+  const fase = dias != null ? faseDaProva(hoje(), p.meta_data).fase : 'normal';
+  const faseTxt = { prova: 'É hoje! Boa prova.', semana_prova: 'Semana da prova: volume baixo, só ativação.', polimento: 'Polimento: volume menor, intensidade mantida.' }[fase] || '';
+  const pz = prazoProva();
+  return `<div class="card"><h2>Rumo à meta · ${cfg.nome}</h2>
+    ${dias != null ? `<div class="linha entre pequeno" style="margin:-2px 0 10px"><span><b>${dias === 0 ? 'Prova hoje' : `Prova em ${dias} dia${dias > 1 ? 's' : ''}`}</b> · ${dataCurta(p.meta_data)}</span>${faseTxt ? `<span style="color:var(--acento)">${faseTxt}</span>` : ''}</div>` : ''}
+    <div class="grade2">
+      <div><div class="muted pequeno">${cfg.nome} previsto hoje</div><div style="font-size:24px;font-weight:800" class="num">${fmtTempo(prev)}</div><div class="muted pequeno">VDOT ${br1(p.vdot)} · ${fmtPace(ritmoDeProva(p.vdot, cfg))}/km</div></div>
+      <div><div class="muted pequeno">Meta</div><div style="font-size:24px;font-weight:800;color:var(--acento)" class="num">${meta ? fmtTempo(meta) : '—'}</div><div class="muted pequeno">${meta ? `VDOT ${br1(calcularVdot(cfg.dist, meta))} · ${prev > meta ? `faltam ${fmtDif(prev - meta)}` : 'já no alcance'}` : 'defina no Perfil'}</div></div>
+    </div>
+    ${pz?.curto ? `<div class="pequeno" style="color:var(--alerta);margin-top:10px">⚠️ Para chegar a um longo de ${pz.alvo} km subindo no máximo 10% por vez, o ideal seriam ~${pz.necessarias} semanas até a prova; faltam ${pz.disponiveis}. O plano chega a cerca de ${pz.alcancavel} km sem pular esse limite.</div>` : ''}
+    <div class="zonas" style="margin-top:12px">${['E', 'T', 'I', 'R'].map((k) => `<div class="zona"><span>${z[k].nome}</span><b>${fmtPace(z[k].min)}–${fmtPace(z[k].max)}/km</b></div>`).join('')}</div>
+  </div>`;
+}
+
+// Prova-alvo no calendário: no dia da prova entra o treino "Prova-alvo"; a de uma data antiga sai.
+async function sincronizarProvaAlvo() {
+  const p = S.perfil, cfg = provaDoPerfil(p);
+  const ativo = (t) => ['planejado', 'enviado'].includes(t.status);
+  const antigas = S.treinos.filter((t) => t.tipo === 'prova' && /^Prova-alvo/.test(t.titulo || '') && ativo(t) && t.data !== p.meta_data).map((t) => t.id);
+  if (antigas.length) {
+    if (conectado()) await api('excluir', { ids: antigas });
+    else await sb.from('corrida_treinos').delete().in('id', antigas);
+  }
+  if (!p.meta_data || p.meta_data < hoje()) return;
+  const g = treinoDaProva(zonasDePace(Number(p.vdot)), cfg, Number(p.vdot));
+  const campos = { tipo: 'prova', titulo: g.titulo, porque: g.porque, estrutura: g.estrutura, distancia_m: cfg.dist,
+    ajuste: `dia da prova-alvo (${cfg.nome})`, referencia: 'Daniels (2022) — ritmo de prova pelo VDOT; Bosquet et al., MSSE 2007 — polimento.' };
+  const noDia = S.treinos.find((t) => t.data === p.meta_data && t.status !== 'realizado');
+  if (!noDia) {
+    const { error } = await sb.from('corrida_treinos').insert({ user_id: S.sessao.user.id, data: p.meta_data, ...campos });
+    if (error) throw error;
+  } else if (ativo(noDia) && (noDia.tipo !== 'prova' || /^Prova-alvo/.test(noDia.titulo || ''))) {
+    const { error } = await sb.from('corrida_treinos').update({ ...campos, adaptado_em: new Date().toISOString() }).eq('id', noDia.id);
+    if (error) throw error;
+    if (conectado() && (noDia.intervals_event_id || p.meta_data <= somarDias(hoje(), 7))) await api('enviar', { ids: [noDia.id] });
+  }
+}
+
+function cardProvaAlvo(p) {
+  const cfg = provaDoPerfil(p);
+  const pz = prazoProva();
+  const opcs = [[5000, '5 km'], [10000, '10 km'], [21097, '21 km']];
+  return `<div class="card"><h2>Prova-alvo</h2>
+    <form class="form" id="form-prova-alvo">
+      <div class="grade2">
+        <label class="campo">Distância<select name="dist">${opcs.map(([v, l]) => `<option value="${v}" ${cfg.dist === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="campo">Data da prova<input name="meta_data" type="date" value="${p.meta_data || ''}"></label>
+      </div>
+      <label class="campo">Meta de tempo (mm:ss ou h:mm:ss)<input name="meta" value="${p.meta_tempo_s ? fmtTempo(p.meta_tempo_s) : ''}" inputmode="numeric" placeholder="${cfg.dist > 10000 ? '1:59:00' : cfg.dist > 5000 ? '52:00' : '22:00'}"></label>
+      <p class="ref" id="pa-foco" style="margin:0">${esc(cfg.foco)}</p>
+      ${pz?.curto ? `<p class="pequeno" style="color:var(--alerta);margin:0">⚠️ Prazo curto para um longo de ${pz.alvo} km: o ideal seriam ~${pz.necessarias} semanas, faltam ${pz.disponiveis}. O plano chega a cerca de ${pz.alcancavel} km sem pular o limite de 10%.</p>` : ''}
+      <button class="btn prim">Salvar e ajustar o plano</button>
+    </form>
+    <p class="ref">Ao trocar a distância, os treinos das próximas 5 semanas se refazem (e os que já estão no Garmin são reenviados). Com a data, as 2 semanas antes da prova viram polimento e o dia da prova entra no calendário.</p>
   </div>`;
 }
 
@@ -512,15 +584,7 @@ function telaHoje() {
       <p class="muted pequeno" style="margin:0 0 12px">Os treinos chegam ao relógio e o feedback aparece aqui depois da corrida. Leva 3 minutos.</p>
       <button class="btn prim cheio" data-aba="perfil">Conectar agora</button></div>`;
 
-  const prev = preverTempo(Number(S.perfil.vdot), 5000);
-  const meta = S.perfil.meta_tempo_s;
-  const metaHtml = `<div class="card"><h2>Rumo à meta</h2>
-    <div class="grade2">
-      <div><div class="muted pequeno">5 km previsto hoje</div><div style="font-size:24px;font-weight:800" class="num">${fmtTempo(prev)}</div><div class="muted pequeno">VDOT ${br1(S.perfil.vdot)}</div></div>
-      <div><div class="muted pequeno">Meta</div><div style="font-size:24px;font-weight:800;color:var(--acento)" class="num">${meta ? fmtTempo(meta) : '—'}</div><div class="muted pequeno">${meta ? `VDOT ${br1(calcularVdot(5000, meta))} · faltam ${Math.max(0, prev - meta)} s` : 'defina no Perfil'}</div></div>
-    </div>
-    <div class="zonas" style="margin-top:12px">${['E', 'T', 'I', 'R'].map((k) => `<div class="zona"><span>${z[k].nome}</span><b>${fmtPace(z[k].min)}–${fmtPace(z[k].max)}/km</b></div>`).join('')}</div>
-  </div>`;
+  const metaHtml = cardMeta(z);
 
   return `<header class="topo"><div><h1>Olá${S.perfil.nome ? ', ' + esc(S.perfil.nome.split(' ')[0]) : ''} 👋</h1><div class="sub">${dataCurta(h)}</div></div></header>
   <main>
@@ -632,11 +696,11 @@ function telaPerfil() {
 
     ${cardZonasPerfil(p)}
 
-    <div class="card"><h2>Meta e frequência cardíaca</h2>
+    ${cardProvaAlvo(p)}
+
+    <div class="card"><h2>Frequência cardíaca</h2>
       <form class="form" id="form-meta">
         <div class="grade2">
-          <label class="campo">Meta 5 km (mm:ss)<input name="meta" value="${p.meta_tempo_s ? fmtTempo(p.meta_tempo_s) : ''}" inputmode="numeric"></label>
-          <label class="campo">Data da prova-alvo<input name="meta_data" type="date" value="${p.meta_data || ''}"></label>
           <label class="campo">Teto FC no longo<input name="teto" value="${p.fc_teto_longo || 152}" inputmode="numeric"></label>
           <label class="campo">FC de repouso<input name="rep" value="${p.fc_repouso || ''}" inputmode="numeric"></label>
           <label class="campo">FC máx. da zona 2<input name="z2" value="${p.fc_z2_max || 142}" inputmode="numeric"></label>
@@ -873,7 +937,7 @@ function sheetNovoBloco() {
     </form>`);
   const f = document.getElementById('form-bloco');
   const previa = () => {
-    const ts = gerarBloco({ vdot: Number(S.perfil.vdot), inicioSegunda: segundaDe(f.inicio.value || proxSegunda()), bloco: Number(f.bloco.value) || 1, semanaTipo: S.perfil.semana_tipo, tetoFc: S.perfil.fc_teto_longo, fcZ2: fcZ2(), carga: cargaRecente() });
+    const ts = gerarBloco({ vdot: Number(S.perfil.vdot), inicioSegunda: segundaDe(f.inicio.value || proxSegunda()), bloco: Number(f.bloco.value) || 1, semanaTipo: S.perfil.semana_tipo, tetoFc: S.perfil.fc_teto_longo, fcZ2: fcZ2(), carga: cargaRecente(), prova: provaDoPerfil(S.perfil) });
     document.getElementById('previa').innerHTML = `<div class="lista" style="max-height:260px;overflow:auto">${ts.map((t) => `<div class="linha entre pequeno" style="padding:6px 2px;border-bottom:1px solid var(--linha)"><span>${dataCurta(t.data)}</span><span>${chipTipo(t.tipo)}</span><b style="flex:1;text-align:right">${esc(t.titulo)}</b></div>`).join('')}</div>`;
     return ts;
   };
@@ -1002,9 +1066,28 @@ function ligarFormsPerfil() {
   fm?.addEventListener('submit', (e) => {
     e.preventDefault();
     comCarga(fm.querySelector('button'), () => salvarPerfil({
-      meta_tempo_s: lerTempo(fm.meta.value) || null, meta_data: fm.meta_data.value || null,
       fc_teto_longo: Number(fm.teto.value) || 152, fc_z2_max: Number(fm.z2.value) || 142, fc_repouso: Number(fm.rep.value) || null, nome: fm.nome.value.trim() || null,
     }));
+  });
+  const fpa = document.getElementById('form-prova-alvo');
+  fpa?.dist.addEventListener('change', () => { document.getElementById('pa-foco').textContent = PROVAS[fpa.dist.value]?.foco || ''; });
+  fpa?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    comCarga(fpa.querySelector('button'), async () => {
+      const dist = Number(fpa.dist.value), data = fpa.meta_data.value || null;
+      const txt = fpa.meta.value.trim(), tempo = txt ? lerTempo(txt) : null;
+      if (txt && !(tempo > 0)) throw new Error('Meta de tempo inválida. Use mm:ss ou h:mm:ss.');
+      if (data && data < hoje()) throw new Error('A data da prova já passou.');
+      const mudouDist = dist !== provaDoPerfil(S.perfil).dist;
+      const { data: pf, error } = await sb.from('corrida_perfil').update({ meta_dist_m: dist, meta_tempo_s: tempo, meta_data: data }).eq('user_id', S.sessao.user.id).select().single();
+      if (error) throw error;
+      S.perfil = pf;
+      await sincronizarProvaAlvo();
+      await carregar();
+      const mud = await adaptarProximos();
+      render();
+      toast(`Prova-alvo: ${PROVAS[dist].nome}${data ? ` em ${dataCurta(data)}` : ''}. ${mud.length ? `${mud.length} treino(s) ajustado(s)${conectado() ? ' e reenviado(s) ao Garmin' : ''}.` : mudouDist ? 'Nenhum treino precisou mudar.' : 'Plano mantido.'}`);
+    });
   });
   const fs = document.getElementById('form-semana');
   fs?.addEventListener('submit', (e) => {

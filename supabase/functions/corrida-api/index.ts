@@ -331,7 +331,7 @@ async function adaptarServidor(userId: string, perfil: any) {
   for (const m of mud) {
     await admin.from("corrida_treinos").update({
       titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
-      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(),
+      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(), ...(m.tipo ? { tipo: m.tipo } : {}),
     }).eq("id", m.id);
   }
   // reenvia ao Garmin o que já estava lá ou cai nos próximos 7 dias

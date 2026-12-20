@@ -1,5 +1,6 @@
 // Gerador de blocos de 4 semanas (3 de progressão + 1 de descarga), paces pelo VDOT atual.
 import { zonasDePace } from './vdot.js';
+import { PROVAS, passoRitmoProva } from './prova.js';
 
 export const REFERENCIAS = {
   R: 'Daniels, J. Daniels\' Running Formula, 4ª ed. (2022) — treino de repetição (R).',
@@ -7,6 +8,8 @@ export const REFERENCIAS = {
   T: 'Daniels (2022) — ritmo de limiar (T); Seiler, IJSPP 2010 — distribuição de intensidade.',
   E: 'Seiler, IJSPP 2010; Kenneally et al., IJSPP 2018; Oliveira et al., Sports Med 2024 — maior parte do volume em baixa intensidade.',
   D: 'Bompa & Buzzichelli, Periodização (6ª ed.) — semana de descarga a cada 3–4 semanas.',
+  P: 'Bosquet et al., Med Sci Sports Exerc 2007 — polimento de 8 a 14 dias, volume 41–60% menor e intensidade mantida.',
+  LG: 'Frandsen et al., Br J Sports Med 2025 — risco de lesão sobe quando um treino passa 10% do maior dos últimos 30 dias.',
   REC: 'Plews et al., Sports Med 2013 e Buchheit, Front Physiol 2014 — FC de repouso e sono como sinais de recuperação; Foster et al., JSCR 2001 — percepção de esforço/cansaço para ajustar a carga.',
   LT: 'Friel, J. The Triathlete\'s Training Bible (4ª ed.) — zonas de FC pela FC de limiar de lactato (zona 2 até 89%).',
   FC: 'Garmin — Foco de carga de treinamento (aeróbico baixo, aeróbico alto, anaeróbico); FC para limitar a intensidade nos dias leves, pace nos treinos de qualidade (Buchheit & Laursen, 2013; Ranieri et al., 2025).',
@@ -36,36 +39,29 @@ export function sessaoQualidade(z, reps, passoTrabalho, recuperacao) {
   ];
 }
 
-function tiros(z, semana, bloco) {
+function tiros(z, semana, bloco, cfg = PROVAS[5000]) {
   const extra = Math.max(0, bloco - 1);
-  if (semana === 1) {
-    const n = Math.min(8 + extra, 12);
-    return { titulo: `${n} × 400 m (R)`, zona: 'R', porque: PORQUE.tiros_R,
-      estrutura: sessaoQualidade(z, n, passo(z, 'R', { dist_m: 400 }), { ...trote(z), tempo_s: 120 }) };
-  }
-  if (semana === 2) {
-    const n = Math.min(5 + extra, 7);
-    return { titulo: `${n} × 800 m (I)`, zona: 'I', porque: PORQUE.tiros_I,
-      estrutura: sessaoQualidade(z, n, passo(z, 'I', { dist_m: 800 }), { ...trote(z), tempo_s: 180 }) };
-  }
-  if (semana === 3) {
-    const n = Math.min(5 + extra, 6);
-    return { titulo: `${n} × 1000 m (I)`, zona: 'I', porque: PORQUE.tiros_I,
-      estrutura: sessaoQualidade(z, n, passo(z, 'I', { dist_m: 1000 }), { ...trote(z), tempo_s: 180 }) };
+  if (semana <= 3) {
+    const t = cfg.tiros[semana - 1];
+    const n = Math.min(t.n + extra, t.mx);
+    const zona = t.d <= 400 ? 'R' : 'I';
+    return { titulo: `${n} × ${t.d} m (${zona})`, zona, porque: zona === 'R' ? PORQUE.tiros_R : cfg.tiros_I,
+      estrutura: sessaoQualidade(z, n, passo(z, zona, { dist_m: t.d }), { ...trote(z), tempo_s: t.rec }) };
   }
   return { titulo: '6 × 200 m soltos (R)', zona: 'R', porque: PORQUE.descarga + ' Os 200 m mantêm a ativação neuromuscular.',
     estrutura: sessaoQualidade(z, 6, passo(z, 'R', { dist_m: 200 }), { ...trote(z), tempo_s: 90 }) };
 }
 
-function limiar(z, semana, bloco) {
+function limiar(z, semana, bloco, cfg = PROVAS[5000]) {
   const extra = Math.max(0, bloco - 1);
+  const L = cfg.limiar;
   if (semana === 2) {
-    const min = Math.min(20 + 4 * extra, 30);
-    return { titulo: `${min} min contínuos no limiar`, zona: 'T', porque: PORQUE.limiar,
+    const min = Math.min(L.cont + L.contInc * extra, L.contMax);
+    return { titulo: `${min} min contínuos no limiar`, zona: 'T', porque: cfg.limiar_porque || PORQUE.limiar,
       estrutura: sessaoQualidade(z, 1, passo(z, 'T', { tempo_s: min * 60 })) };
   }
-  const n = semana === 1 ? Math.min(3 + extra, 4) : semana === 3 ? Math.min(4 + extra, 5) : 2;
-  return { titulo: `${n} × 1600 m no limiar`, zona: 'T', porque: semana === 4 ? PORQUE.descarga : PORQUE.limiar,
+  const n = semana === 1 ? Math.min(L.reps[0] + extra, L.reps[0] + 1) : semana === 3 ? Math.min(L.reps[2] + extra, L.repsMax) : L.reps[3];
+  return { titulo: `${n} × 1600 m no limiar`, zona: 'T', porque: semana === 4 ? PORQUE.descarga : cfg.limiar_porque || PORQUE.limiar,
     estrutura: sessaoQualidade(z, n, passo(z, 'T', { dist_m: 1600 }), { ...trote(z), tempo_s: 60 }) };
 }
 
@@ -118,10 +114,27 @@ export function leve(z, semana) {
     estrutura: [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: d, nota: 'ritmo de conversa' })] }] };
 }
 
-function longo(z, semana, bloco, tetoFc) {
-  const base = [7, 8, 9, 6][semana - 1] + Math.min(Math.max(0, bloco - 1), 1);
-  return { titulo: `Longo ${base} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : PORQUE.longo,
-    estrutura: [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: base * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] }] };
+// longo: leve pela FC de teto; nas distâncias maiores, parte final no ritmo de prova
+export function estruturaLongo(z, km, tetoFc, semana, cfg, vdot) {
+  const fim = cfg?.ritmoNoLongo?.[semana - 1] || 0;
+  if (fim && vdot && km - fim >= 5) {
+    return [
+      { secao: 'Longo', reps: 1, passos: [passo(z, 'E', { dist_m: (km - fim) * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] },
+      { secao: 'Final no ritmo de prova', reps: 1, passos: [passoRitmoProva(vdot, cfg, { dist_m: fim * 1000 })] },
+    ];
+  }
+  return [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: km * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] }];
+}
+export const porqueLongo = (cfg, semana, km) => {
+  const fim = cfg?.ritmoNoLongo?.[semana - 1] || 0;
+  return fim && km - fim >= 5 ? `${PORQUE.longo} Os ${fim} km finais no ritmo de ${cfg.nome} ensinam o corpo a sustentar o ritmo da prova já cansado.` : PORQUE.longo;
+};
+
+function longo(z, semana, bloco, tetoFc, cfg = PROVAS[5000], vdot) {
+  const base = Math.min(cfg.longo.base[semana - 1] + Math.min(Math.max(0, bloco - 1), 1), cfg.longo.max);
+  const fim = cfg.ritmoNoLongo?.[semana - 1] || 0;
+  return { titulo: fim && base - fim >= 5 ? `Longo ${base} km (${fim} finais no ritmo de prova)` : `Longo ${base} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : porqueLongo(cfg, semana, base),
+    estrutura: estruturaLongo(z, base, tetoFc, semana, cfg, vdot) };
 }
 
 export function distanciaEstimada(estrutura) {
@@ -140,7 +153,7 @@ const somarDias = (iso, n) => {
 };
 
 // semanaTipo: {"1":"leve","2":"tiros","4":"limiar","6":"longo"} (0 = domingo)
-export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc = 152, fcZ2 = 142, carga = null }) {
+export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc = 152, fcZ2 = 142, carga = null, prova = PROVAS[5000] }) {
   const z = zonasDePace(vdot);
   const treinos = [];
   for (let semana = 1; semana <= 4; semana++) {
@@ -148,9 +161,9 @@ export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc 
       const dia = Number(diaStr);
       const offset = (semana - 1) * 7 + ((dia + 6) % 7);
       // segunda leve = aeróbico baixo pela FC; a carga só vale para a 1ª semana (as outras se ajustam quando você lançar a carga)
-      const gen = tipo === 'tiros' ? tiros(z, semana, bloco)
-        : tipo === 'limiar' ? limiar(z, semana, bloco)
-        : tipo === 'longo' ? longo(z, semana, bloco, tetoFc)
+      const gen = tipo === 'tiros' ? tiros(z, semana, bloco, prova)
+        : tipo === 'limiar' ? limiar(z, semana, bloco, prova)
+        : tipo === 'longo' ? longo(z, semana, bloco, tetoFc, prova, vdot)
         : dia === 1 ? treinoAerobicoBaixo({ z, fcZ2, carga: semana === 1 ? carga : null, semana })
         : leve(z, semana);
       const refs = [REFERENCIAS[gen.zona]];
@@ -166,7 +179,7 @@ export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc 
         distancia_m: distanciaEstimada(gen.estrutura),
         bloco,
         semana,
-        descricao: `Bloco ${bloco} · semana ${semana}${semana === 4 ? ' (descarga)' : ''} · VDOT ${Number(vdot).toFixed(1).replace(".", ",")}`,
+        descricao: `Bloco ${bloco} · semana ${semana}${semana === 4 ? ' (descarga)' : ''} · VDOT ${Number(vdot).toFixed(1).replace(".", ",")} · prova de ${prova.nome}`,
       });
     }
   }

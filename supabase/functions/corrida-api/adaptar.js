@@ -3,10 +3,12 @@
 //  2) no Foco de carga do Garmin (déficit/excesso de anaeróbico, aeróbico alto e aeróbico baixo),
 //  3) no Status de treinamento (freio quando a carga está alta ou o status é improdutivo),
 //  4) no check-in de domingo (cansaço e dor) e nos dados do relógio (FC de repouso e sono),
-//  5) no limiar de lactato do Garmin (ritmo do limiar, quando ele for mais lento que o do VDOT).
+//  5) no limiar de lactato do Garmin (ritmo do limiar, quando ele for mais lento que o do VDOT),
+//  6) na prova-alvo: distância (5, 10 ou 21 km) muda a ênfase; a data traz o polimento e a semana da prova.
 // Travas: muda no máximo 1 nível por semana; semana de descarga nunca aumenta; nunca dois dias fortes seguidos.
 import { zonasDePace, fmtPace } from './vdot.js';
-import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga, leve } from './plano.js';
+import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga, leve, estruturaLongo, porqueLongo } from './plano.js';
+import { PROVAS, provaDoPerfil, faseDaProva, passoRitmoProva, ritmoDeProva } from './prova.js';
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const lim = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -121,46 +123,51 @@ const R = (n, dist, z, rec) => ({
   estrutura: sessaoQualidade(z, n, passo(z, dist <= 400 ? 'R' : 'I', { dist_m: dist }), { ...trote(z), tempo_s: rec }),
 });
 
-function adaptarTiros({ z, semana, bloco, sc, nivel, motivos }) {
+function adaptarTiros({ z, semana, bloco, sc, nivel, motivos, cfg = PROVAS[5000], vol = 1 }) {
   const extra = Math.max(0, bloco - 1);
   if (semana === 4) {
     const n = lim(6 + Math.min(nivel, 0), 4, 6);
     return { ...R(n, 200, z, 90), titulo: `${n} × 200 m soltos (R)`, porque: PORQUE.descarga + ' Os 200 m mantêm a ativação neuromuscular.' };
   }
-  let tipo = semana === 1 ? 400 : semana === 2 ? 800 : 1000;
-  if (sc.anaer === 'deficit' && tipo !== 400) { tipo = 400; motivos.push('anaeróbico abaixo do ideal → tiros curtos de 1 a 2 min, que estimulam a capacidade anaeróbica'); }
-  else if (sc.anaer === 'excesso' && tipo === 400) { tipo = 800; motivos.push('anaeróbico acima do ideal → tiros mais longos, de VO₂máx'); }
-  else if (sc.alto === 'deficit' && tipo === 400) { tipo = 1000; motivos.push('aeróbico alto abaixo do ideal → tiros longos (mais de 3 min)'); }
-  const base = tipo === 400 ? 8 + extra : tipo === 800 ? 5 + extra : 5 + extra;
-  const [mn, mx] = tipo === 400 ? [6, 12] : tipo === 800 ? [4, 7] : [4, 6];
-  const n = lim(base + nivel, mn, mx);
-  const rec = tipo === 400 ? 120 : 180;
-  return { ...R(n, tipo, z, rec), porque: tipo === 400 ? PORQUE.tiros_R : PORQUE.tiros_I };
+  const CURTO = { d: 400, n: 8, mn: 6, mx: 12, rec: 120 };
+  let t = cfg.tiros[semana - 1];
+  if (sc.anaer === 'deficit' && t.d !== 400) { t = CURTO; motivos.push('anaeróbico abaixo do ideal → tiros curtos de 1 a 2 min, que estimulam a capacidade anaeróbica'); }
+  else if (sc.anaer === 'excesso' && t.d === 400) { t = { d: 800, n: 5, mn: 4, mx: 7, rec: 180 }; motivos.push('anaeróbico acima do ideal → tiros mais longos, de VO₂máx'); }
+  else if (sc.alto === 'deficit' && t.d === 400) { t = { d: 1000, n: 5, mn: 4, mx: 6, rec: 180 }; motivos.push('aeróbico alto abaixo do ideal → tiros longos (mais de 3 min)'); }
+  let n = lim(t.n + extra + nivel, t.mn, t.mx);
+  if (vol < 1) n = Math.max(3, Math.round(n * vol));
+  return { ...R(n, t.d, z, t.rec), porque: t.d <= 400 ? PORQUE.tiros_R : cfg.tiros_I };
 }
 
-function adaptarLimiar({ z, semana, bloco, sc, nivel, motivos }) {
+function adaptarLimiar({ z, semana, bloco, sc, nivel, motivos, cfg = PROVAS[5000], vol = 1 }) {
   const extra = Math.max(0, bloco - 1);
+  const L = cfg.limiar;
+  const porque = cfg.limiar_porque || PORQUE.limiar;
   let ajuste = nivel;
   if (sc.alto === 'excesso') { ajuste = Math.min(ajuste, 0) - 1; motivos.push('aeróbico alto acima do ideal → limiar mais curto'); }
   else if (sc.alto === 'deficit' && semana !== 4) { ajuste += 1; motivos.push('aeróbico alto abaixo do ideal → limiar mais longo'); }
   ajuste = lim(ajuste, -1, 1);
   if (semana === 2) {
-    const min = lim(20 + 4 * extra + 5 * ajuste, 15, 30);
-    return { titulo: `${min} min contínuos no limiar`, zona: 'T', porque: PORQUE.limiar, estrutura: sessaoQualidade(z, 1, passo(z, 'T', { tempo_s: min * 60 })) };
+    let min = lim(L.cont + L.contInc * extra + 5 * ajuste, 15, L.contMax);
+    if (vol < 1) min = Math.max(15, Math.round((min * vol) / 5) * 5);
+    return { titulo: `${min} min contínuos no limiar`, zona: 'T', porque, estrutura: sessaoQualidade(z, 1, passo(z, 'T', { tempo_s: min * 60 })) };
   }
-  const base = semana === 1 ? 3 + extra : semana === 3 ? 4 + extra : 2;
-  const n = lim(base + (semana === 4 ? Math.min(ajuste, 0) : ajuste), 2, 5);
-  return { titulo: `${n} × 1600 m no limiar`, zona: 'T', porque: semana === 4 ? PORQUE.descarga : PORQUE.limiar,
+  const base = semana === 1 ? L.reps[0] + extra : semana === 3 ? L.reps[2] + extra : L.reps[3];
+  let n = lim(base + (semana === 4 ? Math.min(ajuste, 0) : ajuste), 2, L.repsMax);
+  if (vol < 1) n = Math.max(2, Math.round(n * vol));
+  return { titulo: `${n} × 1600 m no limiar`, zona: 'T', porque: semana === 4 ? PORQUE.descarga : porque,
     estrutura: sessaoQualidade(z, n, passo(z, 'T', { dist_m: 1600 }), { ...trote(z), tempo_s: 60 }) };
 }
 
-function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1 }) {
+function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1, cfg = PROVAS[5000], vdot = null }) {
   // com corte de volume pelo check-in, o corte substitui o passo atrás (não soma os dois)
   const ajusteN = fator < 1 ? 0 : semana === 4 ? Math.min(nivel, 0) : nivel;
-  let km = lim([7, 8, 9, 6][semana - 1] + Math.min(Math.max(0, bloco - 1), 1) + ajusteN, 5, 12);
+  let km = lim(cfg.longo.base[semana - 1] + Math.min(Math.max(0, bloco - 1), 1) + ajusteN, 5, cfg.longo.max);
   // não corta o volume que você já sustenta: parte da média dos últimos longos e progride até +10% do maior
+  // treino dos últimos 30 dias (acima disso o risco de lesão sobe: Frandsen et al., BJSM 2025)
   if (longos?.media) {
-    const teto = Math.max(km, Math.floor(longos.maior * 1.1));
+    const teto = Math.min(cfg.longo.max, Math.max(6, Math.floor(longos.maior * 1.1)));
+    if (km > teto) { km = teto; motivos.push(`longo limitado a ${teto} km: até 10% acima do seu maior treino dos últimos 30 dias (${String(longos.maior).replace('.', ',')} km)`); }
     const pelaBase = lim(Math.round(longos.media) + [0, 1, 1, -2][semana - 1] + ajusteN, 6, teto);
     if (pelaBase > km) {
       km = pelaBase;
@@ -205,8 +212,56 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
       ],
     };
   }
-  return { titulo: `Longo ${km} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : PORQUE.longo,
-    estrutura: [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: dist, nota: `FC abaixo de ${tetoFc} bpm` })] }] };
+  const est = estruturaLongo(z, km, tetoFc, fator < 1 ? 4 : semana, cfg, vdot);
+  const fimP = est.length > 1 ? est[1].passos[0].dist_m / 1000 : 0;
+  if (fimP) motivos.push(`prova de ${cfg.nome} → ${fimP} km finais no ritmo de prova`);
+  return { titulo: fimP ? `Longo ${km} km (${fimP} finais no ritmo de prova)` : `Longo ${km} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : porqueLongo(cfg, fimP ? semana : 4, km),
+    estrutura: est };
+}
+
+// ---------- prova-alvo: semana da prova e dia da prova ----------
+export function treinoDaProva(z, cfg, vdot) {
+  const p = ritmoDeProva(vdot, cfg);
+  return {
+    titulo: `Prova-alvo ${cfg.nome}`, zona: 'P',
+    porque: `Dia da prova. Aqueça 15 min bem leve com 4 acelerações curtas. Largue no ritmo previsto (${fmtPace(p)}/km) e só acelere no último quarto: sair rápido demais é o erro que mais custa tempo. O resultado recalibra o seu VDOT e todos os paces do plano.`,
+    estrutura: [
+      { secao: 'Aquecimento', reps: 1, passos: [passo(z, 'E', { tempo_s: 15 * 60, nota: 'trote leve + 4 acelerações de 20 s' })] },
+      { secao: 'Prova', reps: 1, passos: [passoRitmoProva(vdot, cfg, { dist_m: cfg.dist, nota: `ritmo previsto ${fmtPace(p)}/km; acelere só no fim` })] },
+    ],
+  };
+}
+
+function semanaDaProva(tipo, { z, cfg, vdot, fcZ2, tetoFc, dias, longos, semana, bloco }) {
+  // até 2 dias antes da prova: só soltura
+  if (dias <= 2) {
+    return { titulo: 'Soltura 20 min + 4 acelerações', zona: 'E',
+      porque: `Faltam ${dias} dia${dias > 1 ? 's' : ''} para a prova. Só para soltar as pernas: 20 min bem leves e 4 acelerações de 20 s. O condicionamento já está feito; agora é chegar descansado.`,
+      estrutura: [
+        { secao: 'Corrida', reps: 1, passos: [{ zona: 'Z2', tempo_s: 20 * 60, fc_max: fcZ2, min: z.E.min, max: z.E.max + 60, nota: 'bem leve' }] },
+        { secao: 'Acelerações', reps: 4, passos: [passo(z, 'R', { tempo_s: 20 }), { ...trote(z), tempo_s: 100 }] },
+      ] };
+  }
+  if (tipo === 'tiros') {
+    const [n, d] = cfg.dist <= 5000 ? [4, 400] : cfg.dist <= 10000 ? [3, 1000] : [2, 1600];
+    const pp = passoRitmoProva(vdot, cfg, { dist_m: d });
+    const zonaJulg = cfg.dist <= 5000 ? 'I' : 'T'; // para a leitura dos tiros no feedback
+    return { titulo: `${n} × ${d} m no ritmo de prova`, zona: zonaJulg,
+      porque: `Semana da prova: poucos tiros, no ritmo de ${cfg.nome} (${fmtPace(ritmoDeProva(vdot, cfg))}/km), para o corpo lembrar o ritmo sem gastar energia. Termine com a sensação de que dava para fazer mais.`,
+      estrutura: sessaoQualidade(z, n, { ...pp, zona: zonaJulg }, { ...trote(z), tempo_s: 120 }) };
+  }
+  if (tipo === 'limiar' || tipo === 'leve') {
+    const min = tipo === 'leve' ? 30 : 25;
+    return { titulo: `Leve ${min} min (semana da prova)`, zona: 'E',
+      porque: 'Semana da prova: volume baixo e leve de verdade, pela FC. Os treinos fortes já foram feitos; o que conta agora é chegar descansado.',
+      estrutura: [{ secao: 'Corrida', reps: 1, passos: [{ zona: 'Z2', tempo_s: min * 60, fc_max: fcZ2, min: z.E.min, max: z.E.max + 60, nota: `FC até ${fcZ2} bpm` }] }] };
+  }
+  // longo na semana da prova: metade do longo habitual, todo leve
+  const habitual = longos?.media ? Math.round(longos.media) : cfg.longo.base[0];
+  const km = Math.max(5, Math.round(habitual * 0.5));
+  return { titulo: `Longo curto ${km} km (semana da prova)`, zona: 'E',
+    porque: `Semana da prova: o longo cai para cerca da metade (${km} km), todo leve, para manter o ritmo de treino sem cansar.`,
+    estrutura: [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: km * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] }] };
 }
 
 // treino: linha de corrida_treinos · perfil · carga (último Foco de carga) · status (último Status de treinamento)
@@ -216,7 +271,12 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   const z0 = zonasDePace(Number(perfil.vdot));
   const lt = zonasComLimiar(z0, perfil, treino.data);
   const z = treino.tipo === 'limiar' ? lt.z : z0;
-  const semana = treino.semana || 1, bloco = treino.bloco || 1;
+  const cfg = provaDoPerfil(perfil);
+  const fp = faseDaProva(treino.data, perfil.meta_data);
+  const vdot = Number(perfil.vdot);
+  const vol = fp.fase === 'polimento' ? 0.7 : 1;
+  // no polimento a redução vem dele: a semana de descarga do bloco não soma por cima
+  const semana = vol < 1 && treino.semana === 4 ? 3 : treino.semana || 1, bloco = treino.bloco || 1;
   const sc = situacaoCarga(carga);
   const motivos = [];
   const fcZ2 = perfil.fc_z2_max || 142;
@@ -231,10 +291,18 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   };
   // dor forte no check-in: qualquer treino vira rodagem curta
   if (ck?.parar) { motivos.push(...ck.motivos); return fim(rodagemCurta(fcZ2, ck, z0), [REFERENCIAS.REC]); }
+  // prova-alvo: dia da prova vira a prova; semana da prova só ativação
+  if (fp.fase === 'prova') { motivos.push(`dia da prova-alvo (${cfg.nome})`); return { ...fim(treinoDaProva(z0, cfg, vdot), [REFERENCIAS.P]), tipo: 'prova' }; }
+  if (fp.fase === 'semana_prova' && (treino.tipo !== 'leve' || dowT === 1)) {
+    motivos.push(`semana da prova: ${fp.dias > 1 ? `faltam ${fp.dias} dias` : 'falta 1 dia'} → volume baixo, só ativação`);
+    return fim(semanaDaProva(treino.tipo, { z: z0, cfg, vdot, fcZ2, tetoFc: perfil.fc_teto_longo || 152, dias: fp.dias, longos, semana, bloco }), [REFERENCIAS.P]);
+  }
+  if (vol < 1) motivos.push(`polimento: faltam ${fp.dias} dias para a prova → volume 30% menor, intensidade mantida`);
   // leve que não é a segunda: só muda para desfazer um ajuste antigo do check-in
   if (treino.tipo === 'leve' && dowT !== 1) return /check-in/.test(treino.ajuste || '') ? fim(leve(z0, semana)) : null;
   if (ck?.trocarQualidade && ['tiros', 'limiar'].includes(treino.tipo)) { motivos.push(...ck.motivos); return fim(rodagemNoLugar(treino.tipo, fcZ2, ck, z0), [REFERENCIAS.REC]); }
   const fbN = nivelPeloFeedback(ultimoFb), stN = freioPeloStatus(status);
+  if (vol < 1 && fbN.n > 0 && fbN.txt) fbN.txt = fbN.txt.replace(': progressão', ': progrediria');
   if (fbN.txt) motivos.push(fbN.txt);
   if (stN.txt) motivos.push(stN.txt);
   const nivelBase = lim(fbN.n + stN.n, -1, 1);
@@ -243,7 +311,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   const ajustaNivel = (n, f) => {
     if (f === 2) n = lim(Math.min(n, 0) - 1, -1, 1);
     else if (f === 1) n = Math.min(n, 0);
-    if (semana === 4) n = Math.min(n, 0);
+    if (semana === 4 || vol < 1) n = Math.min(n, 0);
     // excesso de intensidade com falta de base: não progride a intensidade
     if (sc.baixo === 'deficit' && sc.alto === 'excesso' && ['tiros', 'limiar'].includes(treino.tipo)) n = Math.min(n, 0);
     return n;
@@ -254,15 +322,15 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
     if (treino.tipo === 'leve') { // só a segunda é guiada pela carga
       const g = treinoAerobicoBaixo({ z, fcZ2, carga, semana });
       mot.push(`segunda pelo aeróbico baixo (${g.carga_nivel.replace('_', ' ')})`);
-      if (fat < 1) {
-        const p = g.estrutura[0].passos[0], min = Math.max(25, Math.round((p.tempo_s / 60) * fat / 5) * 5);
+      if (fat * vol < 1) {
+        const p = g.estrutura[0].passos[0], min = Math.max(25, Math.round((p.tempo_s / 60) * fat * vol / 5) * 5);
         p.tempo_s = min * 60; g.titulo = `Aeróbico baixo ${min} min`;
       }
       return g;
     }
-    if (treino.tipo === 'tiros') return adaptarTiros({ z, semana, bloco, sc, nivel, motivos: mot });
-    if (treino.tipo === 'limiar') return adaptarLimiar({ z, semana, bloco, sc, nivel, motivos: mot });
-    return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0, longos, fator: fat });
+    if (treino.tipo === 'tiros') return adaptarTiros({ z, semana, bloco, sc, nivel, motivos: mot, cfg, vol });
+    if (treino.tipo === 'limiar') return adaptarLimiar({ z, semana, bloco, sc, nivel, motivos: mot, cfg, vol });
+    return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0 || vol < 1, longos, fator: fat * vol, cfg, vdot });
   };
   // check-in e dados do relógio só aparecem como motivo quando de fato mudam o treino
   const motCom = [], gen = gerar(freio, fator, motCom);
@@ -277,6 +345,8 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   const extra = [];
   if (mudou) extra.push(REFERENCIAS.REC);
   if (treino.tipo === 'limiar' && lt.motivo) extra.push(REFERENCIAS.LT);
+  if (vol < 1) extra.push(REFERENCIAS.P);
+  if (treino.tipo === 'longo' && longos?.maior) extra.push(REFERENCIAS.LG);
   return fim(gen, extra);
 }
 
@@ -289,11 +359,15 @@ export function longosRecentes(atividades, treinos, antesDe) {
     .sort((p, q) => q.data.localeCompare(p.data)).slice(0, 3)
     .map((x) => Math.round(Number(x.distancia_m) / 100) / 10);
   if (!lista.length) return null;
-  return { lista: lista.reverse(), media: lista.reduce((a, b) => a + b, 0) / lista.length, maior: Math.max(...lista) };
+  // maior treino (de qualquer tipo) dos últimos 30 dias: referência do limite de +10%
+  const ini30 = new Date(antesDe + 'T12:00:00'); ini30.setDate(ini30.getDate() - 30);
+  const d30 = ini30.toLocaleDateString('en-CA');
+  const maior30 = Math.max(0, ...atividades.filter((x) => x.data < antesDe && x.data >= d30).map((x) => Math.round(Number(x.distancia_m) / 100) / 10));
+  return { lista: lista.reverse(), media: lista.reduce((a, b) => a + b, 0) / lista.length, maior: Math.max(maior30, ...lista) };
 }
 
 // Lista os treinos dos próximos dias (padrão: 4 semanas, o bloco) que mudam com os dados atuais
-export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje, dias = 28, checkin = null, bemestar = [] }) {
+export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje, dias = 35, checkin = null, bemestar = [] }) {
   const rec = sinaisRecuperacao(bemestar, hoje);
   const ateRec = somar(hoje, 2); // sinais do relógio valem para os próximos 3 dias
   const ate = new Date(hoje + 'T12:00:00'); ate.setDate(ate.getDate() + dias);
@@ -312,7 +386,7 @@ export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje
     const novo = adaptarTreino({ treino: t, perfil, carga, status, ultimoFb: fbPorTipo(t.tipo, t.data <= hoje ? t.data : hoje), vesperaForte: qualidade.has(vespera.toLocaleDateString('en-CA')),
       longos: t.tipo === 'longo' ? longosRecentes(atividades, treinos, hoje) : null, checkin, recuperacao: t.data <= ateRec ? rec : null });
     if (!novo) continue;
-    const mudou = novo.titulo !== t.titulo || estavel(novo.estrutura) !== estavel(t.estrutura) || novo.ajuste !== t.ajuste;
+    const mudou = novo.titulo !== t.titulo || estavel(novo.estrutura) !== estavel(t.estrutura) || novo.ajuste !== t.ajuste || (novo.tipo && novo.tipo !== t.tipo);
     if (mudou) mudancas.push({ id: t.id, antes: t.titulo, ...novo });
   }
   return mudancas;
