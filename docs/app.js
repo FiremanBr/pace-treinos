@@ -546,7 +546,8 @@ function telaHoje() {
     const t = treinoDoDia(d)[0];
     const feito = t?.status === 'realizado' || S.atividades.some((a) => a.data === d);
     return `<div class="dia ${d === h ? 'hoje' : ''} ${feito ? 'feito' : ''} ${t ? 't-' + t.tipo : ''}" data-dia="${d}">
-      ${DIAS[dt(d).getDay()]}<b>${dt(d).getDate()}</b><div class="ponto" style="${t ? '' : 'background:transparent'}"></div></div>`;
+      ${DIAS[dt(d).getDay()]}<b>${dt(d).getDate()}</b><div class="ponto" style="${t ? '' : 'background:transparent'}"></div>
+      <small class="dia-tit">${t ? esc(t.titulo) : 'Descanso'}</small></div>`;
   }).join('');
 
   let heroHtml;
@@ -586,16 +587,18 @@ function telaHoje() {
 
   const metaHtml = cardMeta(z);
 
-  return `<header class="topo"><div><h1>Olá${S.perfil.nome ? ', ' + esc(S.perfil.nome.split(' ')[0]) : ''} 👋</h1><div class="sub">${dataCurta(h)}</div></div></header>
-  <main>
-    ${conexaoHtml}
-    <div class="semana">${semana}</div>
-    ${cardRelogio()}
-    ${heroHtml}
-    ${fbHtml}
-    ${cardCheckin()}
-    ${cardGarmin()}
-    ${metaHtml}
+  // celular: uma coluna na ordem de sempre · computador: 2 colunas (≥1100 px) ou 3 colunas (≥1600 px)
+  const bl = { conexao: conexaoHtml, semana: `<div class="semana">${semana}</div>`, relogio: cardRelogio(), hero: heroHtml, analise: fbHtml, checkin: cardCheckin(), garmin: cardGarmin(), meta: metaHtml };
+  const modo = modoLayout();
+  const col = (cls, ks) => `<div class="col ${cls}">${ks.map((k) => bl[k]).join('')}</div>`;
+  const corpo = modo === 3 ? col('col-a', ['hero', 'meta']) + col('col-b', ['analise']) + col('col-c', ['relogio', 'checkin', 'garmin'])
+    : modo === 2 ? col('col-a', ['hero', 'analise']) + col('col-c', ['relogio', 'meta', 'checkin', 'garmin'])
+    : ['relogio', 'hero', 'analise', 'checkin', 'garmin', 'meta'].map((k) => bl[k]).join('');
+  return `<header class="topo"><div><h1>Olá${S.perfil.nome ? ', ' + esc(S.perfil.nome.split(' ')[0]) : ''} 👋</h1><div class="sub">${dataCurta(h)}</div></div>${modo > 1 ? `<div class="topo-dir">${conexaoHtml}</div>` : ''}</header>
+  <main class="tela-hoje modo-${modo}">
+    ${modo > 1 ? '' : conexaoHtml}
+    ${bl.semana}
+    ${corpo}
   </main>`;
 }
 
@@ -607,18 +610,18 @@ function telaPlano() {
   const blocos = Object.entries(porSemana).map(([seg, ts]) => {
     const tot = ts.reduce((s, t) => s + (t.distancia_m || 0), 0);
     const sem = ts[0]?.semana ? `Bloco ${ts[0].bloco} · semana ${ts[0].semana}${ts[0].semana === 4 ? ' (descarga)' : ''}` : '';
-    return `<div class="semana-tit"><span>${dataCurta(seg)} – ${dataCurta(somarDias(seg, 6))}</span><span>${sem ? sem + ' · ' : ''}~${km(tot)} km</span></div>
-      ${ts.map((t) => itemTreino(t, h)).join('')}`;
+    return `<section class="semana-bloco${seg === segundaDe(h) ? ' atual' : ''}"><div class="semana-tit"><span>${dataCurta(seg)} – ${dataCurta(somarDias(seg, 6))}</span><span>${sem ? sem + ' · ' : ''}~${km(tot)} km</span></div>
+      ${ts.map((t) => itemTreino(t, h)).join('')}</section>`;
   }).join('');
   return `<header class="topo"><div><h1>Plano</h1><div class="sub">Paces pelo VDOT ${br1(S.perfil.vdot)}</div></div>
     <button class="btn peq prim" data-acao="novo-bloco">＋ Bloco</button></header>
-  <main>
+  <main class="tela-plano">
     <div class="acoes" style="margin-top:0">
       <button class="btn peq" data-acao="nova-prova">🏁 Prova/teste</button>
       <button class="btn peq" data-acao="novo-avulso">＋ Treino avulso</button>
       ${conectado() ? '<button class="btn peq" data-acao="enviar-semana">⌚ Enviar próximos 7 dias</button>' : ''}
     </div>
-    <div class="lista">${blocos || '<div class="card vazio">Nenhum treino ainda. Toque em <b>＋ Bloco</b> para gerar 4 semanas de treino.</div>'}</div>
+    <div class="lista lista-semanas">${blocos || '<div class="card vazio">Nenhum treino ainda. Toque em <b>＋ Bloco</b> para gerar 4 semanas de treino.</div>'}</div>
   </main>`;
 }
 
@@ -651,7 +654,7 @@ function telaFeedbacks() {
     </div>` : '';
   return `<header class="topo"><div><h1>Feedbacks</h1><div class="sub">${S.atividades.length} corridas nos últimos 4 meses</div></div>
     ${conectado() ? '<button class="btn peq" data-acao="sync">↻</button>' : ''}</header>
-  <main>${envio}<div class="lista">${itens || '<div class="card vazio">Nenhuma corrida sincronizada ainda.<br>Depois de correr, o relógio sincroniza com o Garmin Connect e o feedback aparece aqui em até 30 minutos (ou toque em ↻).</div>'}</div></main>`;
+  <main class="tela-feedbacks">${envio}<div class="lista lista-feedbacks">${itens || '<div class="card vazio">Nenhuma corrida sincronizada ainda.<br>Depois de correr, o relógio sincroniza com o Garmin Connect e o feedback aparece aqui em até 30 minutos (ou toque em ↻).</div>'}</div></main>`;
 }
 
 function telaPerfil() {
@@ -660,7 +663,7 @@ function telaPerfil() {
   const st = p.semana_tipo || {};
   const opc = (dia) => ['', 'leve', 'tiros', 'limiar', 'longo'].map((t) => `<option value="${t}" ${st[dia] === t || (!st[dia] && !t) ? 'selected' : ''}>${t ? TIPOS[t].nome : 'Descanso'}</option>`).join('');
   return `<header class="topo"><div><h1>Perfil</h1><div class="sub">${esc(S.sessao.user.email)}</div></div></header>
-  <main>
+  <main class="tela-perfil">
     <div class="card"><h2>Conexão Garmin (via Intervals.icu)</h2>
       ${conectado() ? `<div class="conectado">✓ Conectado como ${esc(p.intervals_nome || p.intervals_athlete_id)} (${esc(p.intervals_athlete_id)})</div>
         <p class="ref">Os treinos guiados por FC vão para o relógio com alvo na <b>zona 2 de FC</b> configurada no Garmin e no Intervals.icu.</p>
@@ -1003,6 +1006,14 @@ function sheetProva(avulso = false) {
     });
   });
 }
+
+// ---------- layout por largura de tela ----------
+const modoLayout = () => (innerWidth >= 1600 ? 3 : innerWidth >= 1100 ? 2 : 1);
+let modoAtual = modoLayout();
+addEventListener('resize', () => {
+  const m = modoLayout();
+  if (m !== modoAtual) { modoAtual = m; if (S.sessao && S.aba === 'hoje' && $sheet.hidden) render(); }
+});
 
 // ---------- render e eventos ----------
 function render() {
