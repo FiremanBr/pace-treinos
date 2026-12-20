@@ -24,3 +24,21 @@ assert.strictEqual(pb('2027-01-04', perfil, [prova]).estado, 'meta');
 assert.strictEqual(pb('2027-01-04', perfil, [{ ...prova, tempo_mov_s: 1365 }]).estado, 'criar');
 assert.strictEqual(pb('2027-01-04', perfil, [{ ...prova, distancia_m: 10000, fb: { detalhes: { tipo_inferido: 'longo' } } }]).estado, 'criar');
 console.log('OK: blocos automáticos');
+
+// teste no sábado da semana de descarga (sem data de prova)
+import { testeDoBloco } from '../docs/blocos.js';
+import { cargaEstimada, situacaoCarga } from '../docs/adaptar.js';
+const b2 = gerarBloco({ vdot: 41.6, inicioSegunda: '2027-01-11', bloco: 2, semanaTipo: st, teste: testeDoBloco(perfil) });
+const t = b2.find((x) => x.tipo === 'prova');
+assert(t && t.data === '2027-02-06' && t.titulo === 'Teste de 5 km', JSON.stringify(t));
+assert.strictEqual(testeDoBloco({ ...perfil, meta_data: '2027-03-07' }, '2027-01-11'), null);
+assert.deepStrictEqual(testeDoBloco({ ...perfil, meta_dist_m: 21097 }), { dist: 5000 });
+assert.deepStrictEqual(testeDoBloco({ ...perfil, meta_dist_m: 3000 }), { dist: 3000 });
+
+// foco de carga estimado pelas zonas de FC
+const z = (b, a, n) => ({ data: '2026-12-10', extras: { zonas: [{ zona: 1, tempo_s: b / 2 }, { zona: 2, tempo_s: b / 2 }, { zona: 3, tempo_s: a }, { zona: 4, tempo_s: 0 }, { zona: 5, tempo_s: n }] } });
+assert.strictEqual(cargaEstimada([z(60, 40, 0), z(60, 40, 0), z(60, 40, 0)], '2026-12-20'), null); // poucas corridas
+const ce = cargaEstimada([z(60, 40, 0), z(60, 40, 0), z(60, 40, 0), z(60, 40, 0)], '2026-12-20');
+assert.deepStrictEqual(situacaoCarga(ce), { baixo: 'deficit', alto: 'excesso', anaer: null });
+assert.deepStrictEqual(situacaoCarga(cargaEstimada([z(85, 15, 0), z(85, 15, 0), z(85, 15, 0), z(85, 15, 0)], '2026-12-20')), { baixo: 'ok', alto: 'ok', anaer: null });
+console.log('OK: teste no bloco e carga estimada');

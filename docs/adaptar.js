@@ -15,9 +15,29 @@ const lim = (x, a, b) => Math.max(a, Math.min(b, x));
 // compara estruturas sem depender da ordem das chaves (o banco reordena o JSON)
 const estavel = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).filter(([, y]) => y !== undefined).sort(([a], [b]) => a.localeCompare(b))) : x));
 
+// Sem print recente do Foco de carga: estimativa pela distribuição do tempo nas zonas de FC (últimos 28 dias).
+// Referência: ~75–80% do tempo abaixo do 1º limiar (zonas 1–2) é o padrão dos programas bem-sucedidos
+// (Seiler, IJSPP 2010; Oliveira et al., Sports Med 2024). O anaeróbico não é estimado (precisa do EPOC do Garmin).
+export function cargaEstimada(atividades, hoje) {
+  const desde = somar(hoje, -28);
+  const acts = (atividades || []).filter((a) => a.data > desde && a.data <= hoje && a.extras?.zonas?.length);
+  if (acts.length < 4) return null;
+  let tot = 0, baixo = 0, alto = 0, anaer = 0;
+  for (const a of acts) for (const z of a.extras.zonas) {
+    const t = z.tempo_s != null ? Number(z.tempo_s) || 0 : ((Number(z.pct) || 0) * (Number(a.tempo_mov_s) || 0)) / 100; tot += t;
+    if (z.zona <= 2) baixo += t; else if (z.zona <= 4) alto += t; else anaer += t;
+  }
+  if (!tot) return null;
+  const pct = { baixo: Math.round((100 * baixo) / tot), alto: Math.round((100 * alto) / tot), anaer: Math.round((100 * anaer) / tot) };
+  const situacao = { baixo: pct.baixo < 75 ? 'deficit' : 'ok', alto: pct.alto > 25 ? 'excesso' : pct.alto < 5 ? 'deficit' : 'ok', anaer: null };
+  return { estimada: true, data: hoje, situacao, pct, corridas: acts.length,
+    status_texto: `Estimado pelas zonas de FC de ${acts.length} corridas dos últimos 28 dias: ${pct.baixo}% nas zonas 1–2, ${pct.alto}% nas 3–4 e ${pct.anaer}% na 5` };
+}
+
 // déficit / ok / excesso por categoria
 export function situacaoCarga(c) {
   if (!c) return { baixo: null, alto: null, anaer: null };
+  if (c.estimada) return c.situacao;
   const cat = (v, mn, mx) => (v == null || mn == null ? null : v < mn ? 'deficit' : mx != null && v > mx ? 'excesso' : 'ok');
   const r = { baixo: cat(c.aerobico_baixo, c.ab_min, c.ab_max), alto: cat(c.aerobico_alto, c.aa_min, c.aa_max), anaer: cat(c.anaerobico, c.an_min, c.an_max) };
   const st = norm(c.status_texto);

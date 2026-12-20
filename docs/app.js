@@ -2,9 +2,9 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY, VAPID_PUBLICO } from './config.js';
 import { zonasDePace, fmtPace, fmtTempo, lerTempo, calcularVdot, preverTempo } from './vdot.js';
 import { gerarBloco } from './plano.js';
-import { adaptarSemana, situacaoCarga, sinaisRecuperacao, zonasComLimiar, treinoDaProva, longosRecentes } from './adaptar.js';
+import { adaptarSemana, situacaoCarga, sinaisRecuperacao, zonasComLimiar, treinoDaProva, longosRecentes, cargaEstimada } from './adaptar.js';
 import { PROVAS, provaDoPerfil, faseDaProva, ritmoDeProva, prazoDoLongo } from './prova.js';
-import { proximoBloco } from './blocos.js';
+import { proximoBloco, testeDoBloco } from './blocos.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
@@ -111,7 +111,9 @@ async function carregar() {
 const conectado = () => !!S.perfil?.intervals_athlete_id;
 const fcZ2 = () => S.perfil?.fc_z2_max || 142;
 // dados do Garmin valem por 10 dias
-const cargaRecente = () => (S.carga && S.carga.data >= somarDias(hoje(), -10) ? S.carga : null);
+const cargaPrint = () => (S.carga && S.carga.data >= somarDias(hoje(), -10) ? S.carga : null);
+// sem print recente do Foco de carga, o plano usa a estimativa pelas zonas de FC das corridas
+const cargaRecente = () => cargaPrint() || cargaEstimada(S.atividades, hoje());
 const statusRecente = () => (S.status && S.status.data >= somarDias(hoje(), -10) ? S.status : null);
 const SIT = { deficit: { txt: 'abaixo do ideal', cor: 'var(--alerta)' }, ok: { txt: 'no ideal', cor: 'var(--ok)' }, excesso: { txt: 'acima do ideal', cor: 'var(--info)' } };
 
@@ -163,11 +165,13 @@ function barraFoco(rot, v, mn, mx, cor, escala, sit) {
 
 function cardGarmin() {
   const c = S.carga, st = S.status;
-  const sc = situacaoCarga(cargaRecente());
+  const sc = situacaoCarga(cargaPrint());
   const escala = c ? Math.max(c.anaerobico || 0, c.aerobico_alto || 0, c.aerobico_baixo || 0, c.an_max || 0, c.aa_max || 0, c.ab_max || 0) * 1.05 || 1 : 1;
   const campo = (tipo, rot, sub) => `<label class="upload"><input type="file" accept="image/*" data-print="${tipo}"><b>📷 ${rot}</b><span>${sub}</span></label>`;
   return `<div class="card"><h2>Dados do Garmin</h2>
-    ${c ? `<div class="muted pequeno">Foco de carga ${c.periodo ? `· ${esc(c.periodo)}` : `· ${dataCurta(c.data)}`}${!cargaRecente() ? ' · <b>desatualizado</b>' : ''}</div>
+    ${!cargaPrint() && cargaRecente()?.estimada ? (() => { const e = cargaRecente(), nm = { deficit: 'abaixo do ideal', ok: 'no ideal', excesso: 'acima do ideal' };
+      return `<div class="ajuste" style="margin-bottom:12px">📊 <b>Sem print nos últimos 10 dias: o plano está usando uma estimativa automática.</b><br>${esc(e.status_texto)}. Aeróbico baixo ${nm[e.situacao.baixo]}; aeróbico alto ${nm[e.situacao.alto]}. O print continua opcional e deixa o ajuste mais fino.</div>`; })() : ''}
+    ${c ? `<div class="muted pequeno">Foco de carga ${c.periodo ? `· ${esc(c.periodo)}` : `· ${dataCurta(c.data)}`}${!cargaPrint() ? ' · <b>desatualizado</b>' : ''}</div>
       ${c.status_texto ? `<div style="font-weight:800;margin:6px 0 2px">${esc(c.status_texto)}</div>` : ''}
       <div class="carga" style="margin-top:10px">
         ${barraFoco('Anaeróbico', c.anaerobico, c.an_min, c.an_max, 'var(--prova)', escala, sc.anaer)}
@@ -177,7 +181,7 @@ function cardGarmin() {
       <p class="ref" style="margin:8px 0 0">Caixa tracejada = faixa ideal do Garmin para você.</p>`
     : '<p class="muted pequeno" style="margin:0">Suba os prints do Garmin Connect no fim de semana. Os treinos da semana seguinte se ajustam a eles.</p>'}
     ${st ? `<div class="linha entre pequeno" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)"><span>Status: <b>${esc(st.status || '—')}</b>${st.vo2max ? ` · VO₂máx ${st.vo2max}` : ''}${st.carga7d ? ` · carga 7 dias ${st.carga7d}${st.carga7d_class ? ` (${esc(st.carga7d_class)})` : ''}` : ''}</span><span class="muted">${dataCurta(st.data)}</span></div>` : ''}
-    <p class="muted pequeno" style="margin:12px 0 0">Uma vez por semana (domingo), suba estes dois prints. O resto vem sozinho do relógio.</p>
+    <p class="muted pequeno" style="margin:12px 0 0">Opcional, uma vez por semana: estes dois prints deixam o ajuste mais fino. Sem eles, o plano usa a estimativa pelas zonas de FC.</p>
     <div class="uploads">
       ${campo('foco', 'Foco de carga', 'Desempenho › Status de treinamento › Carga')}
       ${campo('status', 'Status de treinamento', 'tela com VO₂máx e carga de 7 dias')}
@@ -1007,7 +1011,7 @@ function sheetNovoBloco() {
     </form>`);
   const f = document.getElementById('form-bloco');
   const previa = () => {
-    const ts = gerarBloco({ vdot: Number(S.perfil.vdot), inicioSegunda: segundaDe(f.inicio.value || proxSegunda()), bloco: Number(f.bloco.value) || 1, semanaTipo: S.perfil.semana_tipo, tetoFc: S.perfil.fc_teto_longo, fcZ2: fcZ2(), carga: cargaRecente(), prova: provaDoPerfil(S.perfil) });
+    const ts = gerarBloco({ vdot: Number(S.perfil.vdot), inicioSegunda: segundaDe(f.inicio.value || proxSegunda()), bloco: Number(f.bloco.value) || 1, semanaTipo: S.perfil.semana_tipo, tetoFc: S.perfil.fc_teto_longo, fcZ2: fcZ2(), carga: cargaRecente(), prova: provaDoPerfil(S.perfil), teste: testeDoBloco(S.perfil, f.inicio.value || proxSegunda()) });
     document.getElementById('previa').innerHTML = `<div class="lista" style="max-height:260px;overflow:auto">${ts.map((t) => `<div class="linha entre pequeno" style="padding:6px 2px;border-bottom:1px solid var(--linha)"><span>${dataCurta(t.data)}</span><span>${chipTipo(t.tipo)}</span><b style="flex:1;text-align:right">${esc(t.titulo)}</b></div>`).join('')}</div>`;
     return ts;
   };

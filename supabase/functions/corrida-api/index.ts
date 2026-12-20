@@ -1,14 +1,14 @@
 // corrida-api — integração Plataforma de Treinos ⇄ Intervals.icu ⇄ Garmin
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { gerarFeedback, FB_VERSAO } from "./feedback.js";
-import { adaptarSemana, situacaoCarga } from "./adaptar.js";
+import { adaptarSemana, situacaoCarga, cargaEstimada } from "./adaptar.js";
 import { analisarAmplo, textoNotificacao } from "./analise.js";
 import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
 import { estimarLimiar, camposLimiarAuto } from "./limiar.js";
 import { gerarBloco } from "./plano.js";
 import { provaDoPerfil } from "./prova.js";
-import { proximoBloco } from "./blocos.js";
+import { proximoBloco, testeDoBloco } from "./blocos.js";
 import { vdotAutomatico } from "./vdot-auto.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -283,10 +283,12 @@ async function sincronizar(userId: string, dias = 21) {
       enviados = Object.values(r.resultado).filter((v) => v === "ok").length;
     }
   }
+  let lembrete = false;
+  try { lembrete = await lembreteDomingo(userId, perfil); } catch (e) { console.error("lembrete", e); }
   let notificados = 0;
   if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo };
+  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
@@ -312,6 +314,23 @@ async function sincronizarBemestar(userId: string, chave: string, atleta: string
     await admin.from("corrida_perfil").update({ fc_repouso: med }).eq("user_id", userId).is("fc_repouso", null);
   }
   return linhas.length;
+}
+
+// Domingo a partir das 9h (Brasília): um aviso só, se faltar o check-in da semana (e, opcional, o print do Foco de carga)
+async function lembreteDomingo(userId: string, perfil: any) {
+  const hoje = hojeBR();
+  const hora = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }).format(new Date()));
+  if (new Date(hoje + "T12:00:00Z").getUTCDay() !== 0 || hora < 9 || perfil.lembrete_data === hoje) return false;
+  await admin.from("corrida_perfil").update({ lembrete_data: hoje }).eq("user_id", userId);
+  const [{ data: ck }, { data: cg }] = await Promise.all([
+    admin.from("corrida_checkin").select("data").eq("user_id", userId).order("data", { ascending: false }).limit(1),
+    admin.from("corrida_carga").select("data").eq("user_id", userId).order("data", { ascending: false }).limit(1),
+  ]);
+  const semCheckin = !ck?.[0] || ck[0].data < somarDias(hoje, -6);
+  const semPrint = !cg?.[0] || cg[0].data < somarDias(hoje, -6);
+  if (!semCheckin) return false; // o print é opcional: sozinho não justifica um aviso
+  await enviarPush(userId, { titulo: "☀️ Check-in da semana", corpo: `20 segundos: como estão o cansaço e alguma dor? Os treinos da semana se ajustam.${semPrint ? " Se puder, suba também o print do Foco de carga (opcional)." : ""}`, url: "./", tag: `checkin-${hoje}` });
+  return true;
 }
 
 // VDOT automático (regra em vdot-auto.js); avisa por push quando muda
@@ -345,7 +364,7 @@ async function blocoAutomatico(userId: string, perfil: any) {
   const desde = somarDias(hoje, -150);
   const [{ data: treinos }, { data: ats }, { data: cargas }] = await Promise.all([
     admin.from("corrida_treinos").select("id, data, tipo, bloco").eq("user_id", userId).gte("data", desde),
-    admin.from("corrida_atividades").select("id, data, treino_id, distancia_m, tempo_mov_s, corrida_feedbacks(detalhes)").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_atividades").select("id, data, treino_id, distancia_m, tempo_mov_s, extras, corrida_feedbacks(detalhes)").eq("user_id", userId).gte("data", desde),
     admin.from("corrida_carga").select("*").eq("user_id", userId).gte("data", somarDias(hoje, -10)).order("data", { ascending: false }).limit(1),
   ]);
   const atividades = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
@@ -353,7 +372,7 @@ async function blocoAutomatico(userId: string, perfil: any) {
   if (pb.estado !== "criar") return null;
   const cfg = provaDoPerfil(perfil);
   const ts = gerarBloco({ vdot: Number(perfil.vdot), inicioSegunda: pb.inicio, bloco: pb.bloco, semanaTipo: perfil.semana_tipo,
-    tetoFc: perfil.fc_teto_longo || 152, fcZ2: perfil.fc_z2_max || 142, carga: cargas?.[0] || null, prova: cfg });
+    tetoFc: perfil.fc_teto_longo || 152, fcZ2: perfil.fc_z2_max || 142, carga: cargas?.[0] || cargaEstimada(atividades, hoje), prova: cfg, teste: testeDoBloco(perfil) });
   if (!ts.length) return null;
   const { error } = await admin.from("corrida_treinos").insert(ts.map((t: any) => ({ ...t, user_id: userId })));
   if (error) throw error;
@@ -398,7 +417,7 @@ async function adaptarServidor(userId: string, perfil: any) {
     admin.from("corrida_checkin").select("*").eq("user_id", userId).order("data", { ascending: false }).limit(1),
   ]);
   const atividades = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
-  const mud = adaptarSemana({ treinos: treinos || [], atividades, perfil, carga: cargas?.[0] || null, status: stats?.[0] || null, hoje, checkin: cks?.[0] || null, bemestar: bem || [] });
+  const mud = adaptarSemana({ treinos: treinos || [], atividades, perfil, carga: cargas?.[0] || cargaEstimada(atividades, hoje), status: stats?.[0] || null, hoje, checkin: cks?.[0] || null, bemestar: bem || [] });
   for (const m of mud) {
     await admin.from("corrida_treinos").update({
       titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
@@ -448,7 +467,7 @@ async function analisarENotificar(userId: string, perfil: any, ids: string[]) {
   const lista = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }))
     .map((a: any) => ({ ...a, tipo: tipoDe(a) }));
   const proximos = (treinos || []).slice().sort((p: any, q: any) => p.data.localeCompare(q.data));
-  const situacao = situacaoCarga(cargas?.[0] || null);
+  const situacao = situacaoCarga(cargas?.[0] || cargaEstimada(lista, hoje));
   let notificados = 0;
   for (let i = 0; i < lista.length; i++) {
     const a = lista[i];

@@ -9,6 +9,7 @@ export const REFERENCIAS = {
   E: 'Seiler, IJSPP 2010; Kenneally et al., IJSPP 2018; Oliveira et al., Sports Med 2024 — maior parte do volume em baixa intensidade.',
   D: 'Bompa & Buzzichelli, Periodização (6ª ed.) — semana de descarga a cada 3–4 semanas.',
   P: 'Bosquet et al., Med Sci Sports Exerc 2007 — polimento de 8 a 14 dias, volume 41–60% menor e intensidade mantida.',
+  TESTE: 'Daniels (2022) — teste ou prova a cada 4–6 semanas para recalibrar o VDOT e os ritmos de treino.',
   LG: 'Frandsen et al., Br J Sports Med 2025 — risco de lesão sobe quando um treino passa 10% do maior dos últimos 30 dias.',
   REC: 'Plews et al., Sports Med 2013 e Buchheit, Front Physiol 2014 — FC de repouso e sono como sinais de recuperação; Foster et al., JSCR 2001 — percepção de esforço/cansaço para ajustar a carga.',
   LT: 'Friel, J. The Triathlete\'s Training Bible (4ª ed.) — zonas de FC pela FC de limiar de lactato (zona 2 até 89%).',
@@ -68,6 +69,9 @@ function limiar(z, semana, bloco, cfg = PROVAS[5000]) {
 // ---------- Segunda: aeróbico baixo guiado pela carga do Garmin ----------
 // carga = { anaerobico, aerobico_alto, aerobico_baixo, ab_min, ab_max } (Garmin Connect › Status de treinamento)
 export function avaliarCarga(carga) {
+  if (carga?.estimada) return carga.situacao.baixo === 'deficit'
+    ? { nivel: carga.pct.baixo < 60 ? 'muito_baixo' : 'baixo', texto: `só ${carga.pct.baixo}% do tempo nas zonas 1–2 nos últimos 28 dias (estimativa sem o print do Garmin; o ideal é 75–80%)` }
+    : { nivel: 'ok', texto: `${carga.pct.baixo}% do tempo nas zonas 1–2 nos últimos 28 dias (estimativa sem o print do Garmin)` };
   if (!carga || carga.aerobico_baixo == null) return { nivel: 'sem_dados', texto: 'sem dados de carga do Garmin' };
   const ab = Number(carga.aerobico_baixo);
   if (carga.ab_min) {
@@ -97,7 +101,7 @@ export function treinoAerobicoBaixo({ z, fcZ2 = 142, carga, semana = 1 }) {
     baixo: 'Seu aeróbico baixo está abaixo do ideal, então a sessão foi alongada para equilibrar a carga.',
     ok: 'Seu aeróbico baixo está equilibrado, então a sessão é curta e serve de recuperação antes dos tiros de terça.',
     acima: 'Seu aeróbico baixo já está acima do ideal, então a sessão é curta, só de recuperação.',
-    sem_dados: 'Ainda sem a carga do Garmin desta semana. Lance os números em Hoje e o treino se ajusta.',
+    sem_dados: 'Ainda sem dados de carga suficientes. Com mais corridas registradas (ou o print do Garmin), o treino se ajusta.',
   }[av.nivel];
   return {
     titulo: `Aeróbico baixo ${min} min`,
@@ -137,6 +141,20 @@ function longo(z, semana, bloco, tetoFc, cfg = PROVAS[5000], vdot) {
     estrutura: estruturaLongo(z, base, tetoFc, semana, cfg, vdot) };
 }
 
+// teste de fim de bloco: aquecimento + distância em esforço de prova
+function treinoTeste(z, dist, vdot) {
+  const km = dist / 1000;
+  return {
+    titulo: `Teste de ${km} km`, zona: 'P',
+    porque: `Teste de fim de bloco, na semana leve (pernas descansadas). Corra os ${km} km no seu melhor ritmo sustentável: comece controlado e acelere só no último quarto. O resultado mede o seu VDOT real: se melhorou, os ritmos sobem sozinhos; se bater a meta, o app avisa.`,
+    estrutura: [
+      { secao: 'Aquecimento', reps: 1, passos: [passo(z, 'E', { tempo_s: 15 * 60, nota: 'trote leve + 4 acelerações de 20 s' })] },
+      { secao: 'Teste', reps: 1, passos: [{ zona: 'P', dist_m: dist, nota: 'melhor ritmo sustentável; acelere só no fim' }] },
+      { secao: 'Desaquecimento', reps: 1, passos: [passo(z, 'E', { tempo_s: 10 * 60, nota: 'trote bem leve' })] },
+    ],
+  };
+}
+
 export function distanciaEstimada(estrutura) {
   let total = 0;
   for (const s of estrutura) for (const p of s.passos) {
@@ -153,7 +171,7 @@ const somarDias = (iso, n) => {
 };
 
 // semanaTipo: {"1":"leve","2":"tiros","4":"limiar","6":"longo"} (0 = domingo)
-export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc = 152, fcZ2 = 142, carga = null, prova = PROVAS[5000] }) {
+export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc = 152, fcZ2 = 142, carga = null, prova = PROVAS[5000], teste = null }) {
   const z = zonasDePace(vdot);
   const treinos = [];
   for (let semana = 1; semana <= 4; semana++) {
@@ -161,17 +179,19 @@ export function gerarBloco({ vdot, inicioSegunda, bloco = 1, semanaTipo, tetoFc 
       const dia = Number(diaStr);
       const offset = (semana - 1) * 7 + ((dia + 6) % 7);
       // segunda leve = aeróbico baixo pela FC; a carga só vale para a 1ª semana (as outras se ajustam quando você lançar a carga)
-      const gen = tipo === 'tiros' ? tiros(z, semana, bloco, prova)
+      const ehTeste = teste && semana === 4 && tipo === 'longo';
+      const gen = ehTeste ? treinoTeste(z, teste.dist, vdot)
+        : tipo === 'tiros' ? tiros(z, semana, bloco, prova)
         : tipo === 'limiar' ? limiar(z, semana, bloco, prova)
         : tipo === 'longo' ? longo(z, semana, bloco, tetoFc, prova, vdot)
         : dia === 1 ? treinoAerobicoBaixo({ z, fcZ2, carga: semana === 1 ? carga : null, semana })
         : leve(z, semana);
-      const refs = [REFERENCIAS[gen.zona]];
+      const refs = [ehTeste ? REFERENCIAS.TESTE : REFERENCIAS[gen.zona]];
       if (gen.estrutura?.[0]?.passos?.[0]?.zona === 'Z2') refs.push(REFERENCIAS.FC);
       if (semana === 4) refs.push(REFERENCIAS.D);
       treinos.push({
         data: somarDias(inicioSegunda, offset),
-        tipo,
+        tipo: ehTeste ? 'prova' : tipo,
         titulo: gen.titulo,
         porque: gen.porque,
         referencia: refs.join('\n'),

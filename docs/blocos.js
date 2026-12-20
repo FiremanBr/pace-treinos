@@ -34,3 +34,12 @@ export function proximoBloco({ perfil, treinos, atividades, hoje }) {
   if (hoje < quando) return { ...base, estado: 'aguardando', quando };
   return { ...base, estado: 'criar' };
 }
+
+// Teste no fim de cada bloco (sábado da semana de descarga, pernas descansadas): mede o VDOT real, faz os ritmos
+// subirem sozinhos quando há evolução e mostra quando a meta foi atingida. Sem data de prova marcada (com data,
+// a própria prova cumpre esse papel). Distância: a da meta até 5 km; para metas maiores, 5 km (o VDOT vale para todas).
+export function testeDoBloco(perfil, inicio = null) {
+  if (perfil?.meta_data && (!inicio || perfil.meta_data >= inicio)) return null;
+  const d = provaDoPerfil(perfil).dist;
+  return { dist: d <= 5000 ? d : 5000 };
+}
