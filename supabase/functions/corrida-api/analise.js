@@ -10,6 +10,7 @@ const br = (x, d = 1) => Number(x).toFixed(d).replace('.', ',');
 const km = (m) => br(Number(m) / 1000, Number(m) >= 10000 ? 1 : 2).replace(/,0+$/, '');
 const dataCurta = (iso) => { const d = new Date(iso + 'T12:00:00'); return `${DIAS[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const tempo = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60; return h ? `${h}h${String(m).padStart(2, '0')}` : `${m}:${String(ss).padStart(2, '0')}`; };
+const r1d = (x) => Math.round(x * 10) / 10;
 const sinal = (x, d = 0) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${br(Math.abs(x), d)}`;
 
 // eficiência aeróbica: metros por minuto a cada batimento (maior = mais rápido com a mesma FC)
@@ -62,9 +63,10 @@ export function analisarAmplo({ atividade: a, fb, treino, perfil, anteriores = [
   const partes = fb?.detalhes?.nota_partes;
   if (nota != null && partes?.length) {
     const fmt = (x) => br(x, Number.isInteger(x) ? 0 : 1).replace(/,0$/, '');
-    const perdas = partes.filter((x) => x.pts < x.max);
-    let t = partes.map((x) => `${x.nome} ${fmt(x.pts)} de ${x.max}`).join(' · ') + ` → nota ${nota}.`;
-    t += perdas.length ? ' ' + perdas.map((x) => `${x.nome}: perdeu ${fmt(x.max - x.pts)} ponto${x.max - x.pts >= 1.5 ? 's' : ''}${x.motivo ? ` (${x.motivo})` : ''}.`).join(' ')
+    const pts = (x) => (x.max - x.pts < 0.5 ? x.max : x.pts); // diferença de arredondamento não conta como perda
+    const perdas = partes.filter((x) => pts(x) < x.max);
+    let t = partes.map((x) => `${x.nome} ${fmt(pts(x))} de ${x.max}`).join(' · ') + ` → nota ${nota}.`;
+    t += perdas.length ? ' ' + perdas.map((x) => `${x.nome}: perdeu ${fmt(r1d(x.max - x.pts))} ponto${x.max - x.pts >= 1.5 ? 's' : ''}${x.motivo ? ` (${x.motivo})` : ''}.`).join(' ')
       : ' Nenhum ponto perdido: o treino saiu como o plano pedia.';
     add('🧮', 'Como saiu a nota', t);
   }
