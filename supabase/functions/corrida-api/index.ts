@@ -303,6 +303,14 @@ async function sincronizarBemestar(userId: string, chave: string, atleta: string
   if (!linhas.length) return 0;
   const { error } = await admin.from("corrida_bemestar").upsert(linhas, { onConflict: "user_id,data" });
   if (error) throw error;
+  // FC de repouso do perfil = mediana do relógio nos últimos 30 dias (com pelo menos 7 dias de dados)
+  const { data: ult } = await admin.from("corrida_bemestar").select("fc_repouso").eq("user_id", userId).gt("data", somarDias(hoje, -30)).not("fc_repouso", "is", null);
+  const xs = (ult || []).map((b: any) => Number(b.fc_repouso)).filter((x: number) => x > 25).sort((a: number, b: number) => a - b);
+  if (xs.length >= 7) {
+    const med = Math.round(xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2);
+    await admin.from("corrida_perfil").update({ fc_repouso: med }).eq("user_id", userId).neq("fc_repouso", med);
+    await admin.from("corrida_perfil").update({ fc_repouso: med }).eq("user_id", userId).is("fc_repouso", null);
+  }
   return linhas.length;
 }
 

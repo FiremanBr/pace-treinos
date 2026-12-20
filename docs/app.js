@@ -342,6 +342,39 @@ function cardVdot(p, z) {
   </div>`;
 }
 
+// ---------- frequência cardíaca (automática) ----------
+// FC de repouso: mediana do relógio nos últimos 30 dias · zona 2 e teto do longo: 89% e 90% da FC de limiar (Friel)
+const fcRepousoRelogio = () => {
+  const xs = S.bemestar.filter((b) => b.data > somarDias(hoje(), -30) && Number(b.fc_repouso) > 25).map((b) => Number(b.fc_repouso)).sort((a, b) => a - b);
+  return xs.length >= 7 ? Math.round(xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2) : null;
+};
+function cardFc(p) {
+  const rep = fcRepousoRelogio();
+  const lt = Number(p.limiar_fc);
+  const pelaLt = lt && p.fc_z2_max === Math.round(lt * 0.89);
+  const origemZ2 = pelaLt ? `89% da sua FC de limiar (${lt} bpm)` : lt ? `ajustado à mão (pelo limiar seria ${Math.round(lt * 0.89)})` : 'ajustado à mão';
+  const origemLg = lt && p.fc_teto_longo === Math.round(lt * 0.9) ? `90% da FC de limiar` : lt ? `ajustado à mão (pelo limiar seria ${Math.round(lt * 0.9)})` : 'ajustado à mão';
+  const it = (rot, v, sub) => `<div class="zona" style="display:block"><span>${rot}</span><div class="num" style="font-size:22px;font-weight:800;margin-top:2px">${v ?? '—'}<small class="muted" style="font-size:12px;font-weight:600"> bpm</small></div><div class="muted" style="font-size:12px">${sub}</div></div>`;
+  return `<div class="card"><h2>Frequência cardíaca</h2>
+    <div class="grade2">
+      ${it('Zona 2 até', p.fc_z2_max || 142, origemZ2)}
+      ${it('Teto no longo', p.fc_teto_longo || 152, origemLg)}
+      ${it('FC de repouso', p.fc_repouso || rep, rep ? 'mediana do relógio, últimos 30 dias' : 'ainda sem dados suficientes do relógio')}
+    </div>
+    <p class="pequeno" style="margin:10px 0 0;line-height:1.45">Tudo aqui se atualiza sozinho: a FC de repouso vem do relógio, e a zona 2 e o teto do longo acompanham a FC de limiar${p.limiar_auto === false ? '' : ', que o app reestima pelos seus treinos'}.</p>
+    <details class="rl-regras" style="margin-top:10px"><summary>Corrigir à mão</summary>
+      <p style="margin:6px 0 10px">Use se o relógio estiver medindo errado. Uma correção à mão vale até a próxima mudança da FC de limiar.</p>
+      <form class="form" id="form-meta">
+        <div class="grade2">
+          <label class="campo">FC máx. da zona 2<input name="z2" value="${p.fc_z2_max || 142}" inputmode="numeric"></label>
+          <label class="campo">Teto FC no longo<input name="teto" value="${p.fc_teto_longo || 152}" inputmode="numeric"></label>
+        </div>
+        <button class="btn prim">Salvar e ajustar os treinos</button>
+      </form>
+    </details>
+  </div>`;
+}
+
 // ---------- check-in de domingo ----------
 const LOCAIS_DOR = ['Pé', 'Tornozelo', 'Canela', 'Panturrilha', 'Joelho', 'Coxa', 'Quadril', 'Lombar', 'Outro'];
 const checkinDaSemana = () => (S.checkin && S.checkin.data >= somarDias(hoje(), -6) ? S.checkin : null);
@@ -736,17 +769,7 @@ function telaPerfil() {
 
     ${cardProvaAlvo(p)}
 
-    <div class="card"><h2>Frequência cardíaca</h2>
-      <form class="form" id="form-meta">
-        <div class="grade2">
-          <label class="campo">Teto FC no longo<input name="teto" value="${p.fc_teto_longo || 152}" inputmode="numeric"></label>
-          <label class="campo">FC de repouso<input name="rep" value="${p.fc_repouso || ''}" inputmode="numeric"></label>
-          <label class="campo">FC máx. da zona 2<input name="z2" value="${p.fc_z2_max || 142}" inputmode="numeric"></label>
-        </div>
-        <label class="campo">Seu nome<input name="nome" value="${esc(p.nome || '')}"></label>
-        <button class="btn prim">Salvar</button>
-      </form>
-    </div>
+    ${cardFc(p)}
 
     <div class="card"><h2>Semana de treino</h2>
       <form class="form" id="form-semana">
@@ -754,6 +777,10 @@ function telaPerfil() {
         <button class="btn prim">Salvar semana</button>
       </form>
       <p class="ref">Vale para os próximos blocos gerados. Evite tiros e limiar em dias seguidos.</p>
+    </div>
+
+    <div class="card"><h2>Seu nome</h2>
+      <form class="form" id="form-nome"><label class="campo">Como o app chama você<input name="nome" value="${esc(p.nome || '')}"></label><button class="btn">Salvar nome</button></form>
     </div>
 
     <button class="btn cheio perigo" data-acao="sair">Sair</button>
@@ -1121,10 +1148,14 @@ function ligarFormsPerfil() {
   const fm = document.getElementById('form-meta');
   fm?.addEventListener('submit', (e) => {
     e.preventDefault();
-    comCarga(fm.querySelector('button'), () => salvarPerfil({
-      fc_teto_longo: Number(fm.teto.value) || 152, fc_z2_max: Number(fm.z2.value) || 142, fc_repouso: Number(fm.rep.value) || null, nome: fm.nome.value.trim() || null,
-    }));
+    comCarga(fm.querySelector('button'), async () => {
+      await salvarPerfil({ fc_teto_longo: Number(fm.teto.value) || 152, fc_z2_max: Number(fm.z2.value) || 142 });
+      const mud = await adaptarProximos(); render();
+      toast(`FC salva.${mud.length ? ` ${mud.length} treino(s) ajustado(s).` : ''}`);
+    });
   });
+  const fn = document.getElementById('form-nome');
+  fn?.addEventListener('submit', (e) => { e.preventDefault(); comCarga(fn.querySelector('button'), () => salvarPerfil({ nome: fn.nome.value.trim() || null }, 'Nome salvo.')); });
   const fpa = document.getElementById('form-prova-alvo');
   fpa?.dist.addEventListener('change', () => { document.getElementById('pa-foco').textContent = PROVAS[fpa.dist.value]?.foco || ''; });
   fpa?.addEventListener('submit', (e) => {
