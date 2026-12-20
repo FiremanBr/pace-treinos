@@ -204,3 +204,10 @@ body.sheet-aberto { overflow: hidden; }
 .rl-barra em { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--tx3); }
 .rl-noite small { font-size: 11px; color: var(--tx); }
 .rl-noite .rl-fc { color: var(--tx2); }
+.rl-noites { grid-template-columns: auto repeat(7, 1fr); }
+.rl-rot .rl-barra { background: none; display: grid; place-items: center; max-width: none; }
+.rl-rot b { font-size: 11px; color: var(--tx2); font-weight: 700; }
+.rl-regras { margin-top: 10px; font-size: 13px; color: var(--tx2); }
+.rl-regras summary { cursor: pointer; color: var(--acento2); font-weight: 700; }
+.rl-regras ul { margin: 8px 0 4px; padding-left: 18px; line-height: 1.45; }
+.rl-regras p { margin: 4px 0 0; }

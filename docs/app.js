@@ -225,11 +225,16 @@ function cardRelogio() {
       <div><div class="muted pequeno">FC de repouso</div><div class="rl-num num">${ult.fc_repouso || '—'}<small> bpm</small></div><div class="pequeno ${dif == null ? 'muted' : ''}" style="${dif != null ? `color:${dif >= 5 ? 'var(--erro)' : dif >= 3 ? 'var(--alerta)' : 'var(--ok)'}` : ''}">${rec.fcBase ? `normal ${rec.fcBase}${dif ? ` (${dif > 0 ? '+' : '−'}${Math.abs(dif)})` : ''}` : '&nbsp;'}</div></div>
     </div>
     ${ult.hrv ? `<div class="pequeno muted" style="margin-top:6px">VFC (HRV) ${Math.round(ult.hrv)} ms</div>` : ''}
-    <div class="rl-noites">${barras}</div>
-    <div class="pequeno muted" style="margin-top:2px">Barras: horas de sono (cor pela nota do sono; linha em 7 h). Embaixo, a FC de repouso de cada manhã.</div>
+    <div class="rl-noites"><div class="rl-noite rl-rot"><div class="rl-barra"><b>Sono</b></div><small>&nbsp;</small><small class="rl-fc"><b>FC</b></small><span>&nbsp;</span></div>${barras}</div>
     ${rec.motivos.length ? `<div class="pequeno" style="color:var(--${st.cls});margin-top:10px">⚠️ ${esc(rec.motivos.join(' · '))}. Os treinos dos próximos 3 dias já levam isso em conta.</div>`
       : `<div class="pequeno" style="margin-top:10px">Sono e FC de repouso dentro do normal: o plano segue sem freio.</div>`}
-    <p class="ref" style="margin:6px 0 0">O plano freia sozinho se a média de sono das últimas 3 noites ficar abaixo de 6 h (abaixo de 5 h, tira intensidade) ou se a FC de repouso ficar 5+ bpm acima do seu normal.</p>
+    <details class="rl-regras"><summary>Quando o plano alivia os treinos?</summary>
+      <ul>
+        <li><b>Sono:</b> se a média das últimas 3 noites ficar abaixo de 6 h, os treinos não aumentam; abaixo de 5 h, ficam mais leves.</li>
+        <li><b>FC de repouso:</b> 5 bpm acima do seu normal, os treinos não aumentam; 7 bpm ou mais, ficam mais leves.</li>
+      </ul>
+      <p>Vale para os próximos 3 dias e volta ao normal sozinho quando os números melhoram.</p>
+    </details>
   </div>`;
 }
 
