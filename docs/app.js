@@ -587,12 +587,11 @@ function telaHoje() {
 
   const metaHtml = cardMeta(z);
 
-  // celular: uma coluna na ordem de sempre · computador: 2 colunas (≥1100 px) ou 3 colunas (≥1600 px)
+  // celular: uma coluna na ordem de sempre · computador (≥1100 px): 2 colunas
   const bl = { conexao: conexaoHtml, semana: `<div class="semana">${semana}</div>`, relogio: cardRelogio(), hero: heroHtml, analise: fbHtml, checkin: cardCheckin(), garmin: cardGarmin(), meta: metaHtml };
   const modo = modoLayout();
   const col = (cls, ks) => `<div class="col ${cls}">${ks.map((k) => bl[k]).join('')}</div>`;
-  const corpo = modo === 3 ? col('col-a', ['hero', 'meta']) + col('col-b', ['analise']) + col('col-c', ['relogio', 'checkin', 'garmin'])
-    : modo === 2 ? col('col-a', ['hero', 'analise']) + col('col-c', ['relogio', 'meta', 'checkin', 'garmin'])
+  const corpo = modo === 2 ? col('col-a', ['hero', 'analise']) + col('col-c', ['relogio', 'meta', 'checkin', 'garmin'])
     : ['relogio', 'hero', 'analise', 'checkin', 'garmin', 'meta'].map((k) => bl[k]).join('');
   return `<header class="topo"><div><h1>Olá${S.perfil.nome ? ', ' + esc(S.perfil.nome.split(' ')[0]) : ''} 👋</h1><div class="sub">${dataCurta(h)}</div></div>${modo > 1 ? `<div class="topo-dir">${conexaoHtml}</div>` : ''}</header>
   <main class="tela-hoje modo-${modo}">
@@ -1008,7 +1007,7 @@ function sheetProva(avulso = false) {
 }
 
 // ---------- layout por largura de tela ----------
-const modoLayout = () => (innerWidth >= 1600 ? 3 : innerWidth >= 1100 ? 2 : 1);
+const modoLayout = () => (innerWidth >= 1100 ? 2 : 1); // computador: sempre 2 colunas (preferida à de 3)
 let modoAtual = modoLayout();
 addEventListener('resize', () => {
   const m = modoLayout();

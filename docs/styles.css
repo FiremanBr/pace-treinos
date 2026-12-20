@@ -224,7 +224,6 @@ body.sheet-aberto { overflow: hidden; }
   .card { padding: 20px 22px; transition: transform .18s ease, box-shadow .18s ease; }
   .card:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(20,24,33,.12); }
   .tela-hoje.modo-2 { grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr); }
-  .tela-hoje.modo-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(340px, .95fr); }
   .tela-hoje > .semana { grid-column: 1 / -1; gap: 10px; }
   .tela-hoje .dia { padding: 12px 10px 12px; text-align: left; display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; font-size: 12px; border-left: 4px solid var(--c, transparent); }
   .tela-hoje .dia b { font-size: 20px; grid-row: 1; grid-column: 2; }
