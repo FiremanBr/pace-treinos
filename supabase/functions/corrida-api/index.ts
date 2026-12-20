@@ -367,10 +367,11 @@ async function enviarPush(userId: string, payload: Record<string, unknown>, assi
 async function analisarENotificar(userId: string, perfil: any, ids: string[]) {
   const hoje = hojeBR();
   const desde = somarDias(hoje, -120);
-  const [{ data: ats }, { data: treinos }, { data: cargas }] = await Promise.all([
+  const [{ data: ats }, { data: treinos }, { data: cargas }, { data: bem }] = await Promise.all([
     admin.from("corrida_atividades").select("*, corrida_feedbacks(*)").eq("user_id", userId).gte("data", desde).order("data", { ascending: false }).order("inicio", { ascending: false }),
     admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", desde),
     admin.from("corrida_carga").select("*").eq("user_id", userId).gte("data", somarDias(hoje, -10)).order("data", { ascending: false }).limit(1),
+    admin.from("corrida_bemestar").select("data, fc_repouso").eq("user_id", userId).gte("data", desde),
   ]);
   const tipoDe = (x: any) => (treinos || []).find((t: any) => t.id === x.treino_id)?.tipo || x.fb?.detalhes?.tipo_inferido || "livre";
   const lista = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }))
@@ -383,7 +384,7 @@ async function analisarENotificar(userId: string, perfil: any, ids: string[]) {
     if (!ids.includes(a.id) || !a.fb) continue;
     const an = analisarAmplo({
       atividade: a, fb: a.fb, perfil, treino: (treinos || []).find((t: any) => t.id === a.treino_id) || null,
-      anteriores: lista.slice(i + 1), proximos, situacao,
+      anteriores: lista.slice(i + 1), proximos, situacao, bemestar: bem || [],
     });
     await admin.from("corrida_feedbacks").update({ detalhes: { ...(a.fb.detalhes || {}), analise: an } }).eq("id", a.fb.id);
     if (a.data >= somarDias(hoje, -2) && !a.fb.notificado_em) {

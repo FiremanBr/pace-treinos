@@ -187,3 +187,20 @@ body.sheet-aberto { overflow: hidden; }
 .nova { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--acento); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; vertical-align: middle; }
 
 .campo input[type="range"] { padding: 0; height: 32px; accent-color: var(--acento); background: none; border: 0; }
+
+/* do relógio */
+.rl-status { font-size: 12px; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
+.rl-ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.rl-alerta { color: var(--alerta); background: color-mix(in srgb, var(--alerta) 16%, transparent); }
+.rl-erro { color: var(--erro); background: color-mix(in srgb, var(--erro) 14%, transparent); }
+.rl-grade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.rl-num { font-size: 24px; font-weight: 800; line-height: 1.15; }
+.rl-num small { font-size: 12px; font-weight: 600; color: var(--tx2); }
+.rl-noites { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 14px; }
+.rl-noite { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--tx2); }
+.rl-noite.ult span { color: var(--acento); font-weight: 800; }
+.rl-barra { position: relative; width: 100%; max-width: 28px; height: 56px; background: var(--bg2); border-radius: 6px; overflow: hidden; }
+.rl-barra i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 6px 6px 0 0; }
+.rl-barra em { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--tx3); }
+.rl-noite small { font-size: 11px; color: var(--tx); }
+.rl-noite .rl-fc { color: var(--tx2); }

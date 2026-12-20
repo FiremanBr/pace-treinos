@@ -127,7 +127,7 @@ function esforcos(atividade, alvo, estrutura) {
   return (work.length ? work : ints).filter((i) => parecido(i) && forte(i));
 }
 
-export const FB_VERSAO = 5;
+export const FB_VERSAO = 6;
 
 // esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
 function rapidosDe(atividade, z) {
@@ -172,7 +172,8 @@ function pontosExtras(atividade, add, detalhes) {
   if (x.zonas?.length) {
     const acima = x.zonas.filter((zz) => zz.zona >= 3).reduce((s, zz) => s + (zz.pct || 0), 0);
     detalhes.pct_acima_z2 = acima;
-    return { acima, temp: x.temp_media };
+    const baixo = x.zonas.filter((zz) => zz.zona <= 2).reduce((s, zz) => s + (zz.pct || 0), 0);
+    return { acima, baixo, temp: x.temp_media };
   }
   return { acima: null, temp: x.temp_media };
 }
@@ -314,6 +315,13 @@ function avaliar({ treino, atividade, perfil }) {
 
     const regular = queda <= 5 ? 1 : 0.5;
     nota = Math.round(35 * cumprimento + 45 * aderencia + 10 * regular + 10 * (feitos / alvo.reps));
+    const nomeRep = treino.tipo === 'limiar' ? 'blocos' : 'tiros';
+    detalhes.nota_partes = [
+      { nome: 'Volume', pts: r1(35 * cumprimento), max: 35, motivo: cumprimento < 1 ? feito : null },
+      { nome: 'No ritmo-alvo', pts: r1(45 * aderencia), max: 45, motivo: noAlvo < Math.max(alvo.reps, reps.length) ? `${noAlvo} de ${Math.max(alvo.reps, reps.length)} ${nomeRep} na faixa` : null },
+      { nome: 'Regularidade', pts: r1(10 * regular), max: 10, motivo: regular < 1 ? `queda de ${Math.round(queda)} s/km na 2ª metade` : null },
+      { nome: 'Repetições', pts: r1(10 * (feitos / alvo.reps)), max: 10, motivo: feitos < alvo.reps ? `${feitos} de ${alvo.reps}` : null },
+    ];
     resumo = aderencia >= 0.8 && queda <= 5 ? 'Sessão de qualidade bem executada.'
       : queda > 5 ? 'Sessão com queda de ritmo na segunda metade.'
       : aderencia >= 0.6 ? 'Sessão boa: a maioria das repetições no alvo.'
@@ -348,11 +356,14 @@ function avaliar({ treino, atividade, perfil }) {
   // ---------- leve / longo / livre ----------
   const p = atividade.pace_s_km;
   let notaPace = 1, notaFc = 1;
+  const motivosFc = [], motivosPace = [];
+  // baixa a parte da FC na nota e guarda o porquê (aparece em "Como saiu a nota")
+  const limitarFc = (v, motivo) => { if (v < 1) motivosFc.push(motivo); notaFc = Math.min(notaFc, v); };
   const ex = pontosExtras(atividade, add, detalhes);
   if (ex.acima != null && ['longo', 'leve'].includes(treino.tipo)) {
-    if (ex.acima > 25) notaFc = 0.6; else if (ex.acima > 15) notaFc = 0.85;
+    if (ex.acima > 25) limitarFc(0.6, `${ex.acima}% do tempo acima da zona 2`); else if (ex.acima > 15) limitarFc(0.85, `${ex.acima}% do tempo acima da zona 2`);
     if (ex.acima > 25) add('alerta', `${ex.acima}% do tempo acima da zona 2: para o Garmin, boa parte desta corrida contou como aeróbico alto, não baixo.`);
-    else add('ok', `${100 - ex.acima}% do tempo nas zonas 1–2: aeróbico baixo de verdade.`);
+    else add('ok', `${ex.baixo}% do tempo nas zonas 1–2: aeróbico baixo de verdade.`);
   }
   if (ex.temp != null && ex.temp >= 25) add('info', `Corrida no calor (${Math.round(ex.temp)} °C de média): parte da subida da FC é do calor, não de falta de condicionamento.`);
   const met = atividade.extras?.metades;
@@ -360,46 +371,71 @@ function avaliar({ treino, atividade, perfil }) {
     const dPace = met[1].pace - met[0].pace, dFc = met[1].fc - met[0].fc;
     if (dPace < -5 && dFc > 6) add('info', `A 2ª metade foi ${Math.abs(dPace)} s/km mais rápida e a FC subiu ${dFc} bpm (${met[0].fc} → ${met[1].fc}): o final virou treino de intensidade.`);
   }
+  // treino guiado (todo ou em parte) pela FC: o teto segura a FC, então o desacoplamento aparece como
+  // ritmo caindo, não como FC subindo. É o que o plano pede ("aceite o pace cair"), por isso não tira pontos.
+  const capFc = passoFc ? passoFc.fc_max || perfil.fc_z2_max || 142 : null;
+  const fcGuiado = !!passoFc && atividade.fc_media && atividade.fc_media <= capFc;
   if (atividade.desacoplamento != null && ['longo', 'leve'].includes(treino.tipo)) {
     const d = Number(atividade.desacoplamento);
     detalhes.desacoplamento = d;
-    if (d > 10) notaFc = Math.min(notaFc, 0.85);
-    add(d < 5 ? 'ok' : d <= 10 ? 'info' : 'alerta',
-      d < 5 ? `Desacoplamento ${br(d)}%: ritmo e FC andaram juntos até o fim. Boa resistência aeróbica.`
-        : d <= 10 ? `Desacoplamento ${br(d)}%: a FC subiu em relação ao ritmo na 2ª metade (calor, hidratação ou limite atual da resistência).`
-        : `Desacoplamento ${br(d)}%: na 2ª metade o esforço passou do aeróbico baixo.`);
+    const calor = ex.temp != null && ex.temp >= 27 ? ` A ${Math.round(ex.temp)} °C, boa parte disso é o calor: a FC sobe com a temperatura e a desidratação, então o mesmo batimento rende menos ritmo.` : ' Pode ser calor, hidratação ou o limite atual da sua resistência.';
+    if (fcGuiado && d > 5) {
+      const queda = met?.length === 2 ? ` (${fmtPace(met[0].pace)} → ${fmtPace(met[1].pace)}/km, com a FC ${met[0].fc} → ${met[1].fc} bpm)` : '';
+      add('info', `Desacoplamento ${br(d)}%: como o alvo ${(treino.estrutura || []).some((sec) => sec.passos.some((q) => q.zona === 'E')) ? 'da 2ª metade ' : ''}era a FC, ele apareceu como ritmo caindo, não como FC subindo${queda}.${calor} Não tira pontos: a FC ficou onde o plano pedia.`);
+    } else {
+      if (d > 10) limitarFc(0.85, `desacoplamento de ${br(d)}% (a FC subiu bem mais que o ritmo na 2ª metade)`);
+      add(d < 5 ? 'ok' : d <= 10 ? 'info' : 'alerta',
+        d < 5 ? `Desacoplamento ${br(d)}%: ritmo e FC andaram juntos até o fim. Boa resistência aeróbica.`
+          : d <= 10 ? `Desacoplamento ${br(d)}%: a FC subiu em relação ao ritmo na 2ª metade.${calor}`
+          : `Desacoplamento ${br(d)}%: na 2ª metade a FC subiu bem mais que o ritmo.${calor}`);
+    }
   }
   if (passoFc) {
-    const cap = passoFc.fc_max || perfil.fc_z2_max || 142;
+    const cap = capFc;
+    const misto = (treino.estrutura || []).some((sec) => sec.passos.some((q) => q.zona === 'E'));
     detalhes.fc_teto = cap;
-    add('info', (treino.estrutura || []).some((sec) => sec.passos.some((q) => q.zona === 'E')) ? `Pace médio ${fmtPace(p)}/km (na 2ª metade o alvo era a FC).` : `Pace médio ${fmtPace(p)}/km (referência apenas, o alvo era a FC).`);
+    detalhes.fc_guiado = true;
+    add('info', misto ? `Pace médio ${fmtPace(p)}/km (na 2ª metade o alvo era a FC).` : `Pace médio ${fmtPace(p)}/km (referência apenas, o alvo era a FC).`);
+    let picos = false;
     if (!atividade.fc_media) add('alerta', 'Sem dados de FC nesta corrida: não dá para avaliar o aeróbico baixo.');
-    else if (atividade.fc_media > cap) { notaFc = 0.4; add('alerta', `FC média ${atividade.fc_media} bpm, acima do teto de ${cap} bpm. A sessão saiu do aeróbico baixo.`); }
-    else if (atividade.fc_max && atividade.fc_max > cap + 8) { notaFc = 0.85; add('info', `FC média ${atividade.fc_media} bpm dentro do teto, mas com picos até ${atividade.fc_max} bpm (subidas ou final acelerado).`); }
+    else if (atividade.fc_media > cap) { limitarFc(0.4, `FC média ${atividade.fc_media} bpm acima do teto de ${cap}`); add('alerta', `FC média ${atividade.fc_media} bpm, acima do teto de ${cap} bpm. A sessão saiu do aeróbico baixo.`); }
+    else if (atividade.fc_max && atividade.fc_max > cap + 8) { picos = true; limitarFc(0.85, `picos de FC até ${atividade.fc_max} bpm`); add('info', `FC média ${atividade.fc_media} bpm dentro do teto, mas com picos até ${atividade.fc_max} bpm (subidas ou final acelerado).`); }
     else add('ok', `FC média ${atividade.fc_media} bpm, abaixo do teto de ${cap} bpm: aeróbico baixo de verdade.`);
+    // 2ª metade bem abaixo do teto: dava para correr mais (sem perder pontos)
+    if (misto && met?.length === 2 && met[1].fc && met[1].fc <= cap - 5) {
+      detalhes.folga_fc = cap - met[1].fc;
+      add('info', `Na 2ª metade a FC média ficou em ${met[1].fc} bpm, ${cap - met[1].fc} abaixo do teto de ${cap}: o pace podia ter caído menos. Na próxima, deixe a FC chegar perto de ${cap - 2}–${cap} bpm.`);
+    }
     nota = Math.round(50 * cumprimento + 50 * notaFc);
+    detalhes.nota_partes = [
+      { nome: 'Volume', pts: r1(50 * cumprimento), max: 50, motivo: cumprimento < 1 ? `${feito}` : null },
+      { nome: 'FC', pts: r1(50 * notaFc), max: 50, motivo: motivosFc.join('; ') || null },
+    ];
     const alertas = pontos.some((x) => x.tipo === 'alerta');
     const acima = atividade.fc_media > cap;
     resumo = acima ? 'Volume feito, mas com FC acima da zona 2.' : cumprimento < 0.8 ? 'FC no lugar certo, mas tempo abaixo do planejado.'
       : !alertas && notaFc === 1 ? 'Aeróbico baixo bem executado.' : 'Aeróbico baixo com ressalvas.';
     sugestao = acima ? `Na próxima, comece mais devagar e caminhe sempre que passar de ${cap} bpm. No início parece lento demais, e é assim mesmo.`
       : cumprimento < 0.8 ? 'Tente completar o tempo, nem que seja caminhando parte dele. O que conta aqui é o tempo na zona 2.'
-      : notaFc < 1 ? `Nas subidas, caminhe para não passar de ${cap} bpm.`
+      : picos ? `Nas subidas, caminhe para não passar de ${cap} bpm.`
+      : notaFc < 1 ? `Na próxima, segure o ritmo para manter a FC na zona 2 (até ${cap} bpm) o tempo todo.`
+      : detalhes.folga_fc ? `Execução certa. Na 2ª metade, pode deixar a FC subir até perto de ${cap} bpm: mais ritmo, ainda no aeróbico baixo.`
       : 'Perfeito. Lance a carga do Garmin no fim de semana para a próxima segunda se ajustar.';
     return { nota: Math.max(0, Math.min(100, nota)), resumo, pontos, sugestao, detalhes };
   }
   if (p < z.E.min - 5) {
     notaPace = 0.5;
+    motivosPace.push(`pace médio ${fmtPace(p)}/km, mais rápido que o leve`);
     add('alerta', `Pace médio ${fmtPace(p)}/km, mais rápido que o leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km). Leve rápido demais rouba recuperação dos treinos fortes.`);
   } else {
     add('ok', `Pace médio ${fmtPace(p)}/km dentro do leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km).`);
   }
   if (treino.tipo === 'longo' && atividade.fc_media) {
     if (atividade.fc_media > fcTeto) {
-      notaFc = Math.min(notaFc, 0.4);
+      limitarFc(0.4, `FC média ${atividade.fc_media} bpm acima do teto de ${fcTeto}`);
       add('alerta', `FC média ${atividade.fc_media} bpm, acima do teto de ${fcTeto} bpm para o longo.`);
     } else if (atividade.fc_media > fcTeto - 4) {
-      notaFc = Math.min(notaFc, 0.8);
+      limitarFc(0.8, `FC média ${atividade.fc_media} bpm perto do teto de ${fcTeto}`);
       add('info', `FC média ${atividade.fc_media} bpm, perto do teto de ${fcTeto} bpm.`);
     } else {
       add('ok', `FC média ${atividade.fc_media} bpm, abaixo do teto de ${fcTeto} bpm — longo aeróbico de verdade.`);
@@ -408,6 +444,9 @@ function avaliar({ treino, atividade, perfil }) {
     add('info', `FC média ${atividade.fc_media} bpm${atividade.fc_max ? `, máxima ${atividade.fc_max}` : ''}.`);
   }
   nota = treino._inferido ? Math.round(40 * notaPace + 60 * notaFc) : Math.round(45 * cumprimento + 30 * notaPace + 25 * notaFc);
+  detalhes.nota_partes = treino._inferido
+    ? [{ nome: 'Ritmo', pts: r1(40 * notaPace), max: 40, motivo: motivosPace.join('; ') || null }, { nome: 'FC', pts: r1(60 * notaFc), max: 60, motivo: motivosFc.join('; ') || null }]
+    : [{ nome: 'Volume', pts: r1(45 * cumprimento), max: 45, motivo: cumprimento < 1 ? feito : null }, { nome: 'Ritmo', pts: r1(30 * notaPace), max: 30, motivo: motivosPace.join('; ') || null }, { nome: 'FC', pts: r1(25 * notaFc), max: 25, motivo: motivosFc.join('; ') || null }];
   const temAlerta = pontos.some((x) => x.tipo === 'alerta');
   resumo = !temAlerta ? (treino.tipo === 'longo' ? 'Longo bem conduzido.' : 'Treino leve bem conduzido.')
     : notaPace < 1 ? 'Volume feito, mas rápido demais para o objetivo do dia.'

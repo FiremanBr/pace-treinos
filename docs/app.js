@@ -193,6 +193,46 @@ function cardGarmin() {
   </div>`;
 }
 
+// ---------- do relógio: sono e FC de repouso (mexem nos treinos dos próximos dias) ----------
+function cardRelogio() {
+  const h = hoje();
+  const rec = sinaisRecuperacao(S.bemestar, h);
+  const ult = S.bemestar.slice().reverse().find((b) => b.fc_repouso || b.sono_s);
+  if (!ult) return conectado() ? `<div class="card"><h2>Do relógio</h2><p class="muted pequeno" style="margin:0">Ainda sem FC de repouso e sono do relógio. No Intervals.icu, em Configurações → Garmin Connect, deixe marcados os dados de bem-estar (wellness).</p></div>` : '';
+  const noites = Array.from({ length: 7 }, (_, i) => somarDias(h, i - 6)).map((d) => ({ d, b: S.bemestar.find((x) => x.data === d) || {} }));
+  const sonos = noites.map((n) => Number(n.b.sono_s)).filter((x) => x > 3600);
+  const notas = noites.map((n) => Number(n.b.sono_nota)).filter((x) => x > 0);
+  const med = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const sono7 = med(sonos), nota7 = med(notas);
+  const dif = ult.fc_repouso && rec.fcBase ? ult.fc_repouso - rec.fcBase : null;
+  const st = rec.freio >= 2 ? { cls: 'erro', txt: 'Pegue leve' } : rec.freio === 1 ? { cls: 'alerta', txt: 'Sem progressão' } : { cls: 'ok', txt: 'Pronto para treinar' };
+  const corNoite = (n) => (!n ? 'var(--tx3)' : n >= 80 ? 'var(--ok)' : n >= 60 ? 'var(--alerta)' : 'var(--erro)');
+  const maxS = Math.max(9 * 3600, ...sonos);
+  const barras = noites.map(({ d, b }) => {
+    const sv = Number(b.sono_s) || 0;
+    return `<div class="rl-noite${d === ult.data ? ' ult' : ''}" title="${dataCurta(d)}${sv ? ` · ${horasTxt(sv)}` : ''}${b.sono_nota ? ` · nota ${b.sono_nota}` : ''}${b.fc_repouso ? ` · FC ${b.fc_repouso}` : ''}">
+      <div class="rl-barra"><i style="height:${sv ? Math.max(6, Math.round((sv / maxS) * 100)) : 0}%;background:${corNoite(b.sono_nota)}"></i><em style="bottom:${Math.round((7 * 3600 / maxS) * 100)}%"></em></div>
+      <small class="num">${sv ? horasTxt(sv) : '—'}</small>
+      <small class="num rl-fc">${b.fc_repouso || '—'}</small>
+      <span>${DIAS[dt(d).getDay()]}</span></div>`;
+  }).join('');
+  const quando = ult.data === h ? 'Última noite' : ult.data === somarDias(h, -1) ? 'Noite de ontem' : `Sono · ${dataCurta(ult.data)}`;
+  return `<div class="card card-relogio">
+    <div class="linha entre"><h2 style="margin:0">⌚ Do relógio</h2><span class="rl-status rl-${st.cls}">${st.txt}</span></div>
+    <div class="rl-grade">
+      <div><div class="muted pequeno">${quando}</div><div class="rl-num num">${ult.sono_s ? horasTxt(ult.sono_s) : '—'}</div><div class="pequeno" style="color:${corNoite(ult.sono_nota)}">${ult.sono_nota ? `nota ${ult.sono_nota}` : '&nbsp;'}</div></div>
+      <div><div class="muted pequeno">Média 7 noites</div><div class="rl-num num">${sono7 ? horasTxt(sono7) : '—'}</div><div class="pequeno muted">${nota7 ? `nota ${Math.round(nota7)}` : '&nbsp;'}</div></div>
+      <div><div class="muted pequeno">FC de repouso</div><div class="rl-num num">${ult.fc_repouso || '—'}<small> bpm</small></div><div class="pequeno ${dif == null ? 'muted' : ''}" style="${dif != null ? `color:${dif >= 5 ? 'var(--erro)' : dif >= 3 ? 'var(--alerta)' : 'var(--ok)'}` : ''}">${rec.fcBase ? `normal ${rec.fcBase}${dif ? ` (${dif > 0 ? '+' : '−'}${Math.abs(dif)})` : ''}` : '&nbsp;'}</div></div>
+    </div>
+    ${ult.hrv ? `<div class="pequeno muted" style="margin-top:6px">VFC (HRV) ${Math.round(ult.hrv)} ms</div>` : ''}
+    <div class="rl-noites">${barras}</div>
+    <div class="pequeno muted" style="margin-top:2px">Barras: horas de sono (cor pela nota do sono; linha em 7 h). Embaixo, a FC de repouso de cada manhã.</div>
+    ${rec.motivos.length ? `<div class="pequeno" style="color:var(--${st.cls});margin-top:10px">⚠️ ${esc(rec.motivos.join(' · '))}. Os treinos dos próximos 3 dias já levam isso em conta.</div>`
+      : `<div class="pequeno" style="margin-top:10px">Sono e FC de repouso dentro do normal: o plano segue sem freio.</div>`}
+    <p class="ref" style="margin:6px 0 0">O plano freia sozinho se a média de sono das últimas 3 noites ficar abaixo de 6 h (abaixo de 5 h, tira intensidade) ou se a FC de repouso ficar 5+ bpm acima do seu normal.</p>
+  </div>`;
+}
+
 // ---------- check-in de domingo ----------
 const LOCAIS_DOR = ['Pé', 'Tornozelo', 'Canela', 'Panturrilha', 'Joelho', 'Coxa', 'Quadril', 'Lombar', 'Outro'];
 const checkinDaSemana = () => (S.checkin && S.checkin.data >= somarDias(hoje(), -6) ? S.checkin : null);
@@ -201,17 +241,11 @@ function cardCheckin() {
   const ck = checkinDaSemana();
   const dow = dt(hoje()).getDay();
   const pedir = !ck && [0, 1, 6].includes(dow);
-  const rec = sinaisRecuperacao(S.bemestar, hoje());
-  const ult = S.bemestar.slice().reverse().find((b) => b.fc_repouso || b.sono_s);
-  const relogio = ult ? `<div class="pequeno" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--linha)">⌚ <b>Do relógio</b> (${dataCurta(ult.data)}): ${ult.fc_repouso ? `FC de repouso ${ult.fc_repouso} bpm${rec.fcBase ? ` (normal ${rec.fcBase})` : ''}` : ''}${ult.fc_repouso && ult.sono_s ? ' · ' : ''}${ult.sono_s ? `sono ${horasTxt(ult.sono_s)}${ult.sono_nota ? ` (nota ${ult.sono_nota})` : ''}` : ''}
-      ${rec.motivos.length ? `<div style="color:var(--alerta);margin-top:4px">⚠️ ${esc(rec.motivos.join(' · '))}. Os treinos dos próximos 3 dias já levam isso em conta.</div>` : ''}</div>`
-    : conectado() ? '<p class="muted pequeno" style="margin:10px 0 0">Ainda sem FC de repouso e sono do relógio. No Intervals.icu, em Configurações → Garmin Connect, deixe marcados os dados de bem-estar (wellness).</p>' : '';
   const resumo = ck ? `<div style="margin-top:6px">Cansaço <b>${ck.cansaco}/10</b> · ${ck.dor_nivel ? `dor <b>${ck.dor_nivel}/10</b>${ck.dor_local ? ` (${esc(ck.dor_local.toLowerCase())})` : ''}` : 'sem dor'}</div>
       <div class="muted pequeno">${dataCurta(ck.data)} · vale para os treinos até ${dataCurta(somarDias(ck.data, 8))}</div>` : '';
   return `<div class="card"${pedir ? ' style="border-color:var(--acento)"' : ''}>
     <div class="linha entre"><h2 style="margin:0">Check-in da semana</h2><button class="btn peq${ck ? '' : ' prim'}" data-acao="checkin">${ck ? 'Editar' : 'Responder'}</button></div>
     ${ck ? resumo : `<p class="muted pequeno" style="margin:6px 0 0">Leva 20 segundos. Responda no domingo: cansaço e dor que o relógio não mede. Os treinos da semana se ajustam.</p>`}
-    ${relogio}
   </div>`;
 }
 
@@ -413,7 +447,7 @@ function analiseDe(a) {
     treino: S.treinos.find((t) => t.id === a.treino_id) || null,
     anteriores: S.atividades.slice(i + 1).map((x) => ({ ...x, tipo: tipoAtiv(x) })),
     proximos: S.treinos.filter((t) => t.data > a.data).sort((p, q) => p.data.localeCompare(q.data)),
-    situacao: situacaoCarga(cargaRecente()),
+    situacao: situacaoCarga(cargaRecente()), bemestar: S.bemestar,
   });
 }
 const analiseHtml = (an) => (an ? `<div class="analise">${an.secoes.map((x) => `<section><h4>${x.icone} ${esc(x.titulo)}</h4><p>${esc(x.texto)}</p></section>`).join('')}</div>` : '');
@@ -487,6 +521,7 @@ function telaHoje() {
   <main>
     ${conexaoHtml}
     <div class="semana">${semana}</div>
+    ${cardRelogio()}
     ${heroHtml}
     ${fbHtml}
     ${cardCheckin()}
