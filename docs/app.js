@@ -765,8 +765,13 @@ async function atualizarCardPush() {
   const { data: lista } = await sb.from('corrida_push').select('id, dispositivo, endpoint, created_at').order('created_at');
   const ativo = sub && (lista || []).some((x) => x.endpoint === sub.endpoint);
   const perm = Notification.permission;
+  // último aviso que o servidor conseguiu entregar ao serviço de notificações (Google, Apple ou Mozilla)
+  const ultAviso = S.atividades.filter((a) => a.fb?.notificado_em).sort((x, y) => y.fb.notificado_em.localeCompare(x.fb.notificado_em))[0];
+  const avisoTxt = ultAviso ? `<p class="muted pequeno" style="margin:6px 0 0">Último aviso enviado: ${new Date(ultAviso.fb.notificado_em).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} (${esc(analiseDe(ultAviso)?.titulo || ultAviso.nome || 'corrida')}).</p>` : '';
   el.innerHTML = `${ativo ? '<div class="conectado">✓ Ativadas neste aparelho</div>' : perm === 'denied' ? '<p class="pequeno" style="color:var(--erro);margin:0">Notificações bloqueadas neste navegador. Libere nas configurações do site (ícone de cadeado ao lado do endereço) e volte aqui.</p>' : ''}
     ${(lista || []).length ? `<p class="muted pequeno" style="margin:8px 0 0">Recebendo em: ${(lista || []).map((x) => esc(x.dispositivo || 'aparelho')).join(', ')}</p>` : ''}
+    ${(lista || []).length ? avisoTxt : ''}
+    ${!ativo && (lista || []).length ? '<p class="muted pequeno" style="margin:6px 0 0">Para testar, abra o Pace no aparelho que recebe: lá aparece o botão de notificação de teste.</p>' : ''}
     <div class="acoes">
       ${ativo ? '<button class="btn peq" data-acao="push-teste">Enviar notificação de teste</button><button class="btn peq perigo" data-acao="push-desativar">Desativar neste aparelho</button>'
         : perm === 'denied' ? '' : '<button class="btn prim" data-acao="push-ativar">🔔 Ativar notificações neste aparelho</button>'}
