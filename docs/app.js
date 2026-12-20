@@ -700,8 +700,8 @@ function telaPerfil() {
     <div class="card"><h2>Condicionamento (VDOT)</h2>
       <form class="form" id="form-vdot">
         <div class="grade2">
-          <label class="campo">Distância da prova<select name="dist">${[[5000, '5 km'], [10000, '10 km'], [3000, '3 km'], [21097, '21 km']].map(([v, l]) => `<option value="${v}" ${p.prova_ref_dist_m == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          <label class="campo">Tempo (mm:ss)<input name="tempo" value="${p.prova_ref_tempo_s ? fmtTempo(p.prova_ref_tempo_s) : ''}" inputmode="numeric"></label>
+          <label class="campo">Distância da prova<select name="dist">${[[3000, '3 km'], [5000, '5 km'], [10000, '10 km'], [21097, '21 km'], [42195, '42 km']].map(([v, l]) => `<option value="${v}" ${p.prova_ref_dist_m == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="campo">Tempo (mm:ss ou h:mm:ss)<input name="tempo" value="${p.prova_ref_tempo_s ? fmtTempo(p.prova_ref_tempo_s) : ''}" inputmode="numeric"></label>
         </div>
         <label class="campo">ou VDOT direto<input name="vdot" value="${br1(p.vdot)}" inputmode="decimal"></label>
         <button class="btn prim">Salvar VDOT</button>
