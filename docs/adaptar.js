@@ -4,7 +4,7 @@
 //  3) no Status de treinamento (freio quando a carga está alta ou o status é improdutivo),
 //  4) no check-in de domingo (cansaço e dor) e nos dados do relógio (FC de repouso e sono),
 //  5) no limiar de lactato do Garmin (ritmo do limiar, quando ele for mais lento que o do VDOT),
-//  6) na prova-alvo: distância (5, 10 ou 21 km) muda a ênfase; a data traz o polimento e a semana da prova.
+//  6) na prova-alvo: distância (3, 5, 10, 21 ou 42 km) muda a ênfase; a data traz o polimento e a semana da prova.
 // Travas: muda no máximo 1 nível por semana; semana de descarga nunca aumenta; nunca dois dias fortes seguidos.
 import { zonasDePace, fmtPace } from './vdot.js';
 import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga, leve, estruturaLongo, porqueLongo } from './plano.js';
@@ -272,9 +272,9 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   const lt = zonasComLimiar(z0, perfil, treino.data);
   const z = treino.tipo === 'limiar' ? lt.z : z0;
   const cfg = provaDoPerfil(perfil);
-  const fp = faseDaProva(treino.data, perfil.meta_data);
+  const fp = faseDaProva(treino.data, perfil.meta_data, cfg);
   const vdot = Number(perfil.vdot);
-  const vol = fp.fase === 'polimento' ? 0.7 : 1;
+  const vol = fp.fase === 'polimento' ? fp.vol : 1;
   // no polimento a redução vem dele: a semana de descarga do bloco não soma por cima
   const semana = vol < 1 && treino.semana === 4 ? 3 : treino.semana || 1, bloco = treino.bloco || 1;
   const sc = situacaoCarga(carga);
@@ -297,7 +297,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
     motivos.push(`semana da prova: ${fp.dias > 1 ? `faltam ${fp.dias} dias` : 'falta 1 dia'} → volume baixo, só ativação`);
     return fim(semanaDaProva(treino.tipo, { z: z0, cfg, vdot, fcZ2, tetoFc: perfil.fc_teto_longo || 152, dias: fp.dias, longos, semana, bloco }), [REFERENCIAS.P]);
   }
-  if (vol < 1) motivos.push(`polimento: faltam ${fp.dias} dias para a prova → volume 30% menor, intensidade mantida`);
+  if (vol < 1) motivos.push(`polimento: faltam ${fp.dias} dias para a prova → volume ${Math.round((1 - vol) * 100)}% menor, intensidade mantida`);
   // leve que não é a segunda: só muda para desfazer um ajuste antigo do check-in
   if (treino.tipo === 'leve' && dowT !== 1) return /check-in/.test(treino.ajuste || '') ? fim(leve(z0, semana)) : null;
   if (ck?.trocarQualidade && ['tiros', 'limiar'].includes(treino.tipo)) { motivos.push(...ck.motivos); return fim(rodagemNoLugar(treino.tipo, fcZ2, ck, z0), [REFERENCIAS.REC]); }

@@ -208,7 +208,7 @@ function cardMeta(z) {
   const prev = preverTempo(Number(p.vdot), cfg.dist);
   const meta = p.meta_tempo_s;
   const dias = p.meta_data && p.meta_data >= hoje() ? diasAte(p.meta_data) : null;
-  const fase = dias != null ? faseDaProva(hoje(), p.meta_data).fase : 'normal';
+  const fase = dias != null ? faseDaProva(hoje(), p.meta_data, cfg).fase : 'normal';
   const faseTxt = { prova: 'É hoje! Boa prova.', semana_prova: 'Semana da prova: volume baixo, só ativação.', polimento: 'Polimento: volume menor, intensidade mantida.' }[fase] || '';
   const pz = prazoProva();
   return `<div class="card"><h2>Rumo à meta · ${cfg.nome}</h2>
@@ -249,19 +249,19 @@ async function sincronizarProvaAlvo() {
 function cardProvaAlvo(p) {
   const cfg = provaDoPerfil(p);
   const pz = prazoProva();
-  const opcs = [[5000, '5 km'], [10000, '10 km'], [21097, '21 km']];
+  const opcs = [[3000, '3 km'], [5000, '5 km'], [10000, '10 km'], [21097, '21 km'], [42195, '42 km']];
   return `<div class="card"><h2>Prova-alvo</h2>
     <form class="form" id="form-prova-alvo">
       <div class="grade2">
         <label class="campo">Distância<select name="dist">${opcs.map(([v, l]) => `<option value="${v}" ${cfg.dist === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="campo">Data da prova<input name="meta_data" type="date" value="${p.meta_data || ''}"></label>
       </div>
-      <label class="campo">Meta de tempo (mm:ss ou h:mm:ss)<input name="meta" value="${p.meta_tempo_s ? fmtTempo(p.meta_tempo_s) : ''}" inputmode="numeric" placeholder="${cfg.dist > 10000 ? '1:59:00' : cfg.dist > 5000 ? '52:00' : '22:00'}"></label>
+      <label class="campo">Meta de tempo (mm:ss ou h:mm:ss)<input name="meta" value="${p.meta_tempo_s ? fmtTempo(p.meta_tempo_s) : ''}" inputmode="numeric" placeholder="${{ 3000: '12:30', 5000: '22:00', 10000: '52:00', 21097: '1:59:00', 42195: '4:10:00' }[cfg.dist]}"></label>
       <p class="ref" id="pa-foco" style="margin:0">${esc(cfg.foco)}</p>
       ${pz?.curto ? `<p class="pequeno" style="color:var(--alerta);margin:0">⚠️ Prazo curto para um longo de ${pz.alvo} km: o ideal seriam ~${pz.necessarias} semanas, faltam ${pz.disponiveis}. O plano chega a cerca de ${pz.alcancavel} km sem pular o limite de 10%.</p>` : ''}
       <button class="btn prim">Salvar e ajustar o plano</button>
     </form>
-    <p class="ref">Ao trocar a distância, os treinos das próximas 5 semanas se refazem (e os que já estão no Garmin são reenviados). Com a data, as 2 semanas antes da prova viram polimento e o dia da prova entra no calendário.</p>
+    <p class="ref">Ao trocar a distância, os treinos das próximas 5 semanas se refazem (e os que já estão no Garmin são reenviados). Com a data, as 2 semanas antes da prova (3 na maratona) viram polimento e o dia da prova entra no calendário.</p>
   </div>`;
 }
 

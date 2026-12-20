@@ -1,4 +1,4 @@
-// Prova-alvo: o que muda no plano conforme a distância (5, 10 ou 21 km) e a data da prova.
+// Prova-alvo: o que muda no plano conforme a distância (3, 5, 10, 21 ou 42 km) e a data da prova.
 // Mesma cópia usada no servidor (supabase/functions/corrida-api/prova.js).
 // Bases: Daniels' Running Formula (4ª ed., 2022) para a ênfase de cada distância;
 // Bosquet et al., Med Sci Sports Exerc 2007 (meta-análise de polimento: 8–14 dias, volume 41–60% menor,
@@ -10,6 +10,16 @@ import { preverTempo, fmtPace } from './vdot.js';
 // longo: base = km nas semanas 1–4 do 1º bloco; max = teto do longo; alvo = longo que a preparação busca
 // ritmoNoLongo: km finais no ritmo de prova, por semana do bloco (0 = longo todo leve)
 export const PROVAS = {
+  3000: {
+    dist: 3000, nome: '3 km',
+    tiros: [{ d: 400, n: 10, mn: 8, mx: 14, rec: 120 }, { d: 800, n: 5, mn: 4, mx: 6, rec: 180 }, { d: 400, n: 12, mn: 8, mx: 14, rec: 120 }],
+    limiar: { reps: [2, null, 3, 2], repsMax: 4, cont: 15, contInc: 3, contMax: 25 },
+    longo: { base: [6, 7, 8, 5], max: 12, alvo: 9 },
+    ritmoNoLongo: [0, 0, 0, 0],
+    foco: 'Nos 3 km, velocidade e VO₂máx mandam: mais tiros curtos de 400 m em ritmo de repetição, tiros de 800 m perto do VO₂máx, limiar curto de apoio e longo moderado.',
+    tiros_I: 'Tiros de 2 a 4 minutos perto do VO₂máx sobem o teto aeróbico. Nos 3 km você corre acima dele, então este teto e a velocidade dos 400 m andam juntos.',
+    limiar_porque: 'Um limiar curto mantém a base aeróbica e ajuda a recuperar entre os tiros, sem tirar energia dos treinos de velocidade, que são o centro da preparação para os 3 km.',
+  },
   5000: {
     dist: 5000, nome: '5 km',
     tiros: [{ d: 400, n: 8, mn: 6, mx: 12, rec: 120 }, { d: 800, n: 5, mn: 4, mx: 7, rec: 180 }, { d: 1000, n: 5, mn: 4, mx: 6, rec: 180 }],
@@ -40,12 +50,25 @@ export const PROVAS = {
     tiros_I: 'Tiros perto do VO₂máx mantêm o teto aeróbico alto, o que deixa o ritmo de meia (bem abaixo do VO₂máx) mais fácil de sustentar.',
     limiar_porque: 'Na meia maratona você corre um pouco abaixo do limiar por mais de uma hora e meia. Subir o limiar é o que mais melhora o seu ritmo de prova.',
   },
+  42195: {
+    dist: 42195, nome: '42 km',
+    tiros: [{ d: 800, n: 5, mn: 4, mx: 6, rec: 150 }, { d: 1000, n: 5, mn: 4, mx: 6, rec: 180 }, { d: 1200, n: 4, mn: 3, mx: 5, rec: 180 }],
+    limiar: { reps: [4, null, 5, 2], repsMax: 7, cont: 30, contInc: 5, contMax: 50 },
+    longo: { base: [14, 16, 18, 12], max: 32, alvo: 30 },
+    ritmoNoLongo: [0, 6, 10, 0],
+    polimentoDias: 21,
+    foco: 'Na maratona, o que decide é a resistência: o longo cresce até 28–32 km, com trechos longos no ritmo de maratona, e o limiar sustenta o ritmo. Os tiros ficam de apoio e o polimento é de 3 semanas.',
+    tiros_I: 'Tiros perto do VO₂máx mantêm o teto aeróbico alto, o que deixa o ritmo de maratona (bem abaixo dele) mais econômico.',
+    limiar_porque: 'Subir o limiar faz o ritmo de maratona ficar mais longe do seu limite, e é isso que evita a quebra nos quilômetros finais.',
+  },
 };
 
 export function provaDoPerfil(perfil) {
   const d = Number(perfil?.meta_dist_m) || 5000;
+  if (d >= 30000) return PROVAS[42195];
   if (d >= 15000) return PROVAS[21097];
   if (d >= 8000) return PROVAS[10000];
+  if (d < 4000) return PROVAS[3000];
   return PROVAS[5000];
 }
 
@@ -60,15 +83,17 @@ export const passoRitmoProva = (vdot, cfg, extra) => {
 
 const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 
-// fase do treino em relação à prova: normal · polimento (8–14 dias antes) · semana_prova (1–7) · prova (no dia)
-export function faseDaProva(dataTreino, metaData) {
-  if (!metaData || !dataTreino) return { fase: 'normal', dias: null };
+// fase do treino em relação à prova: normal · polimento (8–14 dias antes; na maratona, 8–21) · semana_prova (1–7) · prova (no dia)
+// vol: quanto do volume normal fica no polimento (na maratona, a 3ª semana antes corta menos)
+export function faseDaProva(dataTreino, metaData, cfg = null) {
+  if (!metaData || !dataTreino) return { fase: 'normal', dias: null, vol: 1 };
   const dias = diasEntre(dataTreino, metaData);
-  if (dias < 0) return { fase: 'normal', dias };
-  if (dias === 0) return { fase: 'prova', dias };
-  if (dias <= 7) return { fase: 'semana_prova', dias };
-  if (dias <= 14) return { fase: 'polimento', dias };
-  return { fase: 'normal', dias };
+  if (dias < 0) return { fase: 'normal', dias, vol: 1 };
+  if (dias === 0) return { fase: 'prova', dias, vol: 1 };
+  if (dias <= 7) return { fase: 'semana_prova', dias, vol: 1 };
+  if (dias <= 14) return { fase: 'polimento', dias, vol: 0.7 };
+  if (dias <= (cfg?.polimentoDias || 14)) return { fase: 'polimento', dias, vol: 0.8 };
+  return { fase: 'normal', dias, vol: 1 };
 }
 
 // Quanto tempo leva para o longo chegar ao alvo da distância respeitando +10% por longo,
@@ -81,9 +106,9 @@ export function prazoDoLongo(maiorAtual, cfg, diasAteProva) {
     semanas++;
     if (semanas % 4 !== 0) km = Math.floor(km * 1.1 * 10) / 10;
   }
-  const necessarias = semanas + 2;
+  const necessarias = semanas + Math.round((cfg.polimentoDias || 14) / 7);
   const disponiveis = diasAteProva != null ? Math.floor(diasAteProva / 7) : null;
   let alcancavel = Math.max(5, Number(maiorAtual) || cfg.longo.base[0]);
-  if (disponiveis != null) for (let s = 1; s <= Math.max(0, disponiveis - 2); s++) if (s % 4 !== 0) alcancavel = Math.min(alvo, Math.floor(alcancavel * 1.1 * 10) / 10);
+  if (disponiveis != null) for (let s = 1; s <= Math.max(0, disponiveis - Math.round((cfg.polimentoDias || 14) / 7)); s++) if (s % 4 !== 0) alcancavel = Math.min(alvo, Math.floor(alcancavel * 1.1 * 10) / 10);
   return { alvo, necessarias, disponiveis, alcancavel: Math.floor(alcancavel), curto: disponiveis != null && disponiveis < necessarias };
 }
