@@ -311,6 +311,37 @@ function cardRelogio() {
   </div>`;
 }
 
+// ---------- VDOT (automático, com correção à mão) ----------
+function cardVdot(p, z) {
+  const cfg = provaDoPerfil(p);
+  const auto = p.vdot_auto !== false;
+  const ult = p.vdot_data ? `Última mudança: ${dataCurta(p.vdot_data)}${p.vdot_motivo ? ` (${esc(p.vdot_motivo)})` : ''}.` : 'Ainda não mudou desde que o ajuste automático foi ligado.';
+  return `<div class="card"><h2>Condicionamento (VDOT)</h2>
+    <div class="linha entre" style="align-items:flex-end">
+      <div><div class="muted pequeno">VDOT atual</div><div class="num" style="font-size:34px;font-weight:800;line-height:1.1">${br1(p.vdot)}</div></div>
+      <div style="text-align:right"><div class="muted pequeno">${cfg.nome} previsto</div><div class="num" style="font-size:22px;font-weight:800">${fmtTempo(preverTempo(Number(p.vdot), cfg.dist))}</div></div>
+    </div>
+    <p class="pequeno" style="margin:10px 0 0;line-height:1.45">O VDOT resume o seu condicionamento e define os ritmos de todos os treinos. ${auto
+      ? 'Ele <b>sobe sozinho</b> quando uma prova ou teste mostra um VDOT maior, ou quando dois treinos de qualidade seguidos ficam acima do ritmo-alvo (até +1 por bloco). <b>Nunca baixa sozinho.</b> A cada mudança você recebe um aviso e os próximos treinos já mudam de ritmo.'
+      : 'O ajuste automático está desligado: o VDOT só muda quando você corrige à mão.'}</p>
+    ${auto ? `<p class="muted pequeno" style="margin:6px 0 0">${ult}</p>` : ''}
+    <label class="toggle pequeno" style="margin-top:10px"><span>Ajustar o VDOT automaticamente</span><input type="checkbox" data-vdot-auto ${auto ? 'checked' : ''}></label>
+    <div class="zonas" style="margin-top:12px">${['E', 'T', 'I', 'R'].map((k) => `<div class="zona"><span>${z[k].nome}</span><b>${fmtPace(z[k].min)}–${fmtPace(z[k].max)}/km</b></div>`).join('')}</div>
+    <details class="rl-regras" style="margin-top:12px"><summary>Corrigir à mão</summary>
+      <p style="margin:6px 0 10px">Use se você correu uma prova sem o relógio, ou se os ritmos estão fortes demais (é a única forma de baixar o VDOT).</p>
+      <form class="form" id="form-vdot">
+        <div class="grade2">
+          <label class="campo">Distância da prova<select name="dist">${[[3000, '3 km'], [5000, '5 km'], [10000, '10 km'], [21097, '21 km'], [42195, '42 km']].map(([v, l]) => `<option value="${v}" ${p.prova_ref_dist_m == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="campo">Tempo (mm:ss ou h:mm:ss)<input name="tempo" value="${p.prova_ref_tempo_s ? fmtTempo(p.prova_ref_tempo_s) : ''}" inputmode="numeric"></label>
+        </div>
+        <label class="campo">ou VDOT direto<input name="vdot" value="${br1(p.vdot)}" inputmode="decimal"></label>
+        <button class="btn prim">Salvar e ajustar os treinos</button>
+      </form>
+    </details>
+    <p class="ref">Ritmos pelo seu nível atual, não pela meta (Daniels, 2022).</p>
+  </div>`;
+}
+
 // ---------- check-in de domingo ----------
 const LOCAIS_DOR = ['Pé', 'Tornozelo', 'Canela', 'Panturrilha', 'Joelho', 'Coxa', 'Quadril', 'Lombar', 'Outro'];
 const checkinDaSemana = () => (S.checkin && S.checkin.data >= somarDias(hoje(), -6) ? S.checkin : null);
@@ -697,18 +728,7 @@ function telaPerfil() {
         </form>`}
     </div>
 
-    <div class="card"><h2>Condicionamento (VDOT)</h2>
-      <form class="form" id="form-vdot">
-        <div class="grade2">
-          <label class="campo">Distância da prova<select name="dist">${[[3000, '3 km'], [5000, '5 km'], [10000, '10 km'], [21097, '21 km'], [42195, '42 km']].map(([v, l]) => `<option value="${v}" ${p.prova_ref_dist_m == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-          <label class="campo">Tempo (mm:ss ou h:mm:ss)<input name="tempo" value="${p.prova_ref_tempo_s ? fmtTempo(p.prova_ref_tempo_s) : ''}" inputmode="numeric"></label>
-        </div>
-        <label class="campo">ou VDOT direto<input name="vdot" value="${br1(p.vdot)}" inputmode="decimal"></label>
-        <button class="btn prim">Salvar VDOT</button>
-      </form>
-      <div class="zonas" style="margin-top:12px">${['E', 'T', 'I', 'R'].map((k) => `<div class="zona"><span>${z[k].nome}</span><b>${fmtPace(z[k].min)}–${fmtPace(z[k].max)}/km</b></div>`).join('')}</div>
-      <p class="ref">Paces de treino pelo seu nível atual, não pela meta (Daniels, 2022). Ao atualizar o VDOT, gere um novo bloco para aplicar os novos paces.</p>
-    </div>
+    ${cardVdot(p, z)}
 
     ${cardNotificacoes()}
 
@@ -941,7 +961,7 @@ function sheetAtividade(id) {
     ${extrasHtml(a)}
     ${zonasHtml(a)}
     ${fb.sugestao ? `<div class="sugestao" style="margin-top:14px">💡 <b>Próximo passo:</b> ${esc(fb.sugestao)}</div>` : ''}
-    ${vs && vs > Number(S.perfil.vdot) ? `<button class="btn prim cheio" style="margin-top:12px" data-vdot="${vs}">Atualizar VDOT para ${br1(vs)}</button>` : ''}
+    ${vs && vs > Number(S.perfil.vdot) && S.perfil.vdot_auto === false ? `<button class="btn prim cheio" style="margin-top:12px" data-vdot="${vs}">Atualizar VDOT para ${br1(vs)}</button>` : ''}
     <div class="ref" style="margin-top:12px"><a href="https://intervals.icu/activities/${esc(a.intervals_activity_id)}" target="_blank" rel="noopener">Abrir no Intervals.icu ↗</a></div>`);
 }
 
@@ -1090,7 +1110,12 @@ function ligarFormsPerfil() {
       const mudouTempo = tempo && (tempo !== S.perfil.prova_ref_tempo_s || dist !== S.perfil.prova_ref_dist_m);
       if (mudouTempo) vdot = Math.round(calcularVdot(dist, tempo) * 10) / 10;
       if (!(vdot > 20 && vdot < 85)) throw new Error('VDOT inválido.');
-      await salvarPerfil({ vdot, prova_ref_dist_m: dist, prova_ref_tempo_s: tempo || S.perfil.prova_ref_tempo_s }, `VDOT ${br1(vdot)} salvo. Gere um novo bloco para aplicar.`);
+      const { data: pf, error } = await sb.from('corrida_perfil').update({ vdot, prova_ref_dist_m: dist, prova_ref_tempo_s: tempo || S.perfil.prova_ref_tempo_s,
+        vdot_data: hoje(), vdot_fonte: 'manual', vdot_motivo: 'corrigido à mão' }).eq('user_id', S.sessao.user.id).select().single();
+      if (error) throw error;
+      S.perfil = pf;
+      const mud = await adaptarProximos(); render();
+      toast(`VDOT ${br1(vdot)} salvo.${mud.length ? ` ${mud.length} treino(s) com os novos ritmos${conectado() ? ' e reenviado(s) ao Garmin' : ''}.` : ''}`);
     });
   });
   const fm = document.getElementById('form-meta');
@@ -1132,6 +1157,11 @@ function ligarFormsPerfil() {
 
 document.addEventListener('change', (e) => {
   if (e.target.matches('input[data-print]')) return processarPrint(e.target);
+  if (e.target.matches('input[data-vdot-auto]')) {
+    const ligar = e.target.checked;
+    return comCarga(null, () => salvarPerfil({ vdot_auto: ligar, ...(ligar ? { vdot_data: hoje(), vdot_fonte: 'auto', vdot_motivo: 'ajuste automático ligado' } : {}) },
+      ligar ? 'VDOT automático ligado: vale para as corridas a partir de hoje.' : 'VDOT automático desligado.'));
+  }
   if (e.target.matches('input[data-limiar-auto]')) {
     const ligar = e.target.checked;
     return comCarga(null, async () => {

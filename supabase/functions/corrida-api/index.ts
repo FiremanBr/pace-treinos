@@ -9,6 +9,7 @@ import { estimarLimiar, camposLimiarAuto } from "./limiar.js";
 import { gerarBloco } from "./plano.js";
 import { provaDoPerfil } from "./prova.js";
 import { proximoBloco } from "./blocos.js";
+import { vdotAutomatico } from "./vdot-auto.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -251,6 +252,9 @@ async function sincronizar(userId: string, dias = 21) {
   }
 
   const refeitos = await refazerFeedbacks(userId, perfil);
+  // VDOT automático: sobe com prova/teste ou dois treinos de qualidade seguidos (nunca baixa sozinho)
+  let vdotNovo: any = null;
+  try { const r = await vdotAuto(userId, perfil); if (r) { vdotNovo = r.mudanca; perfil = r.perfil; } } catch (e) { console.error("vdot", e); }
   try { perfil = await limiarAutomatico(userId, perfil); } catch (e) { console.error("limiar", e); }
 
   // bem-estar do relógio (FC de repouso, VFC, sono) que o Garmin manda ao Intervals.icu
@@ -282,7 +286,7 @@ async function sincronizar(userId: string, dias = 21) {
   let notificados = 0;
   if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo };
+  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
@@ -300,6 +304,31 @@ async function sincronizarBemestar(userId: string, chave: string, atleta: string
   const { error } = await admin.from("corrida_bemestar").upsert(linhas, { onConflict: "user_id,data" });
   if (error) throw error;
   return linhas.length;
+}
+
+// VDOT automático (regra em vdot-auto.js); avisa por push quando muda
+async function vdotAuto(userId: string, perfil: any) {
+  const hoje = hojeBR();
+  const desde = somarDias(hoje, -60);
+  const [{ data: treinos }, { data: ats }] = await Promise.all([
+    admin.from("corrida_treinos").select("id, tipo").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_atividades").select("id, data, treino_id, distancia_m, tempo_mov_s, corrida_feedbacks(nota, detalhes)").eq("user_id", userId).gte("data", desde),
+  ]);
+  const atividades = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
+  const m: any = vdotAutomatico({ perfil, atividades, treinos: treinos || [], hoje });
+  if (!m) return null;
+  const campos: any = { vdot: m.vdot, vdot_data: m.data, vdot_fonte: m.fonte, vdot_motivo: m.motivo };
+  if (m.fonte === "prova") {
+    const ref = [3000, 5000, 10000, 21097, 42195].find((d) => Math.abs(Number(m.atividade.distancia_m) - d) <= d * 0.04);
+    if (ref) { campos.prova_ref_dist_m = ref; campos.prova_ref_tempo_s = Math.round(Number(m.atividade.tempo_mov_s) * ref / Number(m.atividade.distancia_m)); }
+  }
+  const { data: novo, error } = await admin.from("corrida_perfil").update(campos).eq("user_id", userId).select().single();
+  if (error) throw error;
+  const br = (x: number) => Number(x).toFixed(1).replace(".", ",");
+  try {
+    await enviarPush(userId, { titulo: `📈 VDOT subiu: ${br(perfil.vdot)} → ${br(m.vdot)}`, corpo: `Motivo: ${m.motivo}. Os ritmos dos próximos treinos já foram ajustados.`, url: "./#plano", tag: `vdot-${m.vdot}` });
+  } catch (e) { console.error("push vdot", e); }
+  return { perfil: novo, mudanca: { de: Number(perfil.vdot), para: m.vdot, motivo: m.motivo } };
 }
 
 // Próximo bloco de 4 semanas, criado sozinho na última semana do bloco atual

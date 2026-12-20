@@ -127,7 +127,7 @@ function esforcos(atividade, alvo, estrutura) {
   return (work.length ? work : ints).filter((i) => parecido(i) && forte(i));
 }
 
-export const FB_VERSAO = 6;
+export const FB_VERSAO = 7;
 
 // esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
 function rapidosDe(atividade, z) {
@@ -310,7 +310,8 @@ function avaliar({ treino, atividade, perfil }) {
     const vdotImpl = vdotPorPace(detalhes.pace_medio_tiros, fracao);
     if (rapidos >= Math.ceil(reps.length * 0.75) && queda <= 3 && vdotImpl > Number(perfil.vdot) + 0.5) {
       detalhes.vdot_sugerido = r1(Math.min(vdotImpl, Number(perfil.vdot) + 1.5));
-      add('info', `Seus tiros indicam VDOT por volta de ${br(vdotImpl)}. Se isso se repetir, vale atualizar o VDOT para ${br(detalhes.vdot_sugerido)}.`);
+      add('info', perfil.vdot_auto === false ? `Seus tiros indicam VDOT por volta de ${br(vdotImpl)}. Se isso se repetir, vale atualizar o VDOT para ${br(detalhes.vdot_sugerido)}.`
+        : `Seus tiros indicam VDOT por volta de ${br(vdotImpl)}. Se o próximo treino de qualidade confirmar, o VDOT sobe sozinho para até ${br(Math.min(detalhes.vdot_sugerido, Number(perfil.vdot) + 1))}.`);
     }
 
     const regular = queda <= 5 ? 1 : 0.5;
@@ -331,7 +332,8 @@ function avaliar({ treino, atividade, perfil }) {
     if (cumprimento < 0.8 || feitos < alvo.reps) sugestao = 'Repita esta sessão na mesma intensidade antes de progredir. Se foi cansaço, priorize sono e um leve de verdade antes do próximo treino forte.';
     else if (queda > 5) sugestao = 'Na próxima, faça os 2 primeiros tiros no limite mais lento da faixa e só acelere nos finais.';
     else if (rapidos >= Math.ceil(reps.length / 2) && !detalhes.vdot_sugerido) sugestao = 'Respeite o limite mais rápido da faixa. O objetivo é o estímulo certo, não o tiro mais rápido.';
-    else if (detalhes.vdot_sugerido) sugestao = `Bom sinal de evolução. Se o próximo treino de qualidade vier igual, atualize o VDOT para ${br(detalhes.vdot_sugerido)} (no Perfil) e os paces se ajustam sozinhos.`;
+    else if (detalhes.vdot_sugerido) sugestao = perfil.vdot_auto === false ? `Bom sinal de evolução. Se o próximo treino de qualidade vier igual, atualize o VDOT para ${br(detalhes.vdot_sugerido)} (no Perfil) e os paces se ajustam sozinhos.`
+      : 'Bom sinal de evolução. Se o próximo treino de qualidade vier igual, o VDOT sobe sozinho e os ritmos dos treinos se ajustam.';
     else if (lentos >= Math.ceil(reps.length / 2)) sugestao = 'Mantenha a faixa na próxima sessão. Se ficar lento de novo com boa recuperação, reduzimos o VDOT em 0,5.';
     else sugestao = 'Mantenha a progressão do bloco como está.';
     return { nota: Math.max(0, Math.min(100, nota)), resumo, pontos, sugestao, detalhes };
@@ -344,14 +346,15 @@ function avaliar({ treino, atividade, perfil }) {
     add('info', `Tempo ${Math.floor(atividade.tempo_mov_s / 60)}:${String(Math.round(atividade.tempo_mov_s % 60)).padStart(2, '0')} em ${kmt(atividade.distancia_m)} km (${fmtPace(atividade.pace_s_km)}/km) → VDOT ${br(v)}.`);
     if (v > Number(perfil.vdot) + 0.3) {
       detalhes.vdot_sugerido = r1(v);
-      add('ok', `Evolução: o VDOT atual do plano é ${br(perfil.vdot)}. Atualize para ${br(v)} e todos os paces se ajustam.`);
+      add('ok', perfil.vdot_auto === false ? `Evolução: o VDOT atual do plano é ${br(perfil.vdot)}. Atualize para ${br(v)} e todos os paces se ajustam.`
+        : `Evolução: o VDOT do plano era ${br(perfil.vdot)} e sobe sozinho para ${br(Math.min(v, Number(perfil.vdot) + 3))}. Os ritmos dos próximos treinos se ajustam.`);
     } else add('info', `Resultado coerente com o VDOT atual (${br(perfil.vdot)}).`);
     const distMeta = Number(perfil.meta_dist_m) || 5000;
     if (perfil.meta_tempo_s && atividade.distancia_m >= distMeta * 0.99 && atividade.distancia_m <= distMeta * 1.04) {
       const dif = atividade.tempo_mov_s - perfil.meta_tempo_s;
       add(dif <= 0 ? 'ok' : 'info', dif <= 0 ? 'Meta batida! 🎯' : `Faltam ${Math.round(dif)} s para a meta.`);
     }
-    return { nota: null, resumo: `Prova/teste: VDOT ${br(v)}.`, pontos, sugestao: detalhes.vdot_sugerido ? 'Atualize o VDOT no Perfil e gere o próximo bloco.' : 'Mantenha o plano atual.', detalhes };
+    return { nota: null, resumo: `Prova/teste: VDOT ${br(v)}.`, pontos, sugestao: detalhes.vdot_sugerido ? (perfil.vdot_auto === false ? 'Atualize o VDOT no Perfil e gere o próximo bloco.' : 'O VDOT foi atualizado sozinho; os próximos treinos já usam os novos ritmos.') : 'Mantenha o plano atual.', detalhes };
   }
 
   // ---------- leve / longo / livre ----------
