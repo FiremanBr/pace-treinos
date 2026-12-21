@@ -520,11 +520,107 @@ async function enviarArquivos(userId: string, arquivos: File[]) {
   return { ok: true, criadas, repetidas, erros, novas: sync.novas };
 }
 
+// ---------------- acesso de alunos (Hotmart ou direto com o treinador) ----------------
+const normEmail = (e: unknown) => String(e || "").trim().toLowerCase();
+const EMAIL_OK = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+async function sistema() {
+  const { data } = await admin.from("corrida_sistema").select("admin_emails, hotmart_hottok").eq("id", 1).single();
+  return { admins: ((data?.admin_emails as string[]) || []).map(normEmail), hottok: (data?.hotmart_hottok as string) || null };
+}
+
+async function situacaoAcesso(email: string) {
+  const sis = await sistema();
+  const e = normEmail(email);
+  if (sis.admins.includes(e)) return { ativo: true, admin: true };
+  const { data } = await admin.from("corrida_alunos").select("status").eq("email", e).maybeSingle();
+  return { ativo: data?.status === "ativo", admin: false };
+}
+
+async function criarConta(emailBruto: unknown, senha: unknown, nome: unknown) {
+  const email = normEmail(emailBruto);
+  if (!EMAIL_OK.test(email)) throw new Error("E-mail inválido.");
+  if (String(senha || "").length < 8) throw new Error("A senha precisa ter pelo menos 8 caracteres.");
+  const { data: al } = await admin.from("corrida_alunos").select("status").eq("email", email).maybeSingle();
+  if (!al) throw new Error("Este e-mail ainda não tem acesso ao Pace. Use o mesmo e-mail da compra na Hotmart ou fale com o seu treinador.");
+  if (al.status !== "ativo") throw new Error("O acesso deste e-mail está pausado. Fale com o seu treinador.");
+  const n = String(nome || "").trim().slice(0, 80);
+  const { error } = await admin.auth.admin.createUser({ email, password: String(senha), email_confirm: true, user_metadata: n ? { nome: n } : {} });
+  if (error) {
+    if (/already|registered|exists/i.test(error.message)) throw new Error("Este e-mail já tem conta. Use Entrar com a sua senha.");
+    throw new Error(error.message);
+  }
+  if (n) await admin.from("corrida_alunos").update({ nome: n }).eq("email", email).is("nome", null);
+  return { ok: true };
+}
+
+// Webhook da Hotmart (versão 2.0): compra aprovada libera; cancelamento, reembolso e chargeback pausam.
+const HOTMART_LIBERA = ["PURCHASE_APPROVED", "PURCHASE_COMPLETE"];
+const HOTMART_PAUSA = ["PURCHASE_CANCELED", "PURCHASE_REFUNDED", "PURCHASE_CHARGEBACK", "PURCHASE_PROTEST", "PURCHASE_EXPIRED", "SUBSCRIPTION_CANCELLATION"];
+async function webhookHotmart(req: Request) {
+  const sis = await sistema();
+  if (!sis.hottok || req.headers.get("x-hotmart-hottok") !== sis.hottok) return resposta({ erro: "não autorizado" }, 401);
+  const corpo = await req.json().catch(() => ({}));
+  const ev = String(corpo.event || "");
+  const d = corpo.data || {};
+  const email = normEmail(d.buyer?.email || d.subscriber?.email);
+  if (!EMAIL_OK.test(email)) return resposta({ ok: true, ignorado: "sem e-mail" });
+  const agora = new Date().toISOString();
+  if (HOTMART_LIBERA.includes(ev)) {
+    const reg: Record<string, unknown> = { email, origem: "hotmart", status: "ativo", hotmart_transacao: d.purchase?.transaction ?? null, atualizado_em: agora };
+    const nome = d.buyer?.name || d.subscriber?.name;
+    if (nome) reg.nome = String(nome).slice(0, 80);
+    await admin.from("corrida_alunos").upsert(reg, { onConflict: "email" });
+  } else if (HOTMART_PAUSA.includes(ev)) {
+    await admin.from("corrida_alunos").update({ status: "pausado", atualizado_em: agora }).eq("email", email);
+  }
+  return resposta({ ok: true, evento: ev });
+}
+
+async function alunosListar() {
+  const [{ data: alunos }, sis, { data: lista }] = await Promise.all([
+    admin.from("corrida_alunos").select("*").order("criado_em", { ascending: false }),
+    sistema(),
+    admin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+  ]);
+  const comConta = new Set((lista?.users || []).map((u) => normEmail(u.email)));
+  return {
+    alunos: (alunos || []).map((a) => ({ ...a, tem_conta: comConta.has(a.email) })),
+    hotmart_configurado: !!sis.hottok,
+    webhook_url: `${SUPABASE_URL}/functions/v1/corrida-api`,
+  };
+}
+
+async function alunoSalvar(emailBruto: unknown, nome: unknown, status: unknown) {
+  const email = normEmail(emailBruto);
+  if (!EMAIL_OK.test(email)) throw new Error("E-mail inválido.");
+  const st = status === "pausado" ? "pausado" : "ativo";
+  const { data: atual } = await admin.from("corrida_alunos").select("email").eq("email", email).maybeSingle();
+  const reg: Record<string, unknown> = { email, status: st, atualizado_em: new Date().toISOString() };
+  const n = String(nome || "").trim();
+  if (n) reg.nome = n.slice(0, 80);
+  if (!atual) reg.origem = "direto";
+  const { error } = await admin.from("corrida_alunos").upsert(reg, { onConflict: "email" });
+  if (error) throw new Error(error.message);
+  return alunosListar();
+}
+
+async function hotmartSalvar(hottok: unknown) {
+  const t = String(hottok || "").trim();
+  if (t.length < 10) throw new Error("Cole o Hottok completo (fica em Hotmart → Ferramentas → Webhook).");
+  await admin.from("corrida_sistema").update({ hotmart_hottok: t }).eq("id", 1);
+  return alunosListar();
+}
+
 async function rotinaCron() {
   const { data } = await admin.from("corrida_segredos").select("user_id");
   const saida: Record<string, unknown> = {};
   for (const r of data || []) {
-    try { saida[r.user_id] = await sincronizar(r.user_id, 7); } catch (e) { saida[r.user_id] = { erro: (e as Error).message }; }
+    try {
+      const { data: u } = await admin.auth.admin.getUserById(r.user_id);
+      if (!(await situacaoAcesso(u?.user?.email || "")).ativo) { saida[r.user_id] = { pulado: "acesso pausado" }; continue; }
+      saida[r.user_id] = await sincronizar(r.user_id, 7);
+    } catch (e) { saida[r.user_id] = { erro: (e as Error).message }; }
   }
   return saida;
 }
@@ -541,16 +637,31 @@ Deno.serve(async (req) => {
       return resposta(await rotinaCron());
     }
 
+    if (req.headers.get("x-hotmart-hottok") !== null) return await webhookHotmart(req);
+
+    const multipart = (req.headers.get("content-type") || "").includes("multipart/form-data");
+    const body = multipart ? {} : await req.json().catch(() => ({}));
+    // cadastro do aluno: único pedido sem login (só cria conta para e-mail liberado)
+    if (body.action === "criar_conta") return resposta(await criarConta(body.email, body.senha, body.nome));
+
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const { data: u } = await admin.auth.getUser(token);
     if (!u?.user) return resposta({ erro: "Sessão expirada. Entre novamente." }, 401);
     const uid = u.user.id;
-    if ((req.headers.get("content-type") || "").includes("multipart/form-data")) {
+    const acesso = await situacaoAcesso(u.user.email || "");
+    if (body.action === "acesso") return resposta(acesso);
+    if (!acesso.ativo) return resposta({ erro: "Seu acesso ao Pace está pausado. Fale com o seu treinador." }, 403);
+    if (multipart) {
       const fd = await req.formData();
       const arquivos = fd.getAll("file").filter((x): x is File => x instanceof File);
       return resposta(await enviarArquivos(uid, arquivos));
     }
-    const body = await req.json().catch(() => ({}));
+    if (String(body.action || "").startsWith("alunos_") || body.action === "aluno_salvar" || body.action === "hotmart_salvar") {
+      if (!acesso.admin) return resposta({ erro: "Só o treinador pode fazer isso." }, 403);
+      if (body.action === "alunos_listar") return resposta(await alunosListar());
+      if (body.action === "aluno_salvar") return resposta(await alunoSalvar(body.email, body.nome, body.status));
+      if (body.action === "hotmart_salvar") return resposta(await hotmartSalvar(body.hottok));
+    }
 
     switch (body.action) {
       case "salvar_intervals": return resposta(await salvarIntervals(uid, body.athlete_id, body.api_key));

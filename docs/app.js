@@ -16,7 +16,7 @@ const $toast = document.getElementById('toast');
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw', e));
 
-const S = { sessao: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], bemestar: [], checkin: null, adaptado: false, ocupado: false };
+const S = { sessao: null, acesso: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], bemestar: [], checkin: null, adaptado: false, ocupado: false };
 
 const TIPOS = {
   leve: { nome: 'Leve', ic: '🟢' }, tiros: { nome: 'Tiros', ic: '⚡' }, limiar: { nome: 'Limiar', ic: '🔥' },
@@ -787,8 +787,42 @@ function telaPerfil() {
       <form class="form" id="form-nome"><label class="campo">Como o app chama você<input name="nome" value="${esc(p.nome || '')}"></label><button class="btn">Salvar nome</button></form>
     </div>
 
+    ${S.acesso?.admin ? '<div class="card" id="card-alunos"><h2>Alunos</h2><p class="muted pequeno" style="margin:0">Carregando…</p></div>' : ''}
+
+    <p class="ref" style="text-align:center"><a href="privacidade.html">Política de privacidade</a></p>
     <button class="btn cheio perigo" data-acao="sair">Sair</button>
   </main>`;
+}
+
+// ---------- alunos (só o treinador) ----------
+async function atualizarCardAlunos(dados) {
+  const el = document.getElementById('card-alunos');
+  if (!el) return;
+  const d = dados || await api('alunos_listar');
+  const ORIGEM = { hotmart: 'Hotmart', direto: 'Direto' };
+  const linhas = d.alunos.map((a) => `<div class="linha entre" style="gap:8px;padding:8px 0;border-top:1px solid var(--linha)">
+      <div style="min-width:0"><b>${esc(a.nome || a.email)}</b><div class="muted pequeno" style="overflow-wrap:anywhere">${a.nome ? esc(a.email) + ' · ' : ''}${ORIGEM[a.origem] || a.origem} · ${a.tem_conta ? 'conta criada' : 'ainda sem conta'}</div></div>
+      <button class="btn peq ${a.status === 'ativo' ? '' : 'perigo'}" data-acao="aluno-status" data-email="${esc(a.email)}" data-status="${a.status === 'ativo' ? 'pausado' : 'ativo'}">${a.status === 'ativo' ? '✓ Ativo' : 'Pausado'}</button>
+    </div>`).join('');
+  el.innerHTML = `<h2>Alunos</h2>
+    <p class="muted pequeno" style="margin:0 0 8px">${d.alunos.filter((a) => a.status === 'ativo').length} ativo(s). Toque no botão para pausar ou reativar.</p>
+    ${linhas || '<p class="muted pequeno">Nenhum aluno ainda.</p>'}
+    <form class="form" id="form-aluno" style="margin-top:12px">
+      <label class="campo">Liberar aluno (combinado direto com você)<input name="email" type="email" placeholder="e-mail do aluno" required></label>
+      <label class="campo">Nome (opcional)<input name="nome"></label>
+      <button class="btn prim">Liberar acesso</button>
+    </form>
+    <p class="ref">Depois de liberar, mande ao aluno o link do Pace: ele toca em “Primeiro acesso? Criar conta” e usa esse e-mail.</p>
+    <details style="margin-top:12px"><summary><b>Hotmart</b> ${d.hotmart_configurado ? '<span class="conectado" style="display:inline">✓ conectada</span>' : '· não conectada'}</summary>
+      <p class="pequeno">Na Hotmart: <b>Ferramentas → Webhook (API e notificações) → Cadastrar webhook</b>. Versão 2.0, produto do Pace, eventos: compra aprovada, compra completa, cancelada, reembolsada, chargeback, protesto, expirada e cancelamento de assinatura. URL:</p>
+      <input readonly value="${esc(d.webhook_url)}" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--linha);background:var(--bg2);color:var(--tx);font-size:13px" onclick="this.select()">
+      <form class="form" id="form-hotmart" style="margin-top:8px"><label class="campo">Hottok (na mesma tela da Hotmart)<input name="hottok" type="password" autocomplete="off" required></label><button class="btn">Salvar Hottok</button></form>
+      <p class="ref">Com isso, quem compra é liberado na hora; cancelamento, reembolso ou chargeback pausam o acesso.</p>
+    </details>`;
+  const fa = document.getElementById('form-aluno');
+  fa.addEventListener('submit', (e) => { e.preventDefault(); comCarga(fa.querySelector('button'), async () => { await atualizarCardAlunos(await api('aluno_salvar', { email: fa.email.value, nome: fa.nome.value, status: 'ativo' })); toast('Aluno liberado.'); }); });
+  const fh = document.getElementById('form-hotmart');
+  fh.addEventListener('submit', (e) => { e.preventDefault(); comCarga(fh.querySelector('button'), async () => { await atualizarCardAlunos(await api('hotmart_salvar', { hottok: fh.hottok.value })); toast('Hotmart conectada.'); }); });
 }
 
 // ---------- notificações ----------
@@ -1084,35 +1118,62 @@ addEventListener('resize', () => {
 // ---------- render e eventos ----------
 function render() {
   if (!S.sessao) return renderLogin();
+  if (S.acesso?.ativo === false) return renderBloqueado();
   const telas = { hoje: telaHoje, plano: telaPlano, feedbacks: telaFeedbacks, perfil: telaPerfil };
   $app.innerHTML = telas[S.aba]() + `<nav class="nav">
     ${[['hoje', '🏠', 'Hoje'], ['plano', '📅', 'Plano'], ['feedbacks', '📈', 'Feedbacks'], ['perfil', '⚙️', 'Perfil']].map(([k, ic, n]) => `<button data-aba="${k}" class="${S.aba === k ? 'ativo' : ''}"><span class="ic">${ic}</span>${n}</button>`).join('')}
   </nav>`;
   ligarFormsPerfil();
-  if (S.aba === 'perfil') atualizarCardPush().catch((e) => console.warn(e));
+  if (S.aba === 'perfil') { atualizarCardPush().catch((e) => console.warn(e)); if (S.acesso?.admin) atualizarCardAlunos().catch((e) => console.warn(e)); }
   // a análise da última corrida exibida na tela inicial conta como vista
   if (S.aba === 'hoje' && S.atividades[0]?.fb && !S.atividades[0].fb.visto_em) { const a = S.atividades[0]; setTimeout(() => marcarVisto(a), 4000); }
 }
 
-function renderLogin() {
+function renderLogin(modo = 'entrar') {
+  const criar = modo === 'criar';
   $app.innerHTML = `<div class="login"><div class="card">
     <div class="marca">Pace<span>.</span></div>
     <p class="muted" style="margin-top:0">Treinos no Garmin, feedback depois de cada corrida.</p>
     <form class="form" id="form-login">
+      ${criar ? '<label class="campo">Seu nome<input name="nome" autocomplete="name"></label>' : ''}
       <label class="campo">E-mail<input name="email" type="email" autocomplete="email" required></label>
-      <label class="campo">Senha<input name="senha" type="password" autocomplete="current-password" required></label>
-      <button class="btn prim">Entrar</button>
+      <label class="campo">Senha<input name="senha" type="password" autocomplete="${criar ? 'new-password' : 'current-password'}" minlength="${criar ? 8 : 1}" required></label>
+      ${criar ? '<label class="campo">Repita a senha<input name="senha2" type="password" autocomplete="new-password" minlength="8" required></label>' : ''}
+      <button class="btn prim">${criar ? 'Criar conta' : 'Entrar'}</button>
     </form>
-    <p class="ref">Use o mesmo login das suas outras plataformas (cronograma, PHTLS).</p>
+    ${criar
+      ? '<p class="ref">Use o mesmo e-mail da compra na Hotmart ou o e-mail que você passou ao seu treinador.</p><button class="btn cheio" style="margin-top:8px" data-login="entrar">Já tenho conta: entrar</button>'
+      : '<button class="btn cheio" style="margin-top:12px" data-login="criar">Primeiro acesso? Criar conta</button>'}
+    <p class="ref"><a href="privacidade.html">Política de privacidade</a></p>
   </div></div>`;
+  $app.querySelector('[data-login]').addEventListener('click', (e) => renderLogin(e.currentTarget.dataset.login));
   const f = document.getElementById('form-login');
   f.addEventListener('submit', (e) => {
     e.preventDefault();
     comCarga(f.querySelector('button'), async () => {
-      const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.senha.value });
+      const email = f.email.value.trim();
+      if (criar) {
+        if (f.senha.value !== f.senha2.value) throw new Error('As duas senhas não são iguais.');
+        const r = await fetch(`${SUPABASE_URL}/functions/v1/corrida-api`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+          body: JSON.stringify({ action: 'criar_conta', email, senha: f.senha.value, nome: f.nome.value.trim() }),
+        });
+        const j = await r.json().catch(() => ({ erro: `Erro ${r.status}` }));
+        if (!r.ok || j.erro) throw new Error(j.erro || `Erro ${r.status}`);
+      }
+      const { error } = await sb.auth.signInWithPassword({ email, password: f.senha.value });
       if (error) throw new Error(error.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : error.message);
     });
   });
+}
+
+function renderBloqueado() {
+  $app.innerHTML = `<div class="login"><div class="card">
+    <div class="marca">Pace<span>.</span></div>
+    <h2 style="margin:8px 0">Acesso pausado</h2>
+    <p class="muted">O acesso de <b>${esc(S.sessao.user.email)}</b> ao Pace não está ativo. Se você assinou pela Hotmart, confira se a assinatura está em dia. Se combinou direto, fale com o seu treinador.</p>
+    <button class="btn cheio" data-acao="sair">Sair</button>
+  </div></div>`;
 }
 
 async function salvarPerfil(campos, msg = 'Salvo.') {
@@ -1300,7 +1361,8 @@ document.addEventListener('click', (e) => {
   if (acao === 'push-ativar') return comCarga(el, async () => { await ativarPush(); await atualizarCardPush(); toast('Notificações ativadas neste aparelho.'); });
   if (acao === 'push-desativar') return comCarga(el, async () => { await desativarPush(); await atualizarCardPush(); toast('Notificações desativadas neste aparelho.'); });
   if (acao === 'push-teste') return comCarga(el, async () => { const r = await api('push_teste'); toast(r.enviados ? 'Notificação enviada. Deve chegar em alguns segundos.' : 'Nenhum aparelho recebeu. Desative e ative de novo.', !r.enviados); });
-  if (acao === 'sair') return sb.auth.signOut();
+  if (acao === 'sair') { S.acesso = null; S.perfil = null; return sb.auth.signOut(); }
+  if (acao === 'aluno-status') return comCarga(el, async () => { await atualizarCardAlunos(await api('aluno_salvar', { email: el.dataset.email, status: el.dataset.status })); toast(el.dataset.status === 'ativo' ? 'Acesso reativado.' : 'Acesso pausado.'); });
 });
 
 // ---------- link da notificação (#atividade=<id>) ----------
@@ -1327,6 +1389,8 @@ sb.auth.onAuthStateChange(async (_ev, sessao) => {
   S.sessao = sessao;
   if (!sessao) return render();
   if (antes === sessao.user.id && S.perfil) return;
+  try { S.acesso = await api('acesso'); } catch (e) { S.acesso = null; toast(e.message, true); }
+  if (S.acesso?.ativo === false) return render();
   try { await carregar(); } catch (e) { toast(e.message, true); }
   render();
   abrirDoHash();

@@ -1,6 +1,6 @@
 # Pace — Treinos de Corrida
 
-Plataforma pessoal: gera treinos (VDOT/Daniels), envia ao Garmin via Intervals.icu e devolve feedback após cada corrida.
+Plataforma de treinos por assinatura: gera treinos (VDOT/Daniels), envia ao Garmin via Intervals.icu e devolve feedback após cada corrida.
 
 - `docs/` — site estático (GitHub Pages: branch main, pasta /docs)
 - `supabase/functions/corrida-api/` — função (Supabase Edge) que fala com o Intervals.icu. `vdot.js`, `estrutura.js`, `feedback.js`, `analise.js`, `plano.js`, `adaptar.js`, `limiar.js`, `prova.js`, `blocos.js` e `vdot-auto.js` são cópias dos arquivos de `docs/`: ao mudar o motor, copie e reimplante a função.
@@ -15,3 +15,5 @@ Plataforma pessoal: gera treinos (VDOT/Daniels), envia ao Garmin via Intervals.i
 - VDOT automático (`vdot-auto.js`, também na função): na sincronização, sobe com prova/teste de VDOT maior (até +3) ou com dois treinos de qualidade seguidos acima do alvo (até +1, uma vez a cada 4 semanas); nunca baixa sozinho; avisa por push. Colunas `vdot_auto`, `vdot_data`, `vdot_fonte`, `vdot_motivo` em `corrida_perfil`. Teste: `node test/teste-vdot-auto.mjs`
 - Automático por padrão: FC de repouso (mediana do relógio, 30 dias), zona 2 e teto do longo (89% e 90% da FC de limiar), Foco de carga estimado pelas zonas de FC dos últimos 28 dias quando não há print recente (`cargaEstimada` em `adaptar.js`), teste no sábado da semana de descarga de cada bloco (`testeDoBloco` em `blocos.js`) e lembrete de check-in no domingo às 9h (coluna `lembrete_data`)
 - Limiar automático (`limiar.js`, também copiado para a função): reestimado a cada sincronização e ao abrir o app, enquanto `limiar_auto` estiver ligado; um limiar do Garmin (print ou digitado) desliga o automático. Teste: `node test/teste-limiar.mjs`
+- Alunos (`corrida_alunos`): só cria conta quem tem e-mail liberado. Hotmart libera/pausa pelo webhook (header `X-HOTMART-HOTTOK`, Hottok em `corrida_sistema.hotmart_hottok`); o treinador libera direto no card "Alunos" do Perfil (e-mails em `corrida_sistema.admin_emails`). Acesso pausado bloqueia a função e a sincronização automática.
+- Política de privacidade: `docs/privacidade.html`

@@ -12,6 +12,12 @@ def fake_api(route):
     a = body.get('action')
     if a == 'enviar':
         res = {'ok': True, 'resultado': {i: 'ok' for i in body.get('ids', [])}}
+    elif a == 'acesso':
+        res = {'ativo': True, 'admin': True}
+    elif a in ('alunos_listar', 'aluno_salvar', 'hotmart_salvar'):
+        res = {'alunos': [{'email': 'maria@exemplo.com', 'nome': 'Maria Souza', 'origem': 'hotmart', 'status': 'ativo', 'tem_conta': True},
+                          {'email': 'carlos@exemplo.com', 'nome': None, 'origem': 'direto', 'status': 'pausado', 'tem_conta': False}],
+               'hotmart_configurado': a == 'hotmart_salvar', 'webhook_url': 'https://exemplo.supabase.co/functions/v1/corrida-api'}
     elif a == 'sincronizar':
         res = {'ok': True, 'novas': 0, 'atividades': [], 'enviados': 0}
     else:
