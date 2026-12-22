@@ -787,6 +787,14 @@ function telaPerfil() {
       <form class="form" id="form-nome"><label class="campo">Como o app chama você<input name="nome" value="${esc(p.nome || '')}"></label><button class="btn">Salvar nome</button></form>
     </div>
 
+    <div class="card"><h2>Trocar senha</h2>
+      <form class="form" id="form-senha">
+        <label class="campo">Nova senha<input name="senha" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="campo">Repita a nova senha<input name="senha2" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button class="btn">Salvar nova senha</button>
+      </form>
+    </div>
+
     ${S.acesso?.admin ? '<div class="card" id="card-alunos"><h2>Alunos</h2><p class="muted pequeno" style="margin:0">Carregando…</p></div>' : ''}
 
     <p class="ref" style="text-align:center"><a href="privacidade.html">Política de privacidade</a></p>
@@ -802,10 +810,10 @@ async function atualizarCardAlunos(dados) {
   const ORIGEM = { hotmart: 'Hotmart', direto: 'Direto' };
   const linhas = d.alunos.map((a) => `<div class="linha entre" style="gap:8px;padding:8px 0;border-top:1px solid var(--linha)">
       <div style="min-width:0"><b>${esc(a.nome || a.email)}</b><div class="muted pequeno" style="overflow-wrap:anywhere">${a.nome ? esc(a.email) + ' · ' : ''}${ORIGEM[a.origem] || a.origem} · ${a.tem_conta ? 'conta criada' : 'ainda sem conta'}</div></div>
-      <button class="btn peq ${a.status === 'ativo' ? '' : 'perigo'}" data-acao="aluno-status" data-email="${esc(a.email)}" data-status="${a.status === 'ativo' ? 'pausado' : 'ativo'}">${a.status === 'ativo' ? '✓ Ativo' : 'Pausado'}</button>
+      <div class="linha" style="gap:6px;flex-shrink:0">${a.tem_conta ? `<button class="btn peq" data-acao="aluno-senha" data-email="${esc(a.email)}" title="Senha provisória">🔑</button>` : ''}<button class="btn peq ${a.status === 'ativo' ? '' : 'perigo'}" data-acao="aluno-status" data-email="${esc(a.email)}" data-status="${a.status === 'ativo' ? 'pausado' : 'ativo'}">${a.status === 'ativo' ? '✓ Ativo' : 'Pausado'}</button></div>
     </div>`).join('');
   el.innerHTML = `<h2>Alunos</h2>
-    <p class="muted pequeno" style="margin:0 0 8px">${d.alunos.filter((a) => a.status === 'ativo').length} ativo(s). Toque no botão para pausar ou reativar.</p>
+    <p class="muted pequeno" style="margin:0 0 8px">${d.alunos.filter((a) => a.status === 'ativo').length} ativo(s). Toque em Ativo/Pausado para mudar; 🔑 gera uma senha provisória para quem esqueceu.</p>
     ${linhas || '<p class="muted pequeno">Nenhum aluno ainda.</p>'}
     <form class="form" id="form-aluno" style="margin-top:12px">
       <label class="campo">Liberar aluno (combinado direto com você)<input name="email" type="email" placeholder="e-mail do aluno" required></label>
@@ -1143,7 +1151,7 @@ function renderLogin(modo = 'entrar') {
     </form>
     ${criar
       ? '<p class="ref">Use o mesmo e-mail da compra na Hotmart ou o e-mail que você passou ao seu treinador.</p><button class="btn cheio" style="margin-top:8px" data-login="entrar">Já tenho conta: entrar</button>'
-      : '<button class="btn cheio" style="margin-top:12px" data-login="criar">Primeiro acesso? Criar conta</button>'}
+      : '<button class="btn cheio" style="margin-top:12px" data-login="criar">Primeiro acesso? Criar conta</button><details style="margin-top:10px"><summary class="pequeno muted">Esqueci a senha</summary><p class="pequeno muted">Fale com o seu treinador: ele gera uma senha provisória para você. Depois de entrar, troque por uma sua em Perfil → Trocar senha.</p></details>'}
     <p class="ref"><a href="privacidade.html">Política de privacidade</a></p>
   </div></div>`;
   $app.querySelector('[data-login]').addEventListener('click', (e) => renderLogin(e.currentTarget.dataset.login));
@@ -1183,6 +1191,16 @@ async function salvarPerfil(campos, msg = 'Salvo.') {
 }
 
 function ligarFormsPerfil() {
+  const fsn = document.getElementById('form-senha');
+  fsn?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    comCarga(fsn.querySelector('button'), async () => {
+      if (fsn.senha.value !== fsn.senha2.value) throw new Error('As duas senhas não são iguais.');
+      const { error } = await sb.auth.updateUser({ password: fsn.senha.value });
+      if (error) throw new Error(/different|same/i.test(error.message) ? 'A nova senha precisa ser diferente da atual.' : error.message);
+      fsn.reset(); toast('Senha trocada.');
+    });
+  });
   const icu = document.getElementById('form-icu');
   icu?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1362,6 +1380,10 @@ document.addEventListener('click', (e) => {
   if (acao === 'push-desativar') return comCarga(el, async () => { await desativarPush(); await atualizarCardPush(); toast('Notificações desativadas neste aparelho.'); });
   if (acao === 'push-teste') return comCarga(el, async () => { const r = await api('push_teste'); toast(r.enviados ? 'Notificação enviada. Deve chegar em alguns segundos.' : 'Nenhum aparelho recebeu. Desative e ative de novo.', !r.enviados); });
   if (acao === 'sair') { S.acesso = null; S.perfil = null; return sb.auth.signOut(); }
+  if (acao === 'aluno-senha') {
+    if (!confirm(`Gerar uma senha provisória para ${el.dataset.email}? A senha atual dele deixa de funcionar.`)) return;
+    return comCarga(el, async () => { const r = await api('aluno_senha', { email: el.dataset.email }); prompt(`Senha provisória de ${r.email}. Copie e mande ao aluno (ele troca em Perfil → Trocar senha):`, r.senha); });
+  }
   if (acao === 'aluno-status') return comCarga(el, async () => { await atualizarCardAlunos(await api('aluno_salvar', { email: el.dataset.email, status: el.dataset.status })); toast(el.dataset.status === 'ativo' ? 'Acesso reativado.' : 'Acesso pausado.'); });
 });
 

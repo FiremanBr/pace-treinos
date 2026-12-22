@@ -605,6 +605,21 @@ async function alunoSalvar(emailBruto: unknown, nome: unknown, status: unknown) 
   return alunosListar();
 }
 
+// senha provisória: o treinador gera e manda ao aluno (sem depender de e-mail); o aluno troca no Perfil
+async function alunoSenhaProvisoria(emailBruto: unknown) {
+  const email = normEmail(emailBruto);
+  const { data: lista } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const user = (lista?.users || []).find((u) => normEmail(u.email) === email);
+  if (!user) throw new Error("Este aluno ainda não criou a conta.");
+  if ((await sistema()).admins.includes(email)) throw new Error("Não dá para trocar a senha do treinador por aqui.");
+  const ALFA = "abcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  const senha = Array.from(bytes, (b) => ALFA[b % ALFA.length]).join("");
+  const { error } = await admin.auth.admin.updateUserById(user.id, { password: senha });
+  if (error) throw new Error(error.message);
+  return { ok: true, email, senha };
+}
+
 async function hotmartSalvar(hottok: unknown) {
   const t = String(hottok || "").trim();
   if (t.length < 10) throw new Error("Cole o Hottok completo (fica em Hotmart → Ferramentas → Webhook).");
@@ -656,8 +671,9 @@ Deno.serve(async (req) => {
       const arquivos = fd.getAll("file").filter((x): x is File => x instanceof File);
       return resposta(await enviarArquivos(uid, arquivos));
     }
-    if (String(body.action || "").startsWith("alunos_") || body.action === "aluno_salvar" || body.action === "hotmart_salvar") {
+    if (String(body.action || "").startsWith("aluno") || body.action === "hotmart_salvar") {
       if (!acesso.admin) return resposta({ erro: "Só o treinador pode fazer isso." }, 403);
+      if (body.action === "aluno_senha") return resposta(await alunoSenhaProvisoria(body.email));
       if (body.action === "alunos_listar") return resposta(await alunosListar());
       if (body.action === "aluno_salvar") return resposta(await alunoSalvar(body.email, body.nome, body.status));
       if (body.action === "hotmart_salvar") return resposta(await hotmartSalvar(body.hottok));
