@@ -35,7 +35,7 @@ def tela(p,novo):
         xe,xd=120-51,120+51; yVal=yRot+28; yPe=yRot+55
         def g(x,y,txt,f,c=BLK):
             f=next((k for k in (f,'DIST','MILD','LARGE') if wid(txt,k)<=93),'LARGE'); t(x,y,txt,f,c)
-        t(xe,yRot,'FALTAM'+(' · '+u if u else ''),'XTINY'); g(xe,yVal,n[:4] if u else n,'DIST'); t(xe+12,yPe,p['de'].replace('.00',''),'XTINY')
+        t(xe,yRot,'FALTAM · '+(u or 'min'),'XTINY'); g(xe,yVal,n[:4] if u else n,'DIST'); t(xe+12,yPe,p['de'].replace('.00',''),'XTINY')
         if fc: t(xd,yRot,'PACE','XTINY'); g(xd,yVal,p['pace'],'DIST'); t(xd-12,yPe,p['ped'],'XTINY')
         else: t(xd,yRot,'FC · ZONA %d'%p['z'],'XTINY'); g(xd-2,yVal+4,p['fc'],'FC',ZC[p['z']-1])
     else:
@@ -48,7 +48,7 @@ def tela(p,novo):
         a0=225+k*18; at=p['z']==k+1; arc(r+2 if at else r+1,15 if at else 6,a0+1,a0+17,ZC[k])
     if p.get('tiro'):
         lw=wid(p['tiro'],'TINY')/2+6
-        d.rounded_rectangle([(cx-lw)*S,201*S,(cx+lw)*S,219*S],radius=9*S,fill=BLK if p['tiro'][0]=='T' else (85,85,85))
+        d.rounded_rectangle([(cx-lw)*S,201*S,(cx+lw)*S,219*S],radius=9*S,fill=BLK)
         t(cx,210,p['tiro'],'TINY',(255,255,255))
     m=Image.new('L',im.size,0); ImageDraw.Draw(m).ellipse((0,0,W*S,H*S),fill=255)
     return im.resize((480,480),Image.LANCZOS),m.resize((480,480),Image.LANCZOS),caixas

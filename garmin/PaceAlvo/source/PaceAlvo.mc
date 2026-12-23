@@ -380,6 +380,15 @@ class PaceAlvoView extends WatchUi.DataField {
         return n + " km";
     }
 
+    // tempo total da etapa com a unidade: 3 min, 1:30 min, 20 s
+    function fmtTempoTotal(s) as String {
+        var n = (s + 0.5).toNumber();
+        if (n < 60) {
+            return n.format("%d") + " s";
+        }
+        return (n % 60 == 0 ? (n / 60).format("%d") : fmtTempo(s)) + " min";
+    }
+
     function faixa() as String {
         if (mTipo == PACE && mLow != null) {
             return fmtPace(mLow) + "–" + fmtPace(mHigh);
@@ -632,7 +641,10 @@ class PaceAlvoView extends WatchUi.DataField {
             rotDist = "FALTAM";
             valDist = mResta.substring(7, mResta.length());
             if (mDurVal != null) {
-                pe = "de " + (mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE ? fmtTotal(mDurVal.toFloat()) : fmtTempo(mDurVal.toFloat()));
+                pe = "de " + (mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE ? fmtTotal(mDurVal.toFloat()) : fmtTempoTotal(mDurVal.toFloat()));
+                if (mDurTipo == Activity.WORKOUT_STEP_DURATION_TIME) {
+                    rotDist = "FALTAM · min";
+                }
             }
         }
         // a unidade (m / km) vai para o título, e o número fica com a largura toda
@@ -679,10 +691,9 @@ class PaceAlvoView extends WatchUi.DataField {
         if (!mContador.equals("")) {
             var yC = (h * 0.875).toNumber();
             var lc = dc.getTextWidthInPixels(mContador, Graphics.FONT_TINY) + 12;
-            var noTiro = mContador.find("TIRO") == 0;
-            dc.setColor(noTiro ? fg : Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
             dc.fillRoundedRectangle(cx - lc / 2, yC - 9, lc, 19, 9);
-            dc.setColor(noTiro ? bg : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, yC, Graphics.FONT_TINY, mContador, cent);
         }
     }
