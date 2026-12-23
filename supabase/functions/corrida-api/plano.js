@@ -12,6 +12,7 @@ export const REFERENCIAS = {
   TESTE: 'Daniels (2022) — teste ou prova a cada 4–6 semanas para recalibrar o VDOT e os ritmos de treino.',
   LG: 'Frandsen et al., Br J Sports Med 2025 — risco de lesão sobe quando um treino passa 10% do maior dos últimos 30 dias.',
   REC: 'Plews et al., Sports Med 2013 e Buchheit, Front Physiol 2014 — FC de repouso e sono como sinais de recuperação; Foster et al., JSCR 2001 — percepção de esforço/cansaço para ajustar a carga.',
+  REP: 'Nuuttila et al., Med Sci Sports Exerc 2022 — carga reduzida, mantida ou aumentada conforme a resposta do corredor melhorou mais os 10 km que o plano fixo.',
   LT: 'Friel, J. The Triathlete\'s Training Bible (4ª ed.) — zonas de FC pela FC de limiar de lactato (zona 2 até 89%).',
   FC: 'Garmin — Foco de carga de treinamento (aeróbico baixo, aeróbico alto, anaeróbico); FC para limitar a intensidade nos dias leves, pace nos treinos de qualidade (Buchheit & Laursen, 2013; Ranieri et al., 2025).',
 };

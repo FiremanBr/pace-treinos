@@ -1,5 +1,6 @@
 // Motor adaptativo: cada treino da próxima semana é refeito com base
-//  1) no resultado do último treino do mesmo tipo (progride, repete ou recua),
+//  1) no resultado do último treino do mesmo tipo: nota 85+ avança no bloco; 65–84 repete o último treino feito;
+//     abaixo de 65 faz uma versão menor dele (tiros e limiar; só o próximo do tipo — os seguintes esperam o resultado),
 //  2) no Foco de carga do Garmin (déficit/excesso de anaeróbico, aeróbico alto e aeróbico baixo),
 //  3) no Status de treinamento (freio quando a carga está alta ou o status é improdutivo),
 //  4) no check-in de domingo (cansaço e dor) e nos dados do relógio (FC de repouso e sono),
@@ -179,6 +180,38 @@ function adaptarLimiar({ z, semana, bloco, sc, nivel, motivos, cfg = PROVAS[5000
     estrutura: sessaoQualidade(z, n, passo(z, 'T', { dist_m: 1600 }), { ...trote(z), tempo_s: 60 }) };
 }
 
+// ---------- repetir o último treino de tiros ou limiar (nota abaixo de 85) ----------
+// parte principal do último treino feito; null quando não serve de base (descarga, semana da prova, rodagem no lugar)
+export function sessaoParaRepetir(t) {
+  if (!t || !['tiros', 'limiar'].includes(t.tipo) || t.semana === 4 || /semana da prova|polimento/.test(t.ajuste || '')) return null;
+  const sec = (t.estrutura || []).find((x) => x.passos?.some((p) => ['R', 'I', 'T'].includes(p.zona)));
+  const p = sec?.passos.find((q) => ['R', 'I', 'T'].includes(q.zona));
+  if (!p || (t.tipo === 'limiar') !== (p.zona === 'T') || !(p.dist_m || p.tempo_s)) return null;
+  return { reps: sec.reps || 1, dist_m: p.dist_m, tempo_s: p.tempo_s, rec: sec.passos.find((q) => q.zona === 'rec')?.tempo_s };
+}
+const tempoForte = (reps, p, z) => reps * (p.tempo_s || (p.dist_m / 1000) * ((z.T.min + z.T.max) / 2));
+
+function repetirTiros({ z, base, nivel, cfg }) {
+  const n = nivel < 0 ? Math.min(base.reps, Math.max(3, base.reps - 1)) : base.reps;
+  return { ...R(n, base.dist_m, z, base.rec || 120), porque: base.dist_m <= 400 ? PORQUE.tiros_R : cfg.tiros_I };
+}
+// limiar: se o treino do bloco não for maior que o último feito, fica o do bloco (mesmo estímulo, dose igual ou menor)
+function repetirLimiar({ z, base, nivel, cfg, doBloco }) {
+  const porque = cfg.limiar_porque || PORQUE.limiar;
+  let g;
+  if (base.tempo_s && base.reps === 1) {
+    const min = Math.round(base.tempo_s / 60), m = nivel < 0 ? Math.min(min, Math.max(15, min - 5)) : min;
+    g = { titulo: `${m} min contínuos no limiar`, zona: 'T', porque, estrutura: sessaoQualidade(z, 1, passo(z, 'T', { tempo_s: m * 60 })) };
+  } else {
+    const n = nivel < 0 ? Math.min(base.reps, Math.max(2, base.reps - 1)) : base.reps;
+    const alvo = base.dist_m ? { dist_m: base.dist_m } : { tempo_s: base.tempo_s };
+    g = { titulo: base.dist_m ? `${n} × ${base.dist_m} m no limiar` : `${n} × ${Math.round(base.tempo_s / 60)} min no limiar`, zona: 'T', porque,
+      estrutura: sessaoQualidade(z, n, passo(z, 'T', alvo), { ...trote(z), tempo_s: base.rec || 60 }) };
+  }
+  const forte = (x) => { const q = sessaoParaRepetir({ tipo: 'limiar', estrutura: x.estrutura }); return tempoForte(q.reps, q, z); };
+  return forte(doBloco) <= forte(g) * 1.02 ? null : g;
+}
+
 function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1, cfg = PROVAS[5000], vdot = null }) {
   // com corte de volume pelo check-in, o corte substitui o passo atrás (não soma os dois)
   const ajusteN = fator < 1 ? 0 : semana === 4 ? Math.min(nivel, 0) : nivel;
@@ -285,8 +318,9 @@ function semanaDaProva(tipo, { z, cfg, vdot, fcZ2, tetoFc, dias, longos, semana,
 }
 
 // treino: linha de corrida_treinos · perfil · carga (último Foco de carga) · status (último Status de treinamento)
-// ultimoFb: feedback do último treino realizado do mesmo tipo · vesperaForte: dia anterior tem treino de qualidade
-export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vesperaForte = false, longos = null, checkin = null, recuperacao = null }) {
+// ultimoFb: feedback do último treino realizado do mesmo tipo · ultimoTreino: a linha dele em corrida_treinos ·
+// proximoDoTipo: é o próximo treino deste tipo (só ele repete o último) · vesperaForte: dia anterior tem treino de qualidade
+export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, ultimoTreino = null, proximoDoTipo = true, vesperaForte = false, longos = null, checkin = null, recuperacao = null }) {
   if (!['leve', 'tiros', 'limiar', 'longo'].includes(treino.tipo)) return null;
   const z0 = zonasDePace(Number(perfil.vdot));
   const lt = zonasComLimiar(z0, perfil, treino.data);
@@ -323,8 +357,13 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   if (ck?.trocarQualidade && ['tiros', 'limiar'].includes(treino.tipo)) { motivos.push(...ck.motivos); return fim(rodagemNoLugar(treino.tipo, fcZ2, ck, z0), [REFERENCIAS.REC]); }
   const fbN = nivelPeloFeedback(ultimoFb), stN = freioPeloStatus(status);
   if (vol < 1 && fbN.n > 0 && fbN.txt) fbN.txt = fbN.txt.replace(': progressão', ': progrediria');
+  // nota abaixo de 85: tiros e limiar repetem o último treino feito, não o que o bloco previa para a semana
+  const quali = ['tiros', 'limiar'].includes(treino.tipo);
+  const base = quali && proximoDoTipo && fbN.txt && fbN.n <= 0 && semana !== 4 && vol === 1 ? sessaoParaRepetir(ultimoTreino) : null;
+  if (quali && !proximoDoTipo && fbN.txt && fbN.n === 0) fbN.txt = 'previsão do bloco: será refeito com a nota do próximo treino do tipo';
   if (fbN.txt) motivos.push(fbN.txt);
   if (stN.txt) motivos.push(stN.txt);
+  if (base) motivos.splice(motivos.indexOf(fbN.txt), 1); // o motivo certo entra ao gerar o treino
   const nivelBase = lim(fbN.n + stN.n, -1, 1);
   const freio = Math.max(ck?.freio || 0, recuperacao?.freio || 0);
   const fator = ck?.fator ?? 1;
@@ -348,6 +387,19 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
       }
       return g;
     }
+    if (base) {
+      const nota = `último treino do tipo nota ${ultimoFb.nota}`;
+      if (treino.tipo === 'tiros') {
+        const g = repetirTiros({ z, base, nivel, cfg });
+        mot.push(fbN.n < 0 ? `${nota}: versão menor do último treino (era ${base.reps} × ${base.dist_m} m)` : `${nota}: repete o último treino (${base.reps} × ${base.dist_m} m) antes de avançar`);
+        return g;
+      }
+      const motB = [], doBloco = adaptarLimiar({ z, semana, bloco, sc, nivel, motivos: motB, cfg, vol });
+      const g = repetirLimiar({ z, base, nivel, cfg, doBloco });
+      if (g) { mot.push(fbN.n < 0 ? `${nota}: versão menor do último treino` : `${nota}: repete o último treino antes de avançar`); return g; }
+      mot.push(`${nota}: mesma dose do último treino`, ...motB);
+      return doBloco;
+    }
     if (treino.tipo === 'tiros') return adaptarTiros({ z, semana, bloco, sc, nivel, motivos: mot, cfg, vol });
     if (treino.tipo === 'limiar') return adaptarLimiar({ z, semana, bloco, sc, nivel, motivos: mot, cfg, vol });
     return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0 || vol < 1, longos, fator: fat * vol, cfg, vdot });
@@ -363,6 +415,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, vespera
   }
   motivos.push(...motCom);
   const extra = [];
+  if (base) extra.push(REFERENCIAS.REP);
   if (mudou) extra.push(REFERENCIAS.REC);
   if (treino.tipo === 'limiar' && lt.motivo) extra.push(REFERENCIAS.LT);
   if (vol < 1) extra.push(REFERENCIAS.P);
@@ -392,19 +445,22 @@ export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje
   const ateRec = somar(hoje, 2); // sinais do relógio valem para os próximos 3 dias
   const ate = new Date(hoje + 'T12:00:00'); ate.setDate(ate.getDate() + dias);
   const limite = ate.toLocaleDateString('en-CA');
-  const fbPorTipo = (tipo, antesDe) => {
-    const a = atividades
-      .filter((x) => x.fb && x.data < antesDe && (treinos.find((t) => t.id === x.treino_id)?.tipo || x.fb.detalhes?.tipo_inferido) === tipo)
-      .sort((p, q) => q.data.localeCompare(p.data))[0];
-    return a?.fb || null;
-  };
+  const ultimoDoTipo = (tipo, antesDe) => atividades
+    .filter((x) => x.fb && x.data < antesDe && (treinos.find((t) => t.id === x.treino_id)?.tipo || x.fb.detalhes?.tipo_inferido) === tipo)
+    .sort((p, q) => q.data.localeCompare(p.data))[0] || null;
+  const abertos = treinos.filter((t) => t.data >= hoje && ['planejado', 'enviado'].includes(t.status));
+  const primeira = {};
+  for (const t of abertos) if (!primeira[t.tipo] || t.data < primeira[t.tipo]) primeira[t.tipo] = t.data;
   const qualidade = new Set(treinos.filter((t) => ['tiros', 'limiar'].includes(t.tipo)).map((t) => t.data));
   const mudancas = [];
   for (const t of treinos) {
     if (t.data < hoje || t.data > limite || !['planejado', 'enviado'].includes(t.status)) continue;
     const vespera = new Date(t.data + 'T12:00:00'); vespera.setDate(vespera.getDate() - 1);
-    const novo = adaptarTreino({ treino: t, perfil, carga, status, ultimoFb: fbPorTipo(t.tipo, t.data <= hoje ? t.data : hoje), vesperaForte: qualidade.has(vespera.toLocaleDateString('en-CA')),
-      longos: t.tipo === 'longo' ? longosRecentes(atividades, treinos, hoje) : null, checkin, recuperacao: t.data <= ateRec ? rec : null });
+    // a corrida de hoje já conta para os treinos de amanhã em diante
+    const antesDe = t.data <= hoje ? t.data : somar(hoje, 1);
+    const ult = ultimoDoTipo(t.tipo, antesDe);
+    const novo = adaptarTreino({ treino: t, perfil, carga, status, ultimoFb: ult?.fb || null, ultimoTreino: treinos.find((x) => x.id === ult?.treino_id) || null, proximoDoTipo: t.data === primeira[t.tipo], vesperaForte: qualidade.has(vespera.toLocaleDateString('en-CA')),
+      longos: t.tipo === 'longo' ? longosRecentes(atividades, treinos, antesDe) : null, checkin, recuperacao: t.data <= ateRec ? rec : null });
     if (!novo) continue;
     const mudou = novo.titulo !== t.titulo || estavel(novo.estrutura) !== estavel(t.estrutura) || novo.ajuste !== t.ajuste || (novo.tipo && novo.tipo !== t.tipo);
     if (mudou) mudancas.push({ id: t.id, antes: t.titulo, ...novo });
