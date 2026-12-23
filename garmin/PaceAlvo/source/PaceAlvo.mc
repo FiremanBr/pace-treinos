@@ -49,6 +49,12 @@ class PaceAlvoView extends WatchUi.DataField {
     var mMediaGeral = null; // pace médio de toda a corrida (s/km)
     var mPaceAtual = null; // pace atual (s/km), mostrado embaixo quando o alvo é FC
 
+    // contador de tiros: vem do texto da etapa ("Principal 2/4", posto pelo Intervals.icu) e de contagem própria
+    var mTiro as Number = 0;       // tiro atual (ou o último feito)
+    var mTiros = null;             // total de tiros, quando o texto da etapa informa
+    var mNoTiro as Boolean = false;
+    var mContador as String = "";  // "TIRO 2/4", "PRÓX 3/4" ou vazio
+
     var mZonasFc = null;  // limites das zonas de FC de corrida do relógio
 
     // fontes próprias dos números de baixo (sem folga em cima e embaixo, por isso cabem maiores)
@@ -67,12 +73,20 @@ class PaceAlvoView extends WatchUi.DataField {
     }
 
     // ---------- eventos ----------
-    function onWorkoutStarted() as Void { marcarInicio(); }
+    function onWorkoutStarted() as Void { zerarTiros(); marcarInicio(); }
     function onWorkoutStepComplete() as Void { marcarInicio(); }
     function onTimerReset() as Void {
         mIniDist = 0.0;
         mIniTempo = 0;
         mVels = [];
+        zerarTiros();
+    }
+
+    function zerarTiros() as Void {
+        mTiro = 0;
+        mTiros = null;
+        mNoTiro = false;
+        mContador = "";
     }
 
     function marcarInicio() as Void {
@@ -195,6 +209,86 @@ class PaceAlvoView extends WatchUi.DataField {
         return "PACE";
     }
 
+    // ---------- contador de tiros ----------
+    // procura "k/N" no texto da etapa; devolve [k, N] ou null ("4:29/km" não conta)
+    function lerContagem(txt) {
+        if (txt == null) {
+            return null;
+        }
+        var cs = txt.toString().toCharArray();
+        for (var i = 1; i < cs.size() - 1; i++) {
+            if (cs[i] != '/') {
+                continue;
+            }
+            var a = i;
+            while (a > 0 && ehDigito(cs[a - 1])) { a--; }
+            var b = i;
+            while (b < cs.size() - 1 && ehDigito(cs[b + 1])) { b++; }
+            if (a < i && b > i && i - a <= 2 && b - i <= 2) {
+                var k = 0;
+                for (var j = a; j < i; j++) { k = k * 10 + cs[j].toNumber() - 48; }
+                var n = 0;
+                for (var j = i + 1; j <= b; j++) { n = n * 10 + cs[j].toNumber() - 48; }
+                if (n >= 2 && k >= 1 && k <= n) {
+                    return [k, n];
+                }
+            }
+        }
+        return null;
+    }
+
+    function ehDigito(c) as Boolean {
+        var n = c.toNumber();
+        return n >= 48 && n <= 57;
+    }
+
+    function ehDescanso(i) as Boolean {
+        return i == Activity.WORKOUT_INTENSITY_REST || i == Activity.WORKOUT_INTENSITY_RECOVERY;
+    }
+
+    function ehForte(i) as Boolean {
+        return i == Activity.WORKOUT_INTENSITY_ACTIVE || i == Activity.WORKOUT_INTENSITY_INTERVAL;
+    }
+
+    function contarTiros() as Void {
+        mContador = "";
+        if (!(Activity has :getCurrentWorkoutStep)) {
+            return;
+        }
+        var si = Activity.getCurrentWorkoutStep();
+        if (si == null) {
+            zerarTiros();
+            return;
+        }
+        var prox = Activity.getNextWorkoutStep();
+        var c = lerContagem(si.notes);
+        if (c == null) {
+            c = lerContagem(si.name);
+        }
+        // sem o texto: etapa forte seguida de recuperação também é tiro (aí sem o total)
+        var tiro = !ehDescanso(si.intensity) && (c != null
+            || (mTiros == null && ehForte(si.intensity) && prox != null && ehDescanso(prox.intensity)));
+        if (tiro) {
+            if (!mNoTiro) {
+                mTiro += 1;   // começou um tiro novo
+            }
+            if (c != null) {
+                mTiros = c[1];
+                if (c[0] > mTiro) { mTiro = c[0]; }
+                if (mTiro > c[1]) { mTiro = c[1]; }
+            }
+            mContador = "TIRO " + textoTiro(mTiro);
+        } else if (mTiro > 0 && si.intensity != Activity.WORKOUT_INTENSITY_COOLDOWN
+            && (mTiros != null ? mTiro < mTiros : (ehDescanso(si.intensity) && prox != null && ehForte(prox.intensity)))) {
+            mContador = "PRÓX " + textoTiro(mTiro + 1);
+        }
+        mNoTiro = tiro;
+    }
+
+    function textoTiro(k) as String {
+        return k.format("%d") + (mTiros != null ? "/" + mTiros.format("%d") : "");
+    }
+
     // ---------- cálculo (1x por segundo) ----------
     function compute(info as Activity.Info) as Void {
         mDist = info.elapsedDistance != null ? info.elapsedDistance.toFloat() : 0.0;
@@ -219,6 +313,11 @@ class PaceAlvoView extends WatchUi.DataField {
         var vm = mVels.size() > 0 ? soma / mVels.size() : 0.0;
 
         lerEtapa();
+        try {
+            contarTiros();
+        } catch (e) {
+            mContador = "";   // o contador nunca pode derrubar o visor
+        }
 
         mFc = info.currentHeartRate;
         var av = info.averageSpeed;
@@ -514,7 +613,7 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.setColor(cinza, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(2);
         dc.drawLine(0, yLinha, w, yLinha);
-        dc.drawLine(cx, yLinha, cx, h - 30);
+        dc.drawLine(cx, yLinha, cx, mContador.equals("") ? h - 30 : (h * 0.82).toNumber());
         dc.setPenWidth(1);
 
         var xe = cx - (w * 0.213).toNumber();
@@ -574,6 +673,17 @@ class PaceAlvoView extends WatchUi.DataField {
                 dc.drawArc(cx, cy, atual ? r + 2 : r + 1, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
             }
             dc.setPenWidth(1);
+        }
+
+        // ---- contador de tiros: etiqueta no espaço livre entre os quadros e as zonas ----
+        if (!mContador.equals("")) {
+            var yC = (h * 0.875).toNumber();
+            var lc = dc.getTextWidthInPixels(mContador, Graphics.FONT_TINY) + 12;
+            var noTiro = mContador.find("TIRO") == 0;
+            dc.setColor(noTiro ? fg : Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.fillRoundedRectangle(cx - lc / 2, yC - 9, lc, 19, 9);
+            dc.setColor(noTiro ? bg : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, yC, Graphics.FONT_TINY, mContador, cent);
         }
     }
 }

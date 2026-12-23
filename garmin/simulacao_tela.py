@@ -29,7 +29,7 @@ def tela(p,novo):
     yL=127; yMed=yL-3-13; fc=p['modo']=='fc'
     t(cx,yMed,p['med'],'XTINY' if fc else 'TINY'); topo=50; base=yMed-14
     t(cx,topo+(base-topo)/2+2,p['val'],'HOT',p['cor'])
-    d.line((0,yL*S,W*S,yL*S),fill=LG,width=2*S); d.line((cx*S,yL*S,cx*S,210*S),fill=LG,width=2*S)
+    d.line((0,yL*S,W*S,yL*S),fill=LG,width=2*S); d.line((cx*S,yL*S,cx*S,(197 if p.get('tiro') else 210)*S),fill=LG,width=2*S)
     yRot=yL+2+9; n,_,u=p['falt'].partition(' ')
     if novo:
         xe,xd=120-51,120+51; yVal=yRot+28; yPe=yRot+55
@@ -46,10 +46,14 @@ def tela(p,novo):
         else: t(xd,yRot,'FC · ZONA %d'%p['z'],'XTINY'); t(xd,yVal+3,p['fc'],'NMED',ZC[p['z']-1])
     for k in range(5):
         a0=225+k*18; at=p['z']==k+1; arc(r+2 if at else r+1,15 if at else 6,a0+1,a0+17,ZC[k])
+    if p.get('tiro'):
+        lw=wid(p['tiro'],'TINY')/2+6
+        d.rounded_rectangle([(cx-lw)*S,201*S,(cx+lw)*S,219*S],radius=9*S,fill=BLK if p['tiro'][0]=='T' else (85,85,85))
+        t(cx,210,p['tiro'],'TINY',(255,255,255))
     m=Image.new('L',im.size,0); ImageDraw.Draw(m).ellipse((0,0,W*S,H*S),fill=255)
     return im.resize((480,480),Image.LANCZOS),m.resize((480,480),Image.LANCZOS),caixas
 G=GREEN
-C=[('Tiro de 400 m',dict(lim=('4:21','4:13'),f=.55,cor=G,med='PACE MÉDIO 5:42',modo='pace',val='4:16',falt='280 m',de='de 400 m',z=4,fc='168')),
+C=[('Tiro de 400 m',dict(lim=('4:21','4:13'),f=.55,cor=G,med='PACE MÉDIO 5:42',modo='pace',val='4:16',falt='280 m',de='de 400 m',z=4,fc='168',tiro='TIRO 2/8')),
 ('Aquecimento',dict(lim=('6:31','5:56'),f=.5,cor=G,med='PACE MÉDIO 6:12',modo='pace',val='6:12',falt='1.35 km',de='de 2.00 km',z=1,fc='128')),
 ('Longo de sábado (pela FC)',dict(lim=('130','150'),f=.62,cor=G,med='FC',modo='fc',val='148',falt='3.20 km',de='de 5.00 km',pace='6:05',ped='média 6:10',z=2))]
 if __name__=='__main__':

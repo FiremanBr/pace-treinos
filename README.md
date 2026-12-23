@@ -18,3 +18,4 @@ Plataforma de treinos por assinatura: gera treinos (VDOT/Daniels), envia ao Garm
 - Regra das notas (`adaptar.js`): 85+ avança no bloco; 65–84 repete o último treino feito; abaixo de 65 faz uma versão menor dele. Vale para o próximo treino de tiros e de limiar; a descarga, o polimento e a semana da prova seguem o plano. Teste: `node test/teste-repetir.mjs`
 - Alunos (`corrida_alunos`): só cria conta quem tem e-mail liberado. Hotmart libera/pausa pelo webhook (header `X-HOTMART-HOTTOK`, Hottok em `corrida_sistema.hotmart_hottok`); o treinador libera direto no card "Alunos" do Perfil (e-mails em `corrida_sistema.admin_emails`). Acesso pausado bloqueia a função e a sincronização automática.
 - Política de privacidade: `docs/privacidade.html`
+- Visor `garmin/PaceAlvo`: contador de tiros ("TIRO 2/4", "PRÓX 3/4") lido do texto da etapa que o Intervals.icu gera nas repetições, com contagem própria de reserva. Teste da lógica: `python3 test/contador-tiros.py`
