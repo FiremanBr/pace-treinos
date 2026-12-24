@@ -127,7 +127,35 @@ function esforcos(atividade, alvo, estrutura) {
   return (work.length ? work : ints).filter((i) => parecido(i) && forte(i));
 }
 
-export const FB_VERSAO = 7;
+// O relógio rodou outro treino (ex.: plano de 15 min contínuos, feito 3 × 1000 m): nenhuma volta tem o tamanho
+// planejado, mas dá para ler as repetições quando são 2 ou mais blocos fortes, de tamanho parecido e com pausa
+// entre eles. Sem esse desenho claro devolve null, e o treino segue sem nota.
+function outraSessao(atividade, alvo, tipo, z) {
+  const meio = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  const voltas = (atividade.intervalos || []).filter((i) => i.dist_m > 0 || i.tempo_s > 1);
+  const blocos = [];
+  let aberto = null, pausa = 0;
+  for (const v of voltas) {
+    if (!v.pace_s_km || v.tipo === 'RECOVERY' || v.pace_s_km >= alvo.max + 25) { aberto = null; pausa += Number(v.tempo_s) || 0; continue; }
+    if (aberto && uniforme([...aberto.partes, v])) aberto.partes.push(v);
+    else { blocos.push(aberto = { partes: [v], antes: pausa }); pausa = 0; }
+  }
+  const reps = blocos.map((b) => ({ ...juntar(b.partes), antes: b.antes }));
+  if (reps.length < 2 || reps.slice(1).some((r) => r.antes < 20)) return null;
+  const d = meio(reps.map((r) => r.dist_m)), t = meio(reps.map((r) => r.tempo_s));
+  if (reps.some((r) => Math.abs(r.dist_m - d) > d * 0.15)) return null;
+  if (tipo === 'limiar' ? t < 180 : t < 30 || t >= 420 || d < 150) return null;
+  const passo = d >= 700 ? 100 : 50, dist_m = Math.round(d / passo) * passo;
+  const zona = tipo === 'limiar' ? 'T' : dist_m <= 400 ? 'R' : 'I';
+  const faixa = zona === alvo.zona ? alvo : z[zona];
+  return {
+    work: reps.map(({ antes: _, ...r }) => r),
+    alvo: { zona, min: faixa.min, max: faixa.max, reps: reps.length, dist_m },
+    feito: { reps: reps.length, dist_m, rec: Math.round(meio(reps.slice(1).map((r) => r.antes)) / 15) * 15 },
+  };
+}
+
+export const FB_VERSAO = 8;
 
 // esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
 function rapidosDe(atividade, z) {
@@ -244,19 +272,29 @@ function avaliar({ treino, atividade, perfil }) {
   const distPlan = treino.distancia_m || 0;
   // treinos de qualidade: o volume que conta é o do bloco principal (a recuperação pode ser caminhando)
   const qualidade = treino.tipo === 'tiros' || treino.tipo === 'limiar';
-  const alvoQ = qualidade ? (passoPrincipal(treino.estrutura) || { reps: 1, min: z.T.min, max: z.T.max, zona: 'T' }) : null;
-  const workQ = qualidade ? (treino._reps || esforcos(atividade, alvoQ, treino.estrutura)) : null;
-  const unidQ = alvoQ?.dist_m ? 'dist_m' : alvoQ?.tempo_s ? 'tempo_s' : null;
-  const princPlan = unidQ ? alvoQ.reps * alvoQ[unidQ] : 0;
+  let alvoQ = qualidade ? (passoPrincipal(treino.estrutura) || { reps: 1, min: z.T.min, max: z.T.max, zona: 'T' }) : null;
+  let workQ = qualidade ? (treino._reps || esforcos(atividade, alvoQ, treino.estrutura)) : null;
+  // treino diferente do planejado: avalia o que foi feito, comparando o tempo forte com o do plano
+  const outro = qualidade && !workQ.length ? outraSessao(atividade, alvoQ, treino.tipo, z) : null;
+  const fortePlan = outro ? alvoQ.reps * (alvoQ.tempo_s || (alvoQ.dist_m / 1000) * ((alvoQ.min + alvoQ.max) / 2)) : 0;
+  if (outro) { alvoQ = outro.alvo; workQ = outro.work; detalhes.feito = outro.feito; }
+  const unidQ = outro ? 'tempo_s' : alvoQ?.dist_m ? 'dist_m' : alvoQ?.tempo_s ? 'tempo_s' : null;
+  const princPlan = outro ? fortePlan : unidQ ? alvoQ.reps * alvoQ[unidQ] : 0;
   const princFeito = princPlan && workQ.length ? workQ.reduce((s, w) => s + (Number(w[unidQ]) || 0), 0) : 0;
   const cumprimento = tempoPlan ? Math.min(1, atividade.tempo_mov_s / tempoPlan)
     : princFeito ? Math.min(1, princFeito / princPlan)
     : distPlan ? Math.min(1, atividade.distancia_m / distPlan) : 1;
   detalhes.cumprimento = Math.round(cumprimento * 100);
+  // dose menor que a do plano: conta como repetições faltando
+  if (outro) alvoQ.reps = Math.max(alvoQ.reps, Math.round(alvoQ.reps / cumprimento));
   const feito = tempoPlan ? `${Math.round(atividade.tempo_mov_s / 60)} de ${Math.round(tempoPlan / 60)} min`
     : princFeito ? (unidQ === 'dist_m' ? `${kmt(princFeito)} de ${br(princPlan / 1000)} km de ${treino.tipo === 'limiar' ? 'limiar' : 'tiros'}`
       : `${Math.round(princFeito / 60)} de ${Math.round(princPlan / 60)} min de ${treino.tipo === 'limiar' ? 'limiar' : 'tiros'}`)
     : `${kmt(atividade.distancia_m)} de ${br(distPlan / 1000)} km`;
+  if (outro) {
+    const nome = atividade.nome && !atividade.nome.includes(treino.titulo) ? `, gravado como "${atividade.nome}"` : '';
+    add('info', `O treino do relógio não foi o do plano (${treino.titulo || 'outro formato'}): você fez ${outro.feito.reps} × ${outro.feito.dist_m} m${nome}. Avaliei o que você fez, comparando o tempo forte com o planejado.`);
+  }
   if (treino._inferido) { /* sem plano: não há volume a cumprir */ }
   else if (cumprimento >= 0.95) add('ok', `Volume cumprido: ${feito}.`);
   else if (cumprimento >= 0.8) add('info', `Volume parcial: ${feito} (${detalhes.cumprimento}%).`);
@@ -299,7 +337,7 @@ function avaliar({ treino, atividade, perfil }) {
 
     add(noAlvo === reps.length ? 'ok' : 'info',
       `${noAlvo} de ${reps.length} ${treino.tipo === 'limiar' ? 'blocos' : 'tiros'} na faixa ${fmtPace(alvo.min)}–${fmtPace(alvo.max)}/km${tolTiro(alvo) > TOL ? ` (com margem de ±${tolTiro(alvo)} s/km do GPS)` : ''} (média ${fmtPace(detalhes.pace_medio_tiros)}/km).`);
-    if (feitos < alvo.reps) add('alerta', `Foram ${reps.length} de ${alvo.reps} repetições planejadas.`);
+    if (feitos < alvo.reps && !outro) add('alerta', `Foram ${reps.length} de ${alvo.reps} repetições planejadas.`);
     if (rapidos >= Math.ceil(reps.length / 2)) add('alerta', `${rapidos} acima do ritmo-alvo. Passar do alvo não aumenta o ganho e cobra na recuperação.`);
     if (lentos >= Math.ceil(reps.length / 2)) add('alerta', `${lentos} abaixo do ritmo-alvo — pode ser fadiga acumulada, calor, terreno ou um VDOT acima do momento atual.`);
     if (queda > 5) add('alerta', `Queda de ${Math.round(queda)} s/km da primeira para a segunda metade — você começou forte demais.`);
