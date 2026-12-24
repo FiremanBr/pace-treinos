@@ -39,7 +39,16 @@ p = prox(fb, { checkin: { data: '2026-12-27', cansaco: 5, dor_nivel: 3 } })('202
 // a escada inteira, sempre com nota alta
 let feito = { reps: 3, dist_m: 1000, rec: 90 }; const seq = [];
 for (let i = 0; i < 4; i++) { p = prox({ ...fb, detalhes: { ...fb.detalhes, feito } })('2026-12-31'); seq.push(p.titulo.replace(' m no limiar', '')); feito = { reps: p.estrutura[1].reps, dist_m: p.estrutura[1].passos[0].dist_m, rec: 90 }; }
-console.log(seq.join(' → ')); assert.deepEqual(seq, ['3 × 1200', '3 × 1400', '3 × 1600', '4 × 1400']);
+console.log(seq.join(' → ')); assert.deepEqual(seq, ['3 × 1200', '3 × 1400', '3 × 1600', '3 × 1600']); // teto com pouca quilometragem
+// com quilometragem de sobra (60 km/semana) passa do teto
+const corr = (feito, extra = {}, alvo = fb.detalhes.alvo) => ({ ...fb, ...extra, detalhes: { ...fb.detalhes, feito, alvo } });
+const f1600 = { reps: 3, dist_m: 1600, rec: 90 }, rapido = { ...fb.detalhes.alvo, min: 304, max: 312 }; // antes corria a 5:08, agora o alvo é ~4:56
+const mk = adaptarSemana({ treinos: bloco, atividades: [{ data: '2026-12-24', treino_id: q.id, distancia_m: 240000, fb: corr(f1600) }], perfil, carga: null, status: null, hoje: '2026-12-24' });
+assert.equal(mk.find((k) => k.id === em('2026-12-31').id).titulo, '4 × 1400 m no limiar');
+// ritmo mais rápido: volta ao 3 × 1200; quem ainda está no 3 × 1000 ou 3 × 1200 fica onde está
+for (const nota of [100, 75]) { p = prox(corr(f1600, { nota }, rapido))('2026-12-31'); mostra('ritmo novo, nota ' + nota, p); assert.equal(p.titulo, '3 × 1200 m no limiar'); }
+assert.equal(prox(corr({ reps: 3, dist_m: 1200, rec: 90 }, {}, rapido))('2026-12-31').titulo, '3 × 1200 m no limiar');
+assert.equal(prox(corr({ reps: 3, dist_m: 1000, rec: 90 }, {}, rapido))('2026-12-31').titulo, '3 × 1000 m no limiar');
 p = prox({ ...fb, nota: 75 })('2026-12-31'); mostra('nota 75', p); assert.equal(p.titulo, '3 × 1000 m no limiar');
 p = prox({ ...fb, nota: 50 })('2026-12-31'); mostra('nota 50', p); assert.equal(p.titulo, '2 × 1000 m no limiar');
 const semNota = { nota: null, detalhes: { v: 8, reps: [], cumprimento: 100 } };
