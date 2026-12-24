@@ -29,9 +29,17 @@ assert.equal(ler([[1000, 370], [1000, 372], [1000, 368]]).nota, null);
 const alto = { estimada: true, situacao: { baixo: 'ok', alto: 'excesso', anaer: null }, pct: { baixo: 70, alto: 30, anaer: 0 } };
 const prox = (f, x = {}) => { const m = adaptarSemana({ treinos: bloco, atividades: [{ data: '2026-12-24', treino_id: q.id, fb: f }], perfil, carga: null, status: null, hoje: '2026-12-24', ...x }); return (d) => ({ ...em(d), ...(m.find((k) => k.id === em(d).id) || {}) }); };
 const mostra = (n, t) => console.log(n, '→', t.titulo, '|', t.ajuste);
-let p = prox(fb, { carga: alto })('2026-12-31'); mostra('nota alta + aeróbico alto em excesso', p);
-assert.equal(p.titulo, '3 × 1000 m no limiar'); assert.equal(p.estrutura[1].passos[1].tempo_s, 90); assert.match(p.ajuste, /progrediria/);
-p = prox(fb)('2026-12-31'); mostra('nota alta, sem freio', p); assert.equal(p.titulo, '4 × 1000 m no limiar');
+let p;
+for (const carga of [null, alto]) { p = prox(fb, { carga })('2026-12-31'); mostra('nota alta', p); assert.equal(p.titulo, '3 × 1200 m no limiar'); assert.equal(p.estrutura[1].passos[1].tempo_s, 90); }
+// freios seguram o degrau: check-in, sono, base em déficit com aeróbico alto em excesso
+const base2 = { ...alto, situacao: { ...alto.situacao, baixo: 'deficit' } };
+p = prox(fb, { carga: base2 })('2026-12-31'); mostra('base em déficit', p); assert.equal(p.titulo, '3 × 1000 m no limiar');
+p = prox(fb, { checkin: { data: '2026-12-27', cansaco: 7, dor_nivel: 0 } })('2026-12-31'); mostra('cansaço 7', p); assert.equal(p.titulo, '3 × 1000 m no limiar');
+p = prox(fb, { checkin: { data: '2026-12-27', cansaco: 5, dor_nivel: 3 } })('2026-12-31'); mostra('dor 3', p); assert.equal(p.titulo, '2 × 1000 m no limiar');
+// a escada inteira, sempre com nota alta
+let feito = { reps: 3, dist_m: 1000, rec: 90 }; const seq = [];
+for (let i = 0; i < 4; i++) { p = prox({ ...fb, detalhes: { ...fb.detalhes, feito } })('2026-12-31'); seq.push(p.titulo.replace(' m no limiar', '')); feito = { reps: p.estrutura[1].reps, dist_m: p.estrutura[1].passos[0].dist_m, rec: 90 }; }
+console.log(seq.join(' → ')); assert.deepEqual(seq, ['3 × 1200', '3 × 1400', '3 × 1600', '4 × 1400']);
 p = prox({ ...fb, nota: 75 })('2026-12-31'); mostra('nota 75', p); assert.equal(p.titulo, '3 × 1000 m no limiar');
 p = prox({ ...fb, nota: 50 })('2026-12-31'); mostra('nota 50', p); assert.equal(p.titulo, '2 × 1000 m no limiar');
 const semNota = { nota: null, detalhes: { v: 8, reps: [], cumprimento: 100 } };

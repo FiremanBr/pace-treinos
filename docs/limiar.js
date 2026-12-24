@@ -6,6 +6,7 @@
 //   pela FC: bloco com FC perto da de limiar vale como está; FC bem abaixo → limiar um pouco mais
 //   rápido; FC acima → um pouco mais lento. Calor e terreno entram sozinhos, porque a FC responde a
 //   eles. Fica sempre a no máximo 12 s/km mais rápido ou 15 s/km mais lento que o limiar do VDOT.
+//   Bloco dentro do ritmo pedido e com FC normal não entra na conta: ele só confirma o alvo.
 //   (A relação FC × ritmo das voltas de rodagem não é usada: o desvio cardíaco dos longos no calor
 //   engana a conta.)
 // • FC de limiar: Friel — média da FC dos 20 min finais de um esforço contínuo máximo de 30 min
@@ -48,6 +49,8 @@ export function estimarLimiar({ atividades, perfil, hoje }) {
     if (d?.alvo?.zona !== 'T' || !reps.length) continue;
     const p = mediana(reps.map((r) => r.pace)), h = Math.max(...reps.map((r) => r.fc));
     const corr = h < fc - 8 ? -5 : h > fc + 3 ? 5 : 0;
+    // cumprir o ritmo pedido com FC normal só repete o alvo de volta: não diz se o limiar mudou
+    if (!corr && d.alvo.min && p >= d.alvo.min - 3 && p <= d.alvo.max + 3) continue;
     blocos.push({ data: a.data, pace: p, fc: h, amostra: p + corr });
   }
   blocos.sort((x, y) => String(y.data).localeCompare(String(x.data)));

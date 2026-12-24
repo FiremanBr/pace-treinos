@@ -198,8 +198,7 @@ function repetirTiros({ z, base, nivel, cfg }) {
   const n = nivel < 0 ? Math.min(base.reps, Math.max(3, base.reps - 1)) : base.reps;
   return { ...R(n, base.dist_m, z, base.rec || 120), porque: base.dist_m <= 400 ? PORQUE.tiros_R : cfg.tiros_I };
 }
-// limiar: se o treino do bloco não for maior que o último feito, fica o do bloco (mesmo estímulo, dose igual ou menor)
-function repetirLimiar({ z, base, nivel, cfg, doBloco }) {
+function repetirLimiar({ z, base, nivel, cfg }) {
   const porque = cfg.limiar_porque || PORQUE.limiar;
   let g;
   if (base.tempo_s && base.reps === 1) {
@@ -211,25 +210,25 @@ function repetirLimiar({ z, base, nivel, cfg, doBloco }) {
     g = { titulo: base.dist_m ? `${n} × ${base.dist_m} m no limiar` : `${n} × ${Math.round(base.tempo_s / 60)} min no limiar`, zona: 'T', porque,
       estrutura: sessaoQualidade(z, n, passo(z, 'T', alvo), { ...trote(z), tempo_s: base.rec || 60 }) };
   }
-  if (!doBloco) return g;
-  const forte = (x) => { const q = sessaoParaRepetir({ tipo: 'limiar', estrutura: x.estrutura }); return tempoForte(q.reps, q, z); };
-  return forte(doBloco) <= forte(g) * 1.02 ? null : g;
+  return g;
 }
 
-// limiar: a dose (tempo no limiar) sobe no máximo um passo sobre o último limiar feito, cerca de 1/3
-// (3 → 4 repetições). Com freio (aeróbico alto em excesso, sono, check-in, descarga) não passa do último.
-const PASSO_LIMIAR = 1.35;
+// limiar: com nota 85+ sobe um degrau desta escada sobre o último limiar feito. Alonga o bloco antes de somar
+// repetições (3 × 1000 → 3 × 1200 → 3 × 1400 → 3 × 1600 m); cada degrau aumenta no máximo ~20% (regra prática).
+// Referência do formato: Daniels, blocos de 5–6 min no limiar com ~1 min de pausa.
+const ESCADA_LIMIAR = [[2, 1000], [2, 1200], [2, 1400], [3, 1000], [3, 1200], [3, 1400], [3, 1600], [4, 1400], [4, 1600], [5, 1400], [5, 1600], [6, 1400], [6, 1600], [7, 1600]];
 const nomeSessao = (s) => (s.dist_m ? `${s.reps} × ${s.dist_m} m` : s.reps === 1 ? `${Math.round(s.tempo_s / 60)} min` : `${s.reps} × ${Math.round(s.tempo_s / 60)} min`);
-function limitarLimiar({ z, ref, doBloco, nivel, semana, sc, cfg }) {
-  const dose = (g) => { const q = sessaoParaRepetir({ tipo: 'limiar', estrutura: g.estrutura }); return tempoForte(q.reps, q, z); };
-  const ultima = tempoForte(ref.reps, ref, z), segura = nivel <= 0 || sc.alto === 'excesso' || semana === 4;
-  if (dose(doBloco) <= ultima * (segura ? 1.02 : PASSO_LIMIAR)) return null;
-  const montar = (s) => repetirLimiar({ z, base: { rec: 60, ...s }, nivel: 0, cfg, doBloco: null });
-  if (segura) return { g: repetirLimiar({ z, base: ref, nivel: semana === 4 ? -1 : Math.min(nivel, 0), cfg, doBloco: null }), segura };
-  const opcoes = (semana === 2 ? [{ reps: 1, tempo_s: Math.floor((ultima * PASSO_LIMIAR) / 60) * 60 }]
-    : [1600, 1000].flatMap((dist_m) => [2, 3, 4, 5, 6].map((reps) => ({ reps, dist_m })))).map(montar)
-    .filter((g) => dose(g) > ultima * 1.02 && dose(g) <= ultima * PASSO_LIMIAR).sort((a, b) => dose(b) - dose(a));
-  return { g: opcoes[0] || montar(ref), segura };
+function limiarPelaEscada({ z, ref, doBloco, nivel, semana, cfg }) {
+  const dose = (x) => tempoForte(x.reps, x, z), ultima = dose(ref), nome = nomeSessao(ref);
+  if (semana === 4) { // descarga: a do bloco, desde que não passe do último
+    if (dose(sessaoParaRepetir({ tipo: 'limiar', estrutura: doBloco.estrutura })) <= ultima * 1.02) return null;
+    return { g: repetirLimiar({ z, base: ref, nivel: -1, cfg }), motivo: `descarga: menor que o último limiar (${nome})` };
+  }
+  if (nivel < 0) return { g: repetirLimiar({ z, base: ref, nivel, cfg }), motivo: `versão menor do último limiar (${nome})` };
+  const prox = nivel > 0 && ESCADA_LIMIAR.filter(([n]) => n <= cfg.limiar.repsMax).map(([reps, dist_m]) => ({ reps, dist_m, rec: ref.rec }))
+    .find((x) => dose(x) > ultima * 1.02);
+  if (!prox) return { g: repetirLimiar({ z, base: ref, nivel: 0, cfg }), motivo: `mantém o último limiar (${nome})`, segura: true };
+  return { g: repetirLimiar({ z, base: prox, nivel: 0, cfg }), motivo: `sobe um degrau: ${nome} → ${nomeSessao(prox)}` };
 }
 
 function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1, cfg = PROVAS[5000], vdot = null }) {
@@ -414,22 +413,16 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, ultimoT
         mot.push(fbN.n < 0 ? `${nota}: versão menor do último treino (era ${base.reps} × ${base.dist_m} m)` : `${nota}: repete o último treino (${base.reps} × ${base.dist_m} m) antes de avançar`);
         return g;
       }
-      const motB = [], doBloco = adaptarLimiar({ z, semana, bloco, sc, nivel, motivos: motB, cfg, vol });
-      const g = repetirLimiar({ z, base, nivel, cfg, doBloco });
-      if (g) { mot.push(fbN.n < 0 ? `${nota}: versão menor do último treino` : `${nota}: repete o último treino antes de avançar`); return g; }
-      mot.push(`${nota}: mesma dose do último treino`, ...motB);
-      return doBloco;
+      mot.push(fbN.n < 0 ? `${nota}: versão menor do último treino` : `${nota}: repete o último treino antes de avançar`);
+      return repetirLimiar({ z, base, nivel, cfg });
     }
     if (treino.tipo === 'tiros') return adaptarTiros({ z, semana, bloco, sc, nivel, motivos: mot, cfg, vol });
     if (treino.tipo === 'limiar') {
       const motB = [], doBloco = adaptarLimiar({ z, semana, bloco, sc, nivel, motivos: motB, cfg, vol });
-      const l = refLimiar && proximoDoTipo && vol === 1 ? limitarLimiar({ z, ref: refLimiar, doBloco, nivel, semana, sc, cfg }) : null;
+      const l = refLimiar && proximoDoTipo && vol === 1 ? limiarPelaEscada({ z, ref: refLimiar, doBloco, nivel, semana, cfg }) : null;
       if (!l) { mot.push(...motB); return doBloco; }
-      const ultimo = nomeSessao(refLimiar);
-      mot.push(!l.segura ? `sobe um passo sobre o último limiar (${ultimo}), não direto para o do bloco (${doBloco.titulo})`
-        : semana === 4 ? `descarga: menor que o último limiar (${ultimo})`
-        : sc.alto === 'excesso' ? `aeróbico alto acima do ideal → não passa do último limiar (${ultimo})` : `não passa do último limiar (${ultimo})`);
-      l.g.semProgressao = l.segura;
+      mot.push(l.motivo);
+      l.g.semProgressao = !!l.segura;
       return l.g;
     }
     return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0 || vol < 1, longos, fator: fat * vol, cfg, vdot });

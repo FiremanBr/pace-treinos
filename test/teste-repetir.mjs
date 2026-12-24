@@ -24,9 +24,9 @@ assert.equal(rodar(72, { hoje: '2026-12-22' })('2026-12-29').titulo, '4 × 800 m
 assert.match(rodar(92)('2026-12-29').titulo, /× 1000 m/);
 assert.equal(rodar(50)('2026-12-29').titulo, '3 × 800 m (I)');
 assert.equal(rodar(72, { checkin: { data: '2026-12-27', cansaco: 5, dor_nivel: 3, dor_local: 'Canela' } })('2026-12-29').titulo, '3 × 800 m (I)');
-// aeróbico alto em excesso: o bloco cai para 15 min, que não passa do último (2 × 1600 m) → fica
+// aeróbico alto em excesso: repete exatamente o último (2 × 1600 m), sem trocar o formato
 const alto = { estimada: true, situacao: { baixo: 'ok', alto: 'excesso', anaer: null }, pct: { baixo: 70, alto: 30, anaer: 0 } };
-assert.equal(rodar(72, { carga: alto })('2026-12-24').titulo, '15 min contínuos no limiar');
+assert.equal(rodar(72, { carga: alto })('2026-12-24').titulo, '2 × 1600 m no limiar');
 // depois da descarga, segue o bloco
 const novo = [...bloco.map((t) => ({ ...t, status: 'realizado' })), { ...em('2026-12-15'), id: 'n1', data: '2027-01-12', bloco: 2, semana: 1, status: 'planejado' }];
 const d = adaptarSemana({ treinos: novo, atividades: [{ data: '2027-01-05', treino_id: em('2027-01-05').id, fb: { nota: 70, detalhes: { cumprimento: 100 } } }], perfil, carga: null, status: null, hoje: '2027-01-06' });
