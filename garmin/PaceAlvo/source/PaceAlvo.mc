@@ -67,16 +67,20 @@ class PaceAlvoView extends WatchUi.DataField {
 
     function initialize() {
         DataField.initialize();
-        mFontePace = WatchUi.loadResource(Rez.Fonts.NumPace);
-        mFonteDist = WatchUi.loadResource(Rez.Fonts.NumDist);
-        mFonteFc = WatchUi.loadResource(Rez.Fonts.NumFc);
-        mFonteMed = WatchUi.loadResource(Rez.Fonts.NumMed);
-        mFontePe = WatchUi.loadResource(Rez.Fonts.NumPe);
+        carregarFontes();
         try {
             mZonasFc = UserProfile.getHeartRateZones(UserProfile.HR_ZONE_SPORT_RUNNING);
         } catch (e) {
             mZonasFc = null;
         }
+    }
+
+    function carregarFontes() as Void {
+        mFontePace = WatchUi.loadResource(Rez.Fonts.NumPace);
+        mFonteDist = WatchUi.loadResource(Rez.Fonts.NumDist);
+        mFonteFc = WatchUi.loadResource(Rez.Fonts.NumFc);
+        mFonteMed = WatchUi.loadResource(Rez.Fonts.NumMed);
+        mFontePe = WatchUi.loadResource(Rez.Fonts.NumPe);
     }
 
     // ---------- eventos ----------

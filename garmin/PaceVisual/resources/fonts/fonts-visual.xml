@@ -1,4 +1,7 @@
 <fonts>
     <font id="TxtVis" filename="txtvis.fnt" antialias="true"/>
     <font id="NumHero" filename="numhero.fnt" antialias="true"/>
+    <font id="TxtAcao" filename="txtacao.fnt" antialias="true"/>
+    <font id="NumLim" filename="numlim.fnt" antialias="true"/>
+    <font id="NumFcV" filename="numfcv.fnt" antialias="true"/>
 </fonts>

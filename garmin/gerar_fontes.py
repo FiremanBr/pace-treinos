@@ -4,8 +4,8 @@ import sys, os
 from PIL import Image, ImageDraw, ImageFont
 CONDENSADA,PRETA=sys.argv[1:3]; RAIZ=os.path.dirname(os.path.abspath(__file__))
 LETRAS='ABCDEFGHIJKLMNOPQRSTUVWXYZÁÉÓÇÃÕbikmnps0123456789:/.–·- '
-for nome,px,cs,FONTE in (('numpace',58,'0123456789:-',PRETA),('numdist',45,'0123456789.:-',CONDENSADA),('numfc',56,'0123456789.:-',CONDENSADA),('nummed',34,'0123456789:-',CONDENSADA),('numpe',25,'0123456789.:/-',CONDENSADA),('txtvis',22,LETRAS,CONDENSADA),('numhero',66,'0123456789:-',PRETA)):
-    OUT=f"{RAIZ}/{'PaceVisual' if nome in('txtvis','numhero') else 'PaceAlvo'}/resources/fonts"
+for nome,px,cs,FONTE in (('numpace',58,'0123456789:-',PRETA),('numdist',45,'0123456789.:-',CONDENSADA),('numfc',56,'0123456789.:-',CONDENSADA),('nummed',34,'0123456789:-',CONDENSADA),('numpe',25,'0123456789.:/-',CONDENSADA),('txtvis',22,LETRAS,CONDENSADA),('numhero',66,'0123456789:-',PRETA),('txtacao',20,'ABCDEFGILMNOPRSTUVs0123456789 ',CONDENSADA),('numlim',17,'0123456789:',CONDENSADA),('numfcv',53,'0123456789-',CONDENSADA)):
+    OUT=f"{RAIZ}/{'PaceVisual' if nome in('txtvis','numhero','txtacao','numlim','numfcv') else 'PaceAlvo'}/resources/fonts"
     f=ImageFont.truetype(FONTE,px)
     bb={c:f.getbbox(c,anchor='ls') for c in cs}
     topo=min(b[1] for b in bb.values()); base=-topo; alt=base+max(b[3] for b in bb.values())
@@ -21,4 +21,4 @@ for nome,px,cs,FONTE in (('numpace',58,'0123456789:-',PRETA),('numdist',45,'0123
         o.write(f'info face="{"Roboto Black" if FONTE==PRETA else "Roboto Condensed Bold"}" size=-{px} bold=1 italic=0 charset="" unicode=1 stretchH=100 smooth=1 aa=1 padding=0,0,0,0 spacing=1,1 outline=0\n')
         o.write(f'common lineHeight={alt} base={base} scaleW=512 scaleH=64 pages=1 packed=0 alphaChnl=1 redChnl=0 greenChnl=0 blueChnl=0\npage id=0 file="{nome}_0.png"\nchars count={len(gl)}\n')
         for g in gl: o.write('char id=%d x=%d y=%d width=%d height=%d xoffset=%d yoffset=%d xadvance=%d page=0 chnl=15\n'%g)
-    print(nome,'altura',alt,'largura 0:',gl[0][7])
+    print(nome,'altura',alt,'base',base,'dígito',-bb['0'][1])

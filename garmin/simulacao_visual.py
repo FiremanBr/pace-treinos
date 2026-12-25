@@ -1,58 +1,82 @@
-# Simulação do visor Pace Visual (Forerunner 945, 240x240). uso: python3 simulacao_visual.py <pasta das fontes> <saida.png>
-import math, sys, glob
+# Simulação do visor Pace Visual (Forerunner 945): porta de onUpdate() de PaceVisual.mc, em 240x240, com as próprias fontes do visor.
+# uso: python3 simulacao_visual.py <pasta com @fontsource/roboto-condensed> <saida.png>   (essa fonte só imita a letra pequena do relógio)
+import math, os, re, sys, glob
 from PIL import Image, ImageDraw, ImageFont
-D=sys.argv[1]
-RC=glob.glob(D+'/**/roboto-condensed-latin-700-normal.woff',recursive=True)[0]
-RB=glob.glob(D+'/**/roboto-latin-900-normal.woff',recursive=True)[0]
-F={'XT':(RC,14.4),'TXT':(RC,22),'HERO':(RB,66),'PACE':(RB,58),'DIST':(RC,45),'FC':(RC,56),'MED':(RC,34)}
-S=4; W=240
-# cores da paleta do 945
-VERDE,AZUL,VERM,PRETO,BRANCO,CINZA=(0,170,0),(0,0,255),(255,0,0),(0,0,0),(255,255,255),(170,170,170)
-ZC=[(85,85,85),AZUL,VERDE,(255,85,0),VERM]
-fo=lambda f:ImageFont.truetype(F[f][0],F[f][1]*S)
-wid=lambda t,f:fo(f).getlength(t)/S
-cap=lambda f:-fo(f).getbbox('0',anchor='ls')[1]/S
+AQUI=os.path.dirname(os.path.abspath(__file__))
+RC=glob.glob(sys.argv[1]+'/**/roboto-condensed-latin-700-normal.woff',recursive=True)[0]
+XT=ImageFont.truetype(RC,14.4)
+VERDE,AZUL,VERM,PRETO,BRANCO,CINZA,CZESC=(0,170,0),(0,0,255),(255,0,0),(0,0,0),(255,255,255),(170,170,170),(85,85,85)
+ZC=[CZESC,AZUL,VERDE,(255,85,0),VERM]
+class Fonte:
+    def __init__(s,proj,nome):
+        b=f'{AQUI}/{proj}/resources/fonts/{nome}'; t=open(b+'.fnt').read(); s.im=Image.open(b+'_0.png').convert('L')
+        s.alt=int(re.search(r'lineHeight=(\d+)',t)[1]); s.g={chr(int(m[1])):tuple(map(int,m.groups()[1:])) for m in re.finditer(r'char id=(\d+) x=(\d+) y=(\d+) width=(\d+) height=(\d+) xoffset=(-?\d+) yoffset=(-?\d+) xadvance=(\d+)',t)}
+    def larg(s,t): return sum(s.g[c][6] for c in t)
+F={n:Fonte(p,a) for n,p,a in(('TXT','PaceVisual','txtvis'),('ACAO','PaceVisual','txtacao'),('LIM','PaceVisual','numlim'),('HERO','PaceVisual','numhero'),('FC','PaceVisual','numfcv'),('DIST','PaceAlvo','numdist'),('MED','PaceAlvo','nummed'))}
+seg=lambda s:int(s.split(':')[0])*60+int(s.split(':')[1])
+fmt=lambda n:f'{int(n+.5)//60}:{int(n+.5)%60:02d}'
+def posicao(v,a,b,fc,sit):
+    di,fora=(1,10) if fc else (-1,20); f=.5
+    if (v-a)*di<0: f=(1+(v-a)*di/fora)/3
+    elif (v-b)*di>0: f=(2+(v-b)*di/fora)/3
+    elif a!=b: f=(1+(v-a)/(b-a))/3
+    mi,ma=(.35,.65) if sit==0 else (0,1); return min(max(f,mi),ma)
+def situacao(v,a,b,fc):
+    if fc: return -1 if v<a else 1 if v>b else 0
+    return 1 if v<b-3 else -1 if v>a+3 else 0
 def tela(p):
-    im=Image.new('RGB',(W*S,W*S),BRANCO); d=ImageDraw.Draw(im)
-    def t(x,y,txt,f,c,anc='m',dr=d): dr.text((x*S,(y+cap(f)/2)*S),txt,font=fo(f),fill=c,anchor=anc+'s')
-    R=lambda x0,y0,x1,y1,c:d.rectangle((x0*S,y0*S,x1*S-1,y1*S-1),fill=c)
-    # painel do ritmo: a cor e a palavra dizem o que fazer
-    pc={'ok':VERDE,'lento':AZUL,'rapido':VERM,None:PRETO}[p['sit']]; tc=PRETO if p['sit']=='ok' else BRANCO
-    R(0,0,240,109,pc)
-    t(120,24,p['acao'],'TXT',tc)
-    t(120,60,p['val'],'HERO' if wid(p['val'],'HERO')<=166 else 'PACE',tc)
-    if p.get('alvo'): t(120,97,p['alvo'],'TXT',tc)
-    # faixa da etapa: enche de preto conforme a etapa anda
-    y0,y1=110,132; x=round(240*p['prog'])
-    for a,b,fundo,letra in((0,x,PRETO,BRANCO),(x,240,CINZA,PRETO)):
-        if b<=a: continue
-        l=Image.new('RGB',((b-a)*S,(y1-y0)*S),fundo); dl=ImageDraw.Draw(l)
-        dl.text(((120-a)*S,((y1-y0)/2+cap('TXT')/2)*S),p['etapa'],font=fo('TXT'),fill=letra,anchor='ms'); im.paste(l,(a*S,y0*S))
-    # falta | FC
-    R(119,132,121,188,CINZA)
-    t(69,141,'FALTAM · '+p['uni'],'XT',PRETO); t(69,166,p['falta'],'DIST',PRETO)
-    if p.get('pace'): t(171,141,'PACE','XT',PRETO); t(171,166,p['pace'],'DIST',PRETO)
-    else: t(171,141,'FC · ZONA %d'%p['z'],'XT',PRETO); t(169,168,p['fc'],'FC',ZC[p['z']-1])
-    # zonas de FC
-    for k in range(5):
-        a0=225+k*18; at=p['z']==k+1; rc,e=(115,15) if at else (114,6); q=rc+e/2
-        d.arc([(120-q)*S,(120-q)*S,(120+q)*S,(120+q)*S],360-a0-17,360-a0-1,fill=ZC[k],width=e*S)
-    # pace médio
-    n=p['med']; wn=wid(n,'MED'); wl=wid('MÉDIO','XT'); x=120-(wn+5+wl)/2
-    t(x+wl,198,'PACE','XT',PRETO,'r'); t(x+wl,212,'MÉDIO','XT',PRETO,'r'); t(x+wl+5,205,n,'MED',PRETO,'l')
-    m=Image.new('L',im.size,0); ImageDraw.Draw(m).ellipse((0,0,W*S,W*S),fill=255)
-    return im.resize((480,480),Image.LANCZOS),m.resize((480,480),Image.LANCZOS)
-b=dict(alvo='ALVO 4:36–4:29',etapa='TIRO 1/4 · 800 m',falta='520',uni='m',prog=.35,fc='163',z=4,med='5:48')
-C=[('No ritmo',{**b,'sit':'ok','acao':'NO RITMO','val':'4:33'}),
-('Lento demais',{**b,'sit':'lento','acao':'ACELERE 8 s','val':'4:44','falta':'310','prog':.61,'med':'5:44'}),
-('Rápido demais',{**b,'sit':'rapido','acao':'SEGURE 7 s','val':'4:22','falta':'690','prog':.14,'fc':'158','z':3}),
-('Recuperação',dict(alvo='ALVO 8:01–6:31',etapa='PAUSA 3 min · PRÓX 2/4',falta='1:45',uni='min',prog=.42,fc='151',z=3,med='5:52',sit='ok',acao='NO RITMO',val='7:20')),
-('Aquecimento',dict(alvo='ALVO 6:31–5:56',etapa='AQUECIMENTO 2 km',falta='1.50',uni='km',prog=.25,fc='138',z=2,med='6:12',sit='ok',acao='NO RITMO',val='6:12')),
-('Longo pela FC',dict(alvo='ALVO 130–150',etapa='CORRIDA 11 km',falta='8.20',uni='km',prog=.25,z=2,med='6:10',sit='rapido',acao='SEGURE',val='154',pace='6:05'))]
+    im=Image.new('RGB',(240,240),BRANCO); d=ImageDraw.Draw(im); X=4
+    def t(x,y,s,f,c,just='c',v=True):
+        f=F[f]; x-=f.larg(s)//2 if just=='c' else 0; y-=f.alt//2 if v else 0
+        for ch in s:
+            gx,gy,w,h,ox,oy,av=f.g[ch]
+            if w and h: im.paste(c,(int(x+ox),int(y+oy)),f.im.crop((gx,gy,gx+w,gy+h)))
+            x+=av
+    def xt(x,y,s): d.text((x,y+5),s,font=XT,fill=PRETO,anchor='ms')
+    def suave(fn):  # formas com 4x de resolução
+        g=im.resize((960,960),Image.NEAREST); fn(ImageDraw.Draw(g)); im.paste(g.resize((240,240),Image.BOX))
+    def arco(dd,r,e,a0,a1,c): q=(r+e/2)*X; dd.arc([480-q,480-q,480+q,480+q],360-a1,360-a0,fill=c,width=e*X)
+    fc=p.get('modo')=='fc'; lim=p.get('lim'); v=p.get('v'); sit=situacao(v,*lim,fc) if lim and v else None
+    fundo={0:VERDE,1:VERM,-1:AZUL,None:CZESC}[sit]; le=PRETO if sit==0 else BRANCO
+    def formas(dd):
+        dd.pieslice([(120-107)*X,(120-107)*X,(120+107)*X,(120+107)*X],180,360,fill=fundo); dd.rectangle([0,107*X,960,120*X],fill=BRANCO)
+        for i,(a0,a1,c) in enumerate(((111,150,AZUL),(70,110,VERDE),(30,69,VERM))):
+            at=sit==i-1; arco(dd,114 if at else 117,11 if at else 4,a0,a1,c if lim else CINZA)
+        if lim and sit is not None:
+            a=math.radians(150-120*posicao(v,*lim,fc,sit)); ux,uy=math.cos(a),-math.sin(a)
+            for r0,l,c in((102.5,4.6,BRANCO),(104.3,2.8,PRETO)):
+                dd.polygon([((120+ux*r+uy*s)*X,(120+uy*r-ux*s)*X) for r,s in((r0,l),(122,l),(122,-l),(r0,-l))],fill=c)
+        for k in range(5):
+            at=p['z']==k+1; arco(dd,115 if at else 114,15 if at else 6,226+k*18,242+k*18,ZC[k])
+    suave(formas)
+    if sit is None: ac='FC' if fc else 'PACE'
+    elif fc: ac=('NO ALVO','SEGURE','PODE SUBIR')[sit]
+    elif sit==0: ac='NO RITMO'
+    else:
+        dif=int((lim[1]-v if sit>0 else v-lim[0])+.5); ac=('SEGURE' if sit>0 else 'ACELERE')+(f' {dif} s' if dif<=99 else '')
+    val=(str(v) if v else '--') if fc else (fmt(v) if v else '--:--')
+    t(120,37,ac,'ACAO',le); t(120,75,val,'HERO' if F['HERO'].larg(val)<=140 else 'DIST',le)
+    if lim:
+        for x,q in((35,lim[0]),(205,lim[1])): t(x,94,str(q) if fc else fmt(q),'LIM',le)
+    d.rectangle((0,108,239,130),fill=PRETO); t(120,107,p['etapa'],'TXT',BRANCO,v=False)
+    d.rectangle((119,131,120,187),fill=CINZA)
+    xt(69,141,p.get('rot','FALTAM · ')+p['uni']); t(69,166,p['falta'],'DIST',PRETO)
+    if fc: xt(171,141,'PACE'); t(171,166,p['pace'],'DIST',PRETO)
+    else: xt(171,141,'FC · ZONA %d'%p['z']); t(169,168,p['fc'],'FC',ZC[p['z']-1])
+    lr=F['TXT'].larg('PM'); x=120-(lr+5+F['MED'].larg(p['med']))//2
+    t(x,193,'PM','TXT',PRETO,'l',False); t(x+lr+5,190,p['med'],'MED',PRETO,'l',False)
+    m=Image.new('L',(960,960),0); ImageDraw.Draw(m).ellipse((0,0,959,959),fill=255)
+    return im.resize((480,480),Image.BICUBIC),m.resize((480,480),Image.BOX)
+P=lambda s:tuple(map(seg,s.split()))
+T=dict(lim=P('4:36 4:29'),etapa='TIRO 1/4 · 800 m',uni='m',z=4,fc='163',med='5:48')
+C=[('No meio do alvo',{**T,'v':seg('4:33'),'falta':'520'}),('Quase saindo do alvo',{**T,'v':seg('4:35'),'falta':'430'}),
+('Lento demais',{**T,'v':seg('4:44'),'falta':'310'}),('Rápido demais',{**T,'v':seg('4:22'),'falta':'690','z':3,'fc':'158'}),
+('Recuperação',dict(lim=P('8:01 6:31'),v=seg('7:20'),etapa='PAUSA 3 min · PRÓX 2/4',falta='1:45',uni='min',z=3,fc='151',med='5:52')),
+('Aquecimento',dict(lim=P('6:31 5:56'),v=seg('6:12'),etapa='AQUECIMENTO 2 km',falta='1.50',uni='km',z=2,fc='138',med='6:12')),
+('Treino pela FC',dict(modo='fc',lim=(130,150),v=154,etapa='CORRIDA 11 km',falta='8.20',uni='km',z=3,pace='6:05',med='6:10')),
+('Corrida sem treino',dict(v=seg('5:58'),etapa='CORRIDA LIVRE',rot='DISTÂNCIA · ',falta='3.42',uni='km',z=2,fc='141',med='6:03'))]
 if __name__=='__main__':
-    ft=lambda n:ImageFont.truetype(RC,n)
-    o=Image.new('RGB',(1620,1180),(25,25,25)); d=ImageDraw.Draw(o)
-    for i,(nome,p) in enumerate(C):
-        x=45+(i%3)*525; y=75+(i//3)*565
-        d.text((x+240,y-32),nome,font=ft(36),fill=(255,255,255),anchor='mm'); im,m=tela(p); o.paste(im,(x,y),m)
+    ft=ImageFont.truetype(RC,36); o=Image.new('RGB',(2130,1180),(25,25,25)); d=ImageDraw.Draw(o)
+    for i,(n,p) in enumerate(C):
+        x=30+(i%4)*525; y=75+(i//4)*565; d.text((x+240,y-32),n,font=ft,fill=(255,255,255),anchor='mm'); a,m=tela(p); o.paste(a,(x,y),m)
     o.save(sys.argv[2])

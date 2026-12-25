@@ -2,12 +2,14 @@ import Toybox.Activity;
 import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.WatchUi;
 
 // Pace Visual: mesma leitura do treino do Pace Alvo, com outra tela.
-//  1. painel colorido: verde = no ritmo, azul = acelere, vermelho = segure (com palavra e segundos que faltam)
-//  2. faixa da etapa: "TIRO 1/4 · 800 m"; enche de preto conforme a etapa anda
-//  3. quanto falta | FC  4. pace médio e zonas de FC
+//  1. painel colorido: verde = no ritmo, azul = acelere, vermelho = segure (palavra e segundos que faltam)
+//  2. arco do alvo em volta do painel: a parte atual fica grossa e a barrinha preta marca o ritmo exato
+//  3. faixa preta da etapa: "TIRO 1/4 · 800 m", "PAUSA 3 min · PRÓX 2/4"
+//  4. quanto falta | FC, pace médio (PM) e zonas de FC
 class PaceVisualApp extends Application.AppBase {
     function initialize() {
         AppBase.initialize();
@@ -20,25 +22,47 @@ class PaceVisualApp extends Application.AppBase {
 
 class PaceVisualView extends PaceAlvoView {
     const CENTRO = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+    const FORA_PACE = 20.0;  // s/km fora do alvo que levam a barrinha à ponta do arco
+    const FORA_FC = 10.0;    // idem, em bpm
+
     var mFonteTxt = null;
+    var mFonteAcao = null;
+    var mFonteLim = null;
     var mFonteHero = null;
 
     function initialize() {
         PaceAlvoView.initialize();
+    }
+
+    // só as fontes desta tela (as do Pace Alvo não são carregadas, para poupar memória)
+    function carregarFontes() as Void {
         mFonteTxt = WatchUi.loadResource(Rez.Fonts.TxtVis);
+        mFonteAcao = WatchUi.loadResource(Rez.Fonts.TxtAcao);
+        mFonteLim = WatchUi.loadResource(Rez.Fonts.NumLim);
         mFonteHero = WatchUi.loadResource(Rez.Fonts.NumHero);
+        mFonteDist = WatchUi.loadResource(Rez.Fonts.NumDist);
+        mFonteFc = WatchUi.loadResource(Rez.Fonts.NumFcV);
+        mFonteMed = WatchUi.loadResource(Rez.Fonts.NumMed);
     }
 
-    // texto da fonte TxtVis com as maiúsculas centradas em yc (na fonte: base 21, maiúscula 16)
-    function txt(dc as Graphics.Dc, x, yc, s as String) as Void {
-        dc.drawText(x, yc - 13, mFonteTxt, s, Graphics.TEXT_JUSTIFY_CENTER);
-    }
-
-    // alvo por zona de FC: o Pace Alvo não compara; aqui a zona também vale como alvo
-    function situacaoVis() {
+    // limites do alvo [esquerda, direita]; o alvo por zona de FC também vira uma faixa em bpm
+    function limites() {
         if (mTipo == FC && mZona != null) {
-            var z = zonaFc(mFc);
-            return z == null ? null : (z == mZona ? 0 : (z > mZona ? 1 : -1));
+            if (mZonasFc == null || mZonasFc.size() < 6) {
+                return null;
+            }
+            return [mZona == 1 ? mZonasFc[0] : mZonasFc[mZona - 1] + 1, mZonasFc[mZona]];
+        }
+        return limitesArco();
+    }
+
+    // -1 abaixo do alvo, 0 no alvo, 1 acima
+    function situacaoVis(lim) {
+        if (mTipo == FC && mZona != null) {
+            if (lim == null || mFc == null) {
+                return null;
+            }
+            return mFc < lim[0] ? -1 : (mFc > lim[1] ? 1 : 0);
         }
         return situacao();
     }
@@ -49,37 +73,35 @@ class PaceVisualView extends PaceAlvoView {
             return mTipo == FC ? "FC" : "PACE";
         }
         if (mTipo == FC) {
-            return sit == 0 ? "NA FC CERTA" : (sit > 0 ? "SEGURE" : "PODE SUBIR");
+            return sit == 0 ? "NO ALVO" : (sit > 0 ? "SEGURE" : "PODE SUBIR");
         }
         if (sit == 0) {
             return "NO RITMO";
         }
         var p = sit > 0 ? "SEGURE" : "ACELERE";
         var dif = ((sit > 0 ? mLow - mValor : mValor - mHigh) + 0.5).toNumber();
-        var c = p + " " + dif.format("%d") + " s";
-        return dc.getTextWidthInPixels(c, mFonteTxt) <= 128 ? c : p;
+        return dif > 99 ? p : p + " " + dif.format("%d") + " s";
     }
 
-    function alvo() as String {
-        if (mTipo == FC && mZona != null) {
-            return "ALVO ZONA " + mZona.format("%d");
+    // lugar da barrinha no arco: 0 = ponta esquerda, 1/3 a 2/3 = dentro do alvo, 1 = ponta direita
+    function posicao(lim, sit) as Float {
+        var a = lim[0].toFloat();
+        var b = lim[1].toFloat();
+        var v = mValor.toFloat();
+        var dir = mTipo == FC ? 1.0 : -1.0;       // no pace, valor menor = mais rápido
+        var fora = mTipo == FC ? FORA_FC : FORA_PACE;
+        var f = 0.5;
+        if ((v - a) * dir < 0) {
+            f = (1.0 + (v - a) * dir / fora) / 3.0;
+        } else if ((v - b) * dir > 0) {
+            f = (2.0 + (v - b) * dir / fora) / 3.0;
+        } else if (a != b) {
+            f = (1.0 + (v - a) / (b - a)) / 3.0;
         }
-        var l = limitesArco();
-        return l == null ? "" : "ALVO " + rotuloLimite(l[0]) + "–" + rotuloLimite(l[1]);
-    }
-
-    // parte já feita da etapa, de 0 a 1
-    function progresso() as Float {
-        if (mTipo == LIVRE || mDurVal == null || mDurVal.toFloat() <= 0) {
-            return 0.0;
-        }
-        var f = 0.0;
-        if (mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE) {
-            f = (mDist - mIniDist) / mDurVal.toFloat();
-        } else if (mDurTipo == Activity.WORKOUT_STEP_DURATION_TIME) {
-            f = (mTempo - mIniTempo) / 1000.0 / mDurVal.toFloat();
-        }
-        return f < 0 ? 0.0 : (f > 1 ? 1.0 : f);
+        // a cor tolera 3 s fora do alvo: enquanto o painel está verde, a barrinha fica na parte verde
+        var min = sit == 0 ? 0.35 : 0.0;
+        var max = sit == 0 ? 0.65 : 1.0;
+        return f < min ? min : (f > max ? max : f);
     }
 
     function etapa(dc as Graphics.Dc) as String {
@@ -114,24 +136,37 @@ class PaceVisualView extends PaceAlvoView {
         return s;
     }
 
+    // retângulo no sentido do raio, do raio r0 ao r1, com meia largura l
+    function risco(dc as Graphics.Dc, ang, r0, r1, l) as Void {
+        var ux = Math.cos(ang);
+        var uy = -Math.sin(ang);
+        dc.fillPolygon([
+            [120 + ux * r0 + uy * l, 120 + uy * r0 - ux * l],
+            [120 + ux * r1 + uy * l, 120 + uy * r1 - ux * l],
+            [120 + ux * r1 - uy * l, 120 + uy * r1 + ux * l],
+            [120 + ux * r0 - uy * l, 120 + uy * r0 + ux * l]
+        ]);
+    }
+
     function onUpdate(dc as Graphics.Dc) as Void {
         var w = dc.getWidth();
-        var h = dc.getHeight();
-        if (h < 220 || w < 220) {
-            PaceAlvoView.onUpdate(dc);   // só faz sentido em tela cheia
+        if (dc.getHeight() < 180) {
+            PaceAlvoView.onUpdate(dc);   // campo pequeno: só o número e o alvo
             return;
         }
         var bg = getBackgroundColor();
         var escuro = (bg == Graphics.COLOR_BLACK);
         var fg = escuro ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK;
+        var cinza = escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY;
         dc.setColor(fg, bg);
         dc.clear();
-        var cx = w / 2;
-        var cy = h / 2;
+        var cx = 120;
+        var cy = 120;
 
-        // ---- 1. painel do ritmo ----
-        var sit = situacaoVis();
-        var fundo = Graphics.COLOR_BLACK;
+        // ---- 1. painel ----
+        var lim = limites();
+        var sit = situacaoVis(lim);
+        var fundo = Graphics.COLOR_DK_GRAY;
         var letra = Graphics.COLOR_WHITE;
         if (sit != null) {
             if (sit == 0) {
@@ -141,39 +176,48 @@ class PaceVisualView extends PaceAlvoView {
                 fundo = sit > 0 ? Graphics.COLOR_RED : Graphics.COLOR_DK_BLUE;
             }
         }
+        dc.setClip(0, 0, w, 107);
         dc.setColor(fundo, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(0, 0, w, 109);
-        dc.setColor(letra, Graphics.COLOR_TRANSPARENT);
-        txt(dc, cx, 24, acao(dc, sit));
-        var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
-        var fonte = dc.getTextWidthInPixels(valor, mFonteHero) <= 166 ? mFonteHero : mFontePace;
-        dc.drawText(cx, 60, fonte, valor, CENTRO);
-        txt(dc, cx, 97, !mDiag.equals("") ? "SEM ALVO" : alvo());
-
-        // ---- 2. faixa da etapa: parte feita em preto, o resto em cinza; a letra inverte na divisa ----
-        var y0 = 110;
-        var hF = 22;
-        var e = etapa(dc);
-        var x = (w * progresso() + 0.5).toNumber();
-        if (x > 0) {
-            dc.setClip(0, y0, x, hF);
-            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
-            dc.fillRectangle(0, y0, x, hF);
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            txt(dc, cx, y0 + 11, e);
-        }
-        if (x < w) {
-            dc.setClip(x, y0, w - x, hF);
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_LT_GRAY);
-            dc.fillRectangle(x, y0, w - x, hF);
-            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-            txt(dc, cx, y0 + 11, e);
-        }
+        dc.fillCircle(cx, cy, 107);
         dc.clearClip();
+        dc.setColor(letra, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, 37, mFonteAcao, acao(dc, sit), CENTRO);
+        var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
+        dc.drawText(cx, 75, dc.getTextWidthInPixels(valor, mFonteHero) <= 140 ? mFonteHero : mFonteDist, valor, CENTRO);
+        if (lim != null) {
+            dc.drawText(35, 94, mFonteLim, rotuloLimite(lim[0]), CENTRO);
+            dc.drawText(205, 94, mFonteLim, rotuloLimite(lim[1]), CENTRO);
+        }
 
-        // ---- 3. quanto falta | FC (ou pace, quando o alvo é a FC) ----
-        dc.setColor(escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(cx - 1, y0 + hF, 2, 56);
+        // ---- 2. arco do alvo ----
+        var cores = [Graphics.COLOR_DK_BLUE, Graphics.COLOR_DK_GREEN, Graphics.COLOR_RED];
+        var ini = [111, 70, 30];
+        var fim = [150, 110, 69];
+        for (var i = 0; i < 3; i++) {
+            var aqui = sit != null && sit == i - 1;
+            dc.setColor(lim != null ? cores[i] : cinza, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(aqui ? 11 : 4);
+            dc.drawArc(cx, cy, aqui ? 114 : 117, Graphics.ARC_COUNTER_CLOCKWISE, ini[i], fim[i]);
+        }
+        dc.setPenWidth(1);
+        if (lim != null && sit != null && mValor != null) {
+            var ang = Math.toRadians(150.0 - 120.0 * posicao(lim, sit));
+            dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
+            risco(dc, ang, 102.5, 122, 4.6);
+            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            risco(dc, ang, 104.3, 122, 2.8);
+        }
+
+        // ---- 3. faixa da etapa ----
+        dc.setColor(escuro ? Graphics.COLOR_DK_GRAY : Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(0, 108, w, 23);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        // (na TxtVis a maiúscula tem 16 px e começa 5 px abaixo do topo da linha)
+        dc.drawText(cx, 107, mFonteTxt, etapa(dc), Graphics.TEXT_JUSTIFY_CENTER);
+
+        // ---- 4. quanto falta | FC (ou pace, quando o alvo é a FC) ----
+        dc.setColor(cinza, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(cx - 1, 131, 2, 57);
         var xe = cx - 51;
         var xd = cx + 51;
         var larg = 92;
@@ -207,24 +251,24 @@ class PaceVisualView extends PaceAlvoView {
             numeroGrande(dc, xd - 2, 168, mFc != null ? mFc.format("%d") : "--", mFonteFc, larg);
         }
 
-        // ---- 4. zonas de FC (a atual fica mais grossa) e pace médio ----
+        // zonas de FC: a atual fica mais grossa
         if (mZonasFc != null && mZonasFc.size() >= 6) {
-            var r = cx - 7;
             for (var k = 1; k <= 5; k++) {
                 var a0 = 225 + (k - 1) * 18;
                 var atual = (z != null && z == k);
                 dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
                 dc.setPenWidth(atual ? 15 : 6);
-                dc.drawArc(cx, cy, atual ? r + 2 : r + 1, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
+                dc.drawArc(cx, cy, atual ? 115 : 114, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
             }
             dc.setPenWidth(1);
         }
+
+        // pace médio de toda a corrida
         var m = fmtPace(mMediaGeral);
-        var lr = dc.getTextWidthInPixels("MÉDIO", Graphics.FONT_XTINY);
-        var xr = cx - (lr + 5 + dc.getTextWidthInPixels(m, mFonteMed)) / 2 + lr;
+        var lr = dc.getTextWidthInPixels("PM", mFonteTxt);
+        var x = cx - (lr + 5 + dc.getTextWidthInPixels(m, mFonteMed)) / 2;
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(xr, 198, Graphics.FONT_XTINY, "PACE", Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.drawText(xr, 212, Graphics.FONT_XTINY, "MÉDIO", Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.drawText(xr + 5, 205, mFonteMed, m, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(x, 214 - 21, mFonteTxt, "PM", Graphics.TEXT_JUSTIFY_LEFT);
+        dc.drawText(x + lr + 5, 214 - 24, mFonteMed, m, Graphics.TEXT_JUSTIFY_LEFT);
     }
 }
