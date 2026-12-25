@@ -11,20 +11,30 @@ const dur = (s) => {
   return m && r ? `${m}m${r}s` : m ? `${m}m` : `${r}s`;
 };
 
+// Nome e tipo de cada passo no relógio. "4 tiros" é de onde o visor Pace Alvo tira o total do "TIRO 1/4";
+// sem o tipo, o Garmin não sabe o que é tiro e o que é recuperação.
+function rotuloPasso(sec, p, i, n) {
+  if (sec.reps > 1) return p.zona === 'rec' ? ['Recuperação', 'recovery'] : [`${sec.reps} tiros`, 'interval'];
+  if (n > 1 && i === 0 && /^aquec/i.test(sec.secao)) return ['Aquecimento', 'warmup'];
+  if (n > 1 && i === n - 1 && /^desaquec/i.test(sec.secao)) return ['Desaquecimento', 'cooldown'];
+  return ['', ''];
+}
+
 // Texto no formato do construtor de treinos do Intervals.icu
 export function textoIntervals(estrutura, nota) {
   const linhas = [];
   if (nota) linhas.push(nota.replace(/\n/g, ' '), '');
-  for (const sec of estrutura) {
+  estrutura.forEach((sec, i) => {
     linhas.push(sec.reps > 1 ? `${sec.secao} ${sec.reps}x` : sec.secao);
     for (const p of sec.passos) {
       const qt = p.dist_m ? km(p.dist_m) : dur(p.tempo_s);
       // FC: o Intervals.icu não aceita bpm absoluto; "Z2 HR" usa a zona 2 de FC do atleta
       const alvo = p.zona === 'Z2' ? ' Z2 HR' : p.min && p.max ? ` ${fmtPace(p.max)}-${fmtPace(p.min)}/km Pace` : '';
-      linhas.push(`- ${qt}${alvo}`);
+      const [nome, tipo] = rotuloPasso(sec, p, i, estrutura.length);
+      linhas.push(`- ${nome ? nome + ' ' : ''}${qt}${alvo}${tipo ? ` intensity=${tipo}` : ''}`);
     }
     linhas.push('');
-  }
+  });
   return linhas.join('\n').trim();
 }
 

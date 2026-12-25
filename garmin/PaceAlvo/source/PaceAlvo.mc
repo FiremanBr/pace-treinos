@@ -49,22 +49,29 @@ class PaceAlvoView extends WatchUi.DataField {
     var mMediaGeral = null; // pace médio de toda a corrida (s/km)
     var mPaceAtual = null; // pace atual (s/km), mostrado embaixo quando o alvo é FC
 
-    // contador de tiros: vem do texto da etapa ("Principal 2/4", posto pelo Intervals.icu) e de contagem própria
+    // contador de tiros: o total vem do texto da etapa ("4 tiros", posto pelo Pace, ou "2/4"); o número atual é contagem própria
     var mTiro as Number = 0;       // tiro atual (ou o último feito)
     var mTiros = null;             // total de tiros, quando o texto da etapa informa
+    var mPorTexto as Boolean = false; // o texto da etapa diz quais são os tiros
     var mNoTiro as Boolean = false;
     var mContador as String = "";  // "TIRO 2/4", "PRÓX 3/4" ou vazio
 
     var mZonasFc = null;  // limites das zonas de FC de corrida do relógio
 
     // fontes próprias dos números de baixo (sem folga em cima e embaixo, por isso cabem maiores)
+    var mFontePace = null; // número principal
     var mFonteDist = null;
     var mFonteFc = null;
+    var mFonteMed = null;  // pace médio
+    var mFontePe = null;   // total da etapa e contador de tiros
 
     function initialize() {
         DataField.initialize();
+        mFontePace = WatchUi.loadResource(Rez.Fonts.NumPace);
         mFonteDist = WatchUi.loadResource(Rez.Fonts.NumDist);
         mFonteFc = WatchUi.loadResource(Rez.Fonts.NumFc);
+        mFonteMed = WatchUi.loadResource(Rez.Fonts.NumMed);
+        mFontePe = WatchUi.loadResource(Rez.Fonts.NumPe);
         try {
             mZonasFc = UserProfile.getHeartRateZones(UserProfile.HR_ZONE_SPORT_RUNNING);
         } catch (e) {
@@ -85,6 +92,7 @@ class PaceAlvoView extends WatchUi.DataField {
     function zerarTiros() as Void {
         mTiro = 0;
         mTiros = null;
+        mPorTexto = false;
         mNoTiro = false;
         mContador = "";
     }
@@ -237,6 +245,54 @@ class PaceAlvoView extends WatchUi.DataField {
         return null;
     }
 
+    // número seguido de uma palavra ou sinal: "4 tiros" -> 4; "3x1000", "3 × 1 km" -> 3
+    function lerNumeroAntes(txt, sinais as Array) {
+        if (txt == null) {
+            return null;
+        }
+        var t = txt.toString().toLower();
+        for (var s = 0; s < sinais.size(); s++) {
+            var i = t.find(sinais[s]);
+            if (i == null) {
+                continue;
+            }
+            var cs = t.substring(0, i).toCharArray();
+            var f = cs.size();
+            while (f > 0 && cs[f - 1] == ' ') { f--; }
+            var a = f;
+            while (a > 0 && ehDigito(cs[a - 1])) { a--; }
+            if (a < f && f - a <= 2) {
+                var n = 0;
+                for (var j = a; j < f; j++) { n = n * 10 + cs[j].toNumber() - 48; }
+                if (n >= 2) {
+                    return n;
+                }
+            }
+        }
+        return null;
+    }
+
+    // total escrito na etapa: "2/4" ou "4 tiros"
+    function totalDoTexto(txt) {
+        var c = lerContagem(txt);
+        return c != null ? c[1] : lerNumeroAntes(txt, ["tiro"]);
+    }
+
+    // total de treinos de outros apps: "3x1000" no texto ou repetições da etapa intervalada do relógio
+    function totalDeOutros(si) {
+        var n = lerNumeroAntes(si.notes, ["x", "×"]);
+        if (n == null) {
+            n = lerNumeroAntes(si.name, ["x", "×"]);
+        }
+        if (n == null && si.step != null && si.step has :repetitionNumber && si.step.repetitionNumber != null) {
+            var q = si.step.repetitionNumber.toNumber();
+            if (q >= 2 && q <= 50) {
+                n = q;
+            }
+        }
+        return n;
+    }
+
     function ehDigito(c) as Boolean {
         var n = c.toNumber();
         return n >= 48 && n <= 57;
@@ -265,18 +321,26 @@ class PaceAlvoView extends WatchUi.DataField {
         if (c == null) {
             c = lerContagem(si.name);
         }
-        // sem o texto: etapa forte seguida de recuperação também é tiro (aí sem o total)
-        var tiro = !ehDescanso(si.intensity) && (c != null
-            || (mTiros == null && ehForte(si.intensity) && prox != null && ehDescanso(prox.intensity)));
+        var n = totalDoTexto(si.notes);
+        if (n == null) {
+            n = totalDoTexto(si.name);
+        }
+        // sem o texto: etapa forte seguida de recuperação (ou a última, antes do desaquecimento) também é tiro
+        var tiro = !ehDescanso(si.intensity) && (n != null
+            || (!mPorTexto && ehForte(si.intensity) && prox != null && (ehDescanso(prox.intensity)
+                || (mTiro > 0 && prox.intensity == Activity.WORKOUT_INTENSITY_COOLDOWN))));
         if (tiro) {
             if (!mNoTiro) {
                 mTiro += 1;   // começou um tiro novo
             }
-            if (c != null) {
-                mTiros = c[1];
-                if (c[0] > mTiro) { mTiro = c[0]; }
-                if (mTiro > c[1]) { mTiro = c[1]; }
+            if (n != null) {
+                mPorTexto = true;
+                mTiros = n;
+            } else if (mTiros == null && mTiro == 1) {
+                mTiros = totalDeOutros(si);
             }
+            if (c != null && c[0] > mTiro) { mTiro = c[0]; }
+            if (mTiros != null && mTiro > mTiros) { mTiro = mTiros; }
             mContador = "TIRO " + textoTiro(mTiro);
         } else if (mTiro > 0 && si.intensity != Activity.WORKOUT_INTENSITY_COOLDOWN
             && (mTiros != null ? mTiro < mTiros : (ehDescanso(si.intensity) && prox != null && ehForte(prox.intensity)))) {
@@ -497,6 +561,28 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.drawText(x, y, f, txt, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
+    // "rótulo NÚMERO unidade" centrado em x: textos pequenos e número grande na mesma linha de base
+    function largRotulado(dc as Graphics.Dc, rot as String, num as String, uni as String, fonte) as Number {
+        return dc.getTextWidthInPixels(num, fonte)
+            + (rot.equals("") ? 0 : dc.getTextWidthInPixels(rot, Graphics.FONT_XTINY) + 4)
+            + (uni.equals("") ? 0 : dc.getTextWidthInPixels(uni, Graphics.FONT_XTINY) + 3);
+    }
+
+    function rotulado(dc as Graphics.Dc, x, y, rot as String, num as String, uni as String, fonte) as Void {
+        var esq = Graphics.TEXT_JUSTIFY_LEFT;
+        var px = x - largRotulado(dc, rot, num, uni, fonte) / 2;
+        var topo = y - dc.getFontHeight(fonte) / 2;
+        var yPeq = topo + Graphics.getFontAscent(fonte) - Graphics.getFontAscent(Graphics.FONT_XTINY);
+        if (!rot.equals("")) {
+            dc.drawText(px, yPeq, Graphics.FONT_XTINY, rot, esq);
+            px += dc.getTextWidthInPixels(rot, Graphics.FONT_XTINY) + 4;
+        }
+        dc.drawText(px, topo, fonte, num, esq);
+        if (!uni.equals("")) {
+            dc.drawText(px + dc.getTextWidthInPixels(num, fonte) + 3, yPeq, Graphics.FONT_XTINY, uni, esq);
+        }
+    }
+
     function onUpdate(dc as Graphics.Dc) as Void {
         var bg = getBackgroundColor();
         var escuro = (bg == Graphics.COLOR_BLACK);
@@ -592,56 +678,55 @@ class PaceAlvoView extends WatchUi.DataField {
 
         // ---- medidas reais das fontes deste relógio ----
         var hX = dc.getFontHeight(Graphics.FONT_XTINY);
-        var hT = dc.getFontHeight(Graphics.FONT_TINY);
         var yLinha = (h * 0.53).toNumber();
 
         // linha logo acima da divisão: pace médio (alvo de pace) ou nome da etapa (alvo de FC)
-        var yMed = yLinha - 3 - hT / 2;
+        var hM = dc.getFontHeight(mFonteMed);
+        var yMed = yLinha - 3 - hM / 2;
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         if (mTipo == FC) {
             dc.drawText(cx, yMed, Graphics.FONT_XTINY, mRotulo.equals("PACE") ? "FC" : "FC · " + mRotulo, cent);
         } else {
-            dc.drawText(cx, yMed, Graphics.FONT_TINY, "PACE MÉDIO " + fmtPace(mMediaGeral), cent);
+            rotulado(dc, cx, yMed, "PACE MÉDIO", fmtPace(mMediaGeral), "", mFonteMed);
         }
 
-        // número principal: a maior fonte que cabe entre a meia-lua e a linha do pace médio
+        // número principal: entre os limites do alvo e a linha do pace médio
         var topo = (h * 0.21).toNumber();
-        var base = yMed - hT / 2 - 1;
+        var base = yMed - hM / 2 - 3;
         var espaco = base - topo;
-        // (as fontes numéricas têm muita folga em cima e embaixo: o dígito ocupa ~40% da altura da linha)
-        var fonte = Graphics.FONT_NUMBER_MILD;
-        if (dc.getFontHeight(Graphics.FONT_NUMBER_HOT) * 0.55 <= espaco) {
-            fonte = Graphics.FONT_NUMBER_HOT;
-        } else if (dc.getFontHeight(Graphics.FONT_NUMBER_MEDIUM) * 0.65 <= espaco) {
-            fonte = Graphics.FONT_NUMBER_MEDIUM;
-        }
         dc.setColor(cor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, topo + espaco / 2 + 2, fonte, valor, cent);
+        dc.drawText(cx, topo + espaco / 2, mFontePace, valor, cent);
 
         // ---- divisão de baixo: distância | FC (ou pace, quando o alvo é a FC) ----
         dc.setColor(cinza, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(2);
         dc.drawLine(0, yLinha, w, yLinha);
-        dc.drawLine(cx, yLinha, cx, mContador.equals("") ? h - 30 : (h * 0.82).toNumber());
+        // a linha vertical para antes do contador e, na tela da FC, antes de "méd 6:10"
+        dc.drawLine(cx, yLinha, cx, mTipo == FC ? yLinha + 50 : (mContador.equals("") ? h - 30 : (h * 0.82).toNumber()));
         dc.setPenWidth(1);
 
         var xe = cx - (w * 0.213).toNumber();
         var xd = cx + (w * 0.213).toNumber();
         var largMax = (w * 0.39).toNumber();
-        var yRot = yLinha + 2 + hX / 2;
-        var yVal = yRot + (h * 0.117).toNumber();
-        var yPe = yRot + (h * 0.232).toNumber();
+        var yRot = yLinha + hX / 2;
+        var yVal = yRot + 25;
+        var yPe = yRot + 53;
+        var largPe = (w * 0.3).toNumber();
 
         var rotDist = "ETAPA";
         var valDist = mResta;
-        var pe = "";
+        var peNum = "";   // total da etapa: número e unidade
+        var peUni = "";
         if (mTipo == LIVRE) {
             rotDist = "DISTÂNCIA";
         } else if (mResta.find("faltam ") == 0) {
             rotDist = "FALTAM";
             valDist = mResta.substring(7, mResta.length());
             if (mDurVal != null) {
-                pe = "de " + (mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE ? fmtTotal(mDurVal.toFloat()) : fmtTempoTotal(mDurVal.toFloat()));
+                var tot = mDurTipo == Activity.WORKOUT_STEP_DURATION_DISTANCE ? fmtTotal(mDurVal.toFloat()) : fmtTempoTotal(mDurVal.toFloat());
+                var it = tot.find(" ");
+                peNum = tot.substring(0, it);
+                peUni = tot.substring(it + 1, tot.length());
                 if (mDurTipo == Activity.WORKOUT_STEP_DURATION_TIME) {
                     rotDist = "FALTAM · min";
                 }
@@ -659,19 +744,24 @@ class PaceAlvoView extends WatchUi.DataField {
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         dc.drawText(xe, yRot, Graphics.FONT_XTINY, rotDist, cent);
         numeroGrande(dc, xe, yVal, valDist, mFonteDist, largMax);
-        if (!pe.equals("")) {
-            dc.drawText(xe + 12, yPe, Graphics.FONT_XTINY, pe, cent);
+        if (!peNum.equals("")) {
+            var peRot = "de";
+            if (largRotulado(dc, peRot, peNum, peUni, mFontePe) > largPe) {
+                // não cabe tudo: "min" já está no título; nas distâncias sai o "de"
+                if (peUni.equals("min")) { peUni = ""; } else { peRot = ""; }
+            }
+            rotulado(dc, xe + 11, yPe, peRot, peNum, peUni, mFontePe);
         }
 
         var z = zonaFc(mFc);
         if (mTipo == FC) {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, "PACE", cent);
             numeroGrande(dc, xd, yVal, fmtPace(mPaceAtual), mFonteDist, largMax);
-            dc.drawText(xd - 12, yPe, Graphics.FONT_XTINY, "média " + fmtPace(mMediaGeral), cent);
+            rotulado(dc, xd - 11, yPe, "méd", fmtPace(mMediaGeral), "", mFontePe);
         } else {
             dc.drawText(xd, yRot, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", cent);
             dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
-            numeroGrande(dc, xd - 2, yVal + 4, mFc != null ? mFc.format("%d") : "--", mFonteFc, largMax);
+            numeroGrande(dc, xd - 2, yVal + 5, mFc != null ? mFc.format("%d") : "--", mFonteFc, largMax);
         }
 
         // ---- meia-lua de baixo: zonas de FC (Z1 cinza → Z5 vermelho); a zona atual fica mais grossa ----
@@ -689,12 +779,15 @@ class PaceAlvoView extends WatchUi.DataField {
 
         // ---- contador de tiros: etiqueta no espaço livre entre os quadros e as zonas ----
         if (!mContador.equals("")) {
-            var yC = (h * 0.875).toNumber();
-            var lc = dc.getTextWidthInPixels(mContador, Graphics.FONT_TINY) + 12;
+            var yC = (h * 0.885).toNumber();
+            var ie = mContador.find(" ");
+            var cRot = mContador.substring(0, ie);
+            var cNum = mContador.substring(ie + 1, mContador.length());
+            var lc = largRotulado(dc, cRot, cNum, "", mFontePe) + 16;
             dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-            dc.fillRoundedRectangle(cx - lc / 2, yC - 9, lc, 19, 9);
+            dc.fillRoundedRectangle(cx - lc / 2, yC - 10, lc, 21, 10);
             dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, yC, Graphics.FONT_TINY, mContador, cent);
+            rotulado(dc, cx, yC, cRot, cNum, "", mFontePe);
         }
     }
 }

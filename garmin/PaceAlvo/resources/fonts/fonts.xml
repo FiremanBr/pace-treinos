@@ -1,4 +1,7 @@
 <fonts>
+    <font id="NumPace" filename="numpace.fnt" antialias="true"/>
     <font id="NumDist" filename="numdist.fnt" antialias="true"/>
     <font id="NumFc" filename="numfc.fnt" antialias="true"/>
+    <font id="NumMed" filename="nummed.fnt" antialias="true"/>
+    <font id="NumPe" filename="numpe.fnt" antialias="true"/>
 </fonts>
