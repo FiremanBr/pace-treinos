@@ -25,6 +25,12 @@ class PaceVisualView extends PaceAlvoView {
     const FORA_PACE = 20.0;  // s/km fora do alvo que levam a barrinha à ponta do arco
     const FORA_FC = 10.0;    // idem, em bpm
 
+    // a tela do 945 reflete a luz: cores claras sobre preto ficam vivas; escuras e finas sobre branco ficam apagadas
+    const VIVO_AZUL = 0x00AAFF;
+    const VIVO_VERDE = 0x00FF00;
+    const VIVO_VERM = 0xFF0000;
+    const VIVO_ZONAS = [0xAAAAAA, 0x00AAFF, 0x00FF00, 0xFFAA00, 0xFF0000];
+
     var mFonteTxt = null;
     var mFonteAcao = null;
     var mFonteLim = null;
@@ -170,12 +176,15 @@ class PaceVisualView extends PaceAlvoView {
         var letra = Graphics.COLOR_WHITE;
         if (sit != null) {
             if (sit == 0) {
-                fundo = Graphics.COLOR_DK_GREEN;
-                letra = Graphics.COLOR_BLACK;
+                fundo = VIVO_VERDE;
             } else {
-                fundo = sit > 0 ? Graphics.COLOR_RED : Graphics.COLOR_DK_BLUE;
+                fundo = sit > 0 ? VIVO_VERM : VIVO_AZUL;
             }
+            letra = sit > 0 ? Graphics.COLOR_WHITE : Graphics.COLOR_BLACK;
         }
+        // aro preto atrás do arco do alvo
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(0, 0, w, 108);
         dc.setClip(0, 0, w, 107);
         dc.setColor(fundo, Graphics.COLOR_TRANSPARENT);
         dc.fillCircle(cx, cy, 107);
@@ -190,21 +199,21 @@ class PaceVisualView extends PaceAlvoView {
         }
 
         // ---- 2. arco do alvo ----
-        var cores = [Graphics.COLOR_DK_BLUE, Graphics.COLOR_DK_GREEN, Graphics.COLOR_RED];
+        var cores = [VIVO_AZUL, VIVO_VERDE, VIVO_VERM];
         var ini = [111, 70, 30];
         var fim = [150, 110, 69];
         for (var i = 0; i < 3; i++) {
             var aqui = sit != null && sit == i - 1;
-            dc.setColor(lim != null ? cores[i] : cinza, Graphics.COLOR_TRANSPARENT);
-            dc.setPenWidth(aqui ? 11 : 4);
-            dc.drawArc(cx, cy, aqui ? 114 : 117, Graphics.ARC_COUNTER_CLOCKWISE, ini[i], fim[i]);
+            dc.setColor(lim != null ? cores[i] : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(aqui ? 11 : 6);
+            dc.drawArc(cx, cy, aqui ? 114 : 116, Graphics.ARC_COUNTER_CLOCKWISE, ini[i], fim[i]);
         }
         dc.setPenWidth(1);
         if (lim != null && sit != null && mValor != null) {
             var ang = Math.toRadians(150.0 - 120.0 * posicao(lim, sit));
-            dc.setColor(bg, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             risco(dc, ang, 102.5, 122, 4.6);
-            dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
             risco(dc, ang, 104.3, 122, 2.8);
         }
 
@@ -240,25 +249,32 @@ class PaceVisualView extends PaceAlvoView {
         }
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
         dc.drawText(xe, 141, Graphics.FONT_XTINY, rot, CENTRO);
-        numeroGrande(dc, xe, 166, val, mFonteDist, larg);
+        numeroGrande(dc, xe, 165, val, mFonteDist, larg);
         var z = zonaFc(mFc);
         if (mTipo == FC) {
             dc.drawText(xd, 141, Graphics.FONT_XTINY, "PACE", CENTRO);
-            numeroGrande(dc, xd, 166, fmtPace(mPaceAtual), mFonteDist, larg);
+            numeroGrande(dc, xd, 165, fmtPace(mPaceAtual), mFonteDist, larg);
         } else {
             dc.drawText(xd, 141, Graphics.FONT_XTINY, z != null ? "FC · ZONA " + z.format("%d") : "FC", CENTRO);
             dc.setColor(corZona(z, escuro), Graphics.COLOR_TRANSPARENT);
-            numeroGrande(dc, xd - 2, 168, mFc != null ? mFc.format("%d") : "--", mFonteFc, larg);
+            numeroGrande(dc, xd - 2, 167, mFc != null ? mFc.format("%d") : "--", mFonteFc, larg);
         }
 
-        // zonas de FC: a atual fica mais grossa
+        // zonas de FC, sobre um arco preto: a atual fica mais grossa
         if (mZonasFc != null && mZonasFc.size() >= 6) {
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+            dc.setPenWidth(14);
+            dc.drawArc(cx, cy, 115, Graphics.ARC_COUNTER_CLOCKWISE, 223, 317);
+            if (z != null) {
+                dc.setPenWidth(18);
+                dc.drawArc(cx, cy, 113, Graphics.ARC_COUNTER_CLOCKWISE, 225 + (z - 1) * 18 - 1, 243 + (z - 1) * 18 + 1);
+            }
             for (var k = 1; k <= 5; k++) {
                 var a0 = 225 + (k - 1) * 18;
                 var atual = (z != null && z == k);
-                dc.setColor(corZona(k, escuro), Graphics.COLOR_TRANSPARENT);
-                dc.setPenWidth(atual ? 15 : 6);
-                dc.drawArc(cx, cy, atual ? 115 : 114, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
+                dc.setColor(VIVO_ZONAS[k - 1], Graphics.COLOR_TRANSPARENT);
+                dc.setPenWidth(atual ? 14 : 8);
+                dc.drawArc(cx, cy, atual ? 113 : 115, Graphics.ARC_COUNTER_CLOCKWISE, a0 + 1, a0 + 17);
             }
             dc.setPenWidth(1);
         }
@@ -268,7 +284,7 @@ class PaceVisualView extends PaceAlvoView {
         var lr = dc.getTextWidthInPixels("PM", mFonteTxt);
         var x = cx - (lr + 5 + dc.getTextWidthInPixels(m, mFonteMed)) / 2;
         dc.setColor(fg, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, 214 - 21, mFonteTxt, "PM", Graphics.TEXT_JUSTIFY_LEFT);
-        dc.drawText(x + lr + 5, 214 - 24, mFonteMed, m, Graphics.TEXT_JUSTIFY_LEFT);
+        dc.drawText(x, 213 - 21, mFonteTxt, "PM", Graphics.TEXT_JUSTIFY_LEFT);
+        dc.drawText(x + lr + 5, 213 - 24, mFonteMed, m, Graphics.TEXT_JUSTIFY_LEFT);
     }
 }

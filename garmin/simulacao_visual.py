@@ -6,6 +6,8 @@ AQUI=os.path.dirname(os.path.abspath(__file__))
 RC=glob.glob(sys.argv[1]+'/**/roboto-condensed-latin-700-normal.woff',recursive=True)[0]
 XT=ImageFont.truetype(RC,14.4)
 VERDE,AZUL,VERM,PRETO,BRANCO,CINZA,CZESC=(0,170,0),(0,0,255),(255,0,0),(0,0,0),(255,255,255),(170,170,170),(85,85,85)
+VAZ,VVD,VVM=(0,170,255),(0,255,0),(255,0,0)   # cores vivas (painel e arcos)
+VZ=[CINZA,VAZ,VVD,(255,170,0),VVM]
 ZC=[CZESC,AZUL,VERDE,(255,85,0),VERM]
 class Fonte:
     def __init__(s,proj,nome):
@@ -37,17 +39,18 @@ def tela(p):
         g=im.resize((960,960),Image.NEAREST); fn(ImageDraw.Draw(g)); im.paste(g.resize((240,240),Image.BOX))
     def arco(dd,r,e,a0,a1,c): q=(r+e/2)*X; dd.arc([480-q,480-q,480+q,480+q],360-a1,360-a0,fill=c,width=e*X)
     fc=p.get('modo')=='fc'; lim=p.get('lim'); v=p.get('v'); sit=situacao(v,*lim,fc) if lim and v else None
-    fundo={0:VERDE,1:VERM,-1:AZUL,None:CZESC}[sit]; le=PRETO if sit==0 else BRANCO
+    fundo={0:VVD,1:VVM,-1:VAZ,None:CZESC}[sit]; le=PRETO if sit in(0,-1) else BRANCO
     def formas(dd):
-        dd.pieslice([(120-107)*X,(120-107)*X,(120+107)*X,(120+107)*X],180,360,fill=fundo); dd.rectangle([0,107*X,960,120*X],fill=BRANCO)
-        for i,(a0,a1,c) in enumerate(((111,150,AZUL),(70,110,VERDE),(30,69,VERM))):
-            at=sit==i-1; arco(dd,114 if at else 117,11 if at else 4,a0,a1,c if lim else CINZA)
+        dd.rectangle([0,0,960,108*X-1],fill=PRETO); dd.pieslice([(120-107)*X,(120-107)*X,(120+107)*X,(120+107)*X],180,360,fill=fundo); dd.rectangle([0,107*X,960,120*X],fill=PRETO)
+        for i,(a0,a1,c) in enumerate(((111,150,VAZ),(70,110,VVD),(30,69,VVM))):
+            at=sit==i-1; arco(dd,114 if at else 116,11 if at else 6,a0,a1,c if lim else CINZA)
         if lim and sit is not None:
             a=math.radians(150-120*posicao(v,*lim,fc,sit)); ux,uy=math.cos(a),-math.sin(a)
             for r0,l,c in((102.5,4.6,BRANCO),(104.3,2.8,PRETO)):
                 dd.polygon([((120+ux*r+uy*s)*X,(120+uy*r-ux*s)*X) for r,s in((r0,l),(122,l),(122,-l),(r0,-l))],fill=c)
+        arco(dd,115,14,223,317,PRETO); z=p['z']-1; arco(dd,113,18,224+z*18,244+z*18,PRETO)
         for k in range(5):
-            at=p['z']==k+1; arco(dd,115 if at else 114,15 if at else 6,226+k*18,242+k*18,ZC[k])
+            at=z==k; arco(dd,113 if at else 115,14 if at else 8,226+k*18,242+k*18,VZ[k])
     suave(formas)
     if sit is None: ac='FC' if fc else 'PACE'
     elif fc: ac=('NO ALVO','SEGURE','PODE SUBIR')[sit]
@@ -60,11 +63,11 @@ def tela(p):
         for x,q in((35,lim[0]),(205,lim[1])): t(x,94,str(q) if fc else fmt(q),'LIM',le)
     d.rectangle((0,108,239,130),fill=PRETO); t(120,107,p['etapa'],'TXT',BRANCO,v=False)
     d.rectangle((119,131,120,187),fill=CINZA)
-    xt(69,141,p.get('rot','FALTAM · ')+p['uni']); t(69,166,p['falta'],'DIST',PRETO)
-    if fc: xt(171,141,'PACE'); t(171,166,p['pace'],'DIST',PRETO)
-    else: xt(171,141,'FC · ZONA %d'%p['z']); t(169,168,p['fc'],'FC',ZC[p['z']-1])
+    xt(69,141,p.get('rot','FALTAM · ')+p['uni']); t(69,165,p['falta'],'DIST',PRETO)
+    if fc: xt(171,141,'PACE'); t(171,165,p['pace'],'DIST',PRETO)
+    else: xt(171,141,'FC · ZONA %d'%p['z']); t(169,167,p['fc'],'FC',ZC[p['z']-1])
     lr=F['TXT'].larg('PM'); x=120-(lr+5+F['MED'].larg(p['med']))//2
-    t(x,193,'PM','TXT',PRETO,'l',False); t(x+lr+5,190,p['med'],'MED',PRETO,'l',False)
+    t(x,192,'PM','TXT',PRETO,'l',False); t(x+lr+5,189,p['med'],'MED',PRETO,'l',False)
     m=Image.new('L',(960,960),0); ImageDraw.Draw(m).ellipse((0,0,959,959),fill=255)
     return im.resize((480,480),Image.BICUBIC),m.resize((480,480),Image.BOX)
 P=lambda s:tuple(map(seg,s.split()))
