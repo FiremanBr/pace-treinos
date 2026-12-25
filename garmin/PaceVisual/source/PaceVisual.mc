@@ -57,7 +57,7 @@ class PaceVisualView extends PaceAlvoView {
         var p = sit > 0 ? "SEGURE" : "ACELERE";
         var dif = ((sit > 0 ? mLow - mValor : mValor - mHigh) + 0.5).toNumber();
         var c = p + " " + dif.format("%d") + " s";
-        return dc.getTextWidthInPixels(c, mFonteTxt) <= 122 ? c : p;
+        return dc.getTextWidthInPixels(c, mFonteTxt) <= 128 ? c : p;
     }
 
     function alvo() as String {
