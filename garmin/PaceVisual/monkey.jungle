@@ -1,0 +1,4 @@
+project.manifest = manifest.xml
+# mesma lógica do Pace Alvo (leitura da etapa, contador de tiros); só o desenho é próprio
+base.sourcePath = ../PaceAlvo/source;source
+base.resourcePath = ../PaceAlvo/resources/fonts;../PaceAlvo/resources/drawables;resources

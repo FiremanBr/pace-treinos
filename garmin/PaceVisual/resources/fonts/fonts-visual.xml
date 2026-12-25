@@ -1,0 +1,4 @@
+<fonts>
+    <font id="TxtVis" filename="txtvis.fnt" antialias="true"/>
+    <font id="NumHero" filename="numhero.fnt" antialias="true"/>
+</fonts>

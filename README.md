@@ -21,3 +21,4 @@ Plataforma de treinos por assinatura: gera treinos (VDOT/Daniels), envia ao Garm
 - Política de privacidade: `docs/privacidade.html`
 - Visor `garmin/PaceAlvo`: contador de tiros ("TIRO 2/4", "PRÓX 3/4"). O total vem do texto da etapa: `estrutura.js` manda cada passo com nome e tipo ("4 tiros", "Recuperação", `intensity=...`). Treinos de outros apps: usa "4x800" no texto ou as repetições informadas pelo relógio; sem isso, mostra só o número do tiro. Teste da lógica: `python3 test/contador-tiros.py`
 - Simulação das telas do visor: `python3 garmin/simulacao_tela.py <pasta com @fontsource/roboto e roboto-condensed> saida.png`; fontes de números: `garmin/gerar_fontes.py`
+- Visor `garmin/PaceVisual`: segunda tela, instalada junto com o Pace Alvo. Herda dele a leitura do treino e o contador; muda só o desenho (painel verde/azul/vermelho com a ação, faixa da etapa que enche, pace médio embaixo). Simulação: `garmin/simulacao_visual.py`
