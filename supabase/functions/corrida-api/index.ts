@@ -303,8 +303,10 @@ async function sincronizar(userId: string, dias = 21) {
   if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   let conferidas = 0;
   try { conferidas = await conferirCorridas(userId); } catch (e) { console.error("conferencia", e); }
+  let claude = 0;
+  if (paraNotificar.length) { try { claude = await avisarClaude(userId, paraNotificar); } catch (e) { console.error("claude", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, conferidas, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
+  return { ok: true, conferidas, claude, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
@@ -463,6 +465,29 @@ async function conferirCorridas(userId: string) {
     await admin.from("corrida_feedbacks").update({ detalhes: { ...(a.fb.detalhes || {}), conferencia: { v: c.v, ok: c.ok, avisos: c.avisos } } }).eq("id", a.fb.id);
   }
   return pend.length;
+}
+
+// Corrida nova: chama a tarefa do Claude que revisa a avaliação. Só roda quando chega corrida, uma vez por corrida, e só
+// para o corredor configurado em corrida_sistema (claude_user_id, claude_tarefa_id). O token fica nos segredos da função
+// (CLAUDE_TAREFA_TOKEN); sem ele, nada é chamado. Corridas antigas (importadas) não contam.
+async function avisarClaude(userId: string, ids: string[]) {
+  const token = Deno.env.get("CLAUDE_TAREFA_TOKEN")?.trim();
+  if (!token) return 0;
+  const { data: sis } = await admin.from("corrida_sistema").select("claude_user_id, claude_tarefa_id").eq("id", 1).single();
+  if (!sis?.claude_tarefa_id || sis.claude_user_id !== userId) return 0;
+  const { data: ats } = await admin.from("corrida_atividades").select("id, data, corrida_feedbacks(nota, detalhes)").eq("user_id", userId).in("id", ids).gte("data", somarDias(hojeBR(), -2));
+  let ok = 0;
+  for (const a of (ats || []) as any[]) {
+    const fb = Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks;
+    const avisos = fb?.detalhes?.conferencia?.avisos?.length ?? 0;
+    const r = await fetch(`https://api.anthropic.com/v1/claude_code/routines/${sis.claude_tarefa_id}/fire`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "anthropic-version": "2023-06-01", "anthropic-beta": "experimental-cc-routine-2026-04-01", "Content-Type": "application/json" },
+      body: JSON.stringify({ text: `Corrida nova no Pace. atividade_id=${a.id} · data ${a.data} · nota ${fb?.nota ?? "sem nota"} · avisos da conferência automática: ${avisos}` }),
+    });
+    if (r.ok) ok++; else console.error("claude", r.status, (await r.text()).slice(0, 200));
+  }
+  return ok;
 }
 
 // ---------------- notificações (Web Push) ----------------
