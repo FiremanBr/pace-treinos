@@ -7,6 +7,7 @@ import { PROVAS, provaDoPerfil, faseDaProva, ritmoDeProva, prazoDoLongo } from '
 import { proximoBloco, testeDoBloco } from './blocos.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
+import { conferir } from './conferencia.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -1019,6 +1020,18 @@ function sheetTreino(id) {
     </div>`);
 }
 
+// conferência km a km: o que o treino pedia, o que foi feito e se a nota bate (conta independente da do feedback)
+function conferenciaHtml(a) {
+  const t = S.treinos.find((x) => x.id === a.treino_id) || null;
+  const c = conferir({ atividade: a, treino: t, fb: a.fb, treinos: S.treinos });
+  if (!t && c.ok) return '';
+  const sel = { true: '<span class="s-alvo">✓</span>', false: '<span class="s-lento">fora</span>', null: '—' };
+  return `<h4 class="titulo-sec">Conferência</h4>
+    ${c.ok ? '<p class="pequeno" style="margin:0">✅ Treino pedido, corrida e nota conferidos: tudo bate.</p>' : c.avisos.map((x) => `<div class="ponto-fb"><span class="ic">🔎</span><span>${esc(x)}</span></div>`).join('')}
+    ${c.linhas.length ? `<details class="conferencia" style="margin-top:8px"><summary class="pequeno">Ver volta a volta</summary><table class="reps"><thead><tr><th>km</th><th>Pedido</th><th>Pace</th><th>FC</th><th></th></tr></thead><tbody>
+      ${c.linhas.map((l) => `<tr><td>${br1(l.km)}</td><td>${esc(l.pedido)}</td><td>${fmtPace(l.pace)}</td><td>${l.fc ?? '—'}</td><td>${sel[l.ok]}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
+}
+
 function sheetAtividade(id) {
   const a = S.atividades.find((x) => x.id === id);
   if (!a) return;
@@ -1042,6 +1055,7 @@ function sheetAtividade(id) {
     ${reps.length ? `<table class="reps"><thead><tr><th>#</th><th>Dist.</th><th>Tempo</th><th>Pace</th><th>FC</th><th></th></tr></thead><tbody>
       ${reps.map((r) => `<tr><td>${r.n}</td><td>${r.dist_m} m</td><td>${fmtTempo(r.tempo_s)}</td><td>${fmtPace(r.pace)}</td><td>${r.fc ?? '—'}</td><td class="s-${r.status}">${stTxt[r.status]}</td></tr>`).join('')}
       </tbody></table><div class="ref">Faixa-alvo: ${fmtPace(fb.detalhes.alvo.min)}–${fmtPace(fb.detalhes.alvo.max)}/km</div>` : ''}
+    ${conferenciaHtml(a)}
     ${a.desacoplamento != null ? `<div class="zona" style="margin-top:8px"><span>Desacoplamento (ritmo × FC)</span><b style="color:${a.desacoplamento < 5 ? 'var(--ok)' : a.desacoplamento <= 10 ? 'var(--alerta)' : 'var(--erro)'}">${br1(a.desacoplamento)}%</b></div>` : ''}
     ${extrasHtml(a)}
     ${zonasHtml(a)}

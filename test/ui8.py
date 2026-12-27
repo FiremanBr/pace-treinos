@@ -9,7 +9,7 @@ est = [{'secao': 'Corrida', 'reps': 1, 'passos': [{'zona': 'E', 'min': 356, 'max
 db = {'corrida_perfil': [{'user_id': 'u1', 'nome': 'Teste', 'vdot': 41.6, 'fc_teto_longo': 150, 'fc_z2_max': 150, 'semana_tipo': {'1': 'leve', '6': 'longo'}, 'envio_auto': True, 'intervals_athlete_id': 'i1'}],
       'corrida_treinos': [{'id': 'q', 'data': '2026-12-24', 'tipo': 'limiar', 'titulo': 'Limiar', 'status': 'realizado', 'estrutura': est, 'bloco': 1, 'semana': 2},
                           {'id': 'l', 'data': '2026-12-26', 'tipo': 'longo', 'titulo': 'Longo 11 km', 'status': 'realizado', 'estrutura': est, 'distancia_m': 11000, 'bloco': 1, 'semana': 2}],
-      'corrida_atividades': [{'id': 'a1', 'user_id': 'u1', 'treino_id': 'l', 'data': '2026-12-27', 'nome': 'Longo 11 km', 'distancia_m': 11000, 'tempo_mov_s': 4389, 'pace_s_km': 399, 'fc_media': 142, 'intervalos': [], 'fb': {'id': 'f1', 'nota': 84, 'resumo': 'ok', 'pontos': [], 'detalhes': {'v': 9}}}],
+      'corrida_atividades': [{'id': 'a1', 'user_id': 'u1', 'treino_id': 'l', 'data': '2026-12-27', 'nome': 'Longo 11 km', 'distancia_m': 11000, 'tempo_mov_s': 4389, 'pace_s_km': 399, 'fc_media': 142, 'intervalos': [{'dist_m': 1000, 'tempo_s': x, 'pace_s_km': x, 'fc_media': 145} for x in (361, 363, 363, 383, 378, 397, 400, 417, 439, 458, 441)], 'fb': {'id': 'f1', 'nota': 84, 'resumo': 'ok', 'pontos': [], 'detalhes': {'v': 9}}}],
       'corrida_carga': [], 'corrida_status': [], 'corrida_zonas': [], 'corrida_bemestar': [], 'corrida_checkin': []}
 erros = []
 with sync_playwright() as p:
@@ -26,6 +26,12 @@ with sync_playwright() as p:
     assert 'feito' in dia('2026-12-24') and 'feito' not in dia('2026-12-26')
     assert 'feito' in dia('2026-12-27') and 't-longo' in dia('2026-12-27')
     pg.locator('.semana').screenshot(path='/tmp/semana.png')
+    # conferência volta a volta na tela da corrida
+    pg.click('[data-aba="feedbacks"]'); pg.wait_for_timeout(300); pg.click('[data-atividade="a1"]'); pg.wait_for_timeout(400)
+    pg.click('details.conferencia summary'); assert pg.locator('details.conferencia tbody tr').count() == 11
+    print(pg.locator('details.conferencia tbody tr').nth(5).inner_text().replace('\t', ' | '))
+    pg.locator('details.conferencia').scroll_into_view_if_needed(); pg.screenshot(path='/tmp/conf.png')
+    pg.keyboard.press('Escape'); pg.reload(); pg.wait_for_timeout(1000)
     pg.click('[data-aba="plano"]'); pg.wait_for_timeout(300)
     txt = pg.locator('[data-treino="l"]').inner_text(); print(txt.replace('\n', ' | ')); assert 'dom 27' in txt.lower()
     # desligar o envio automático pede confirmação; ligar, não

@@ -155,7 +155,7 @@ function outraSessao(atividade, alvo, tipo, z) {
   };
 }
 
-export const FB_VERSAO = 9;
+export const FB_VERSAO = 10;
 
 // Leve e longo: compara cada volta com o alvo da etapa em que ela caiu (mesma margem de 3 s/km do visor do relógio).
 // Devolve o que foi corrido nas etapas guiadas pelo ritmo e a FC média das etapas guiadas pela FC;
@@ -189,6 +189,25 @@ function porEtapa(atividade, treino) {
   if (dFora) r.pace_fora = Math.round((tFora / dFora) * 1000);
   if (tFc) r.fc = Math.round(sFc / tFc);
   return r;
+}
+
+// Longo: até que km o ritmo leve foi mantido com a FC dentro do teto (média da volta). Um km fora, sozinho, não encerra
+// (semáforo, subida, água); dois seguidos, sim. É o que faz a parte por ritmo do próximo longo crescer ou diminuir.
+export function kmSustentados(atividade, paceMax, teto) {
+  const vs = (atividade.intervalos || []).filter((v) => v.dist_m > 0);
+  const grandes = vs.filter((v) => v.dist_m >= 100 && v.pace_s_km);
+  if (grandes.length < 3 || grandes.some((v) => !v.fc_media)) return null;
+  const bom = (v) => Math.round(v.pace_s_km) <= paceMax + TOL && v.fc_media <= teto;
+  let pos = 0, ate = 0, perdao = 1;
+  for (const v of vs) {
+    pos += v.dist_m;
+    if (v.dist_m < 100 || !v.pace_s_km) continue;
+    if (bom(v)) { ate = pos; continue; }
+    const prox = grandes[grandes.indexOf(v) + 1];
+    if (perdao && prox && bom(prox)) { perdao--; continue; }
+    break;
+  }
+  return Math.floor(ate / 1000 + 0.15);
 }
 
 // esforços rápidos (mais rápidos que o limiar, até 7 min) — candidatos a tiros
@@ -447,6 +466,15 @@ function avaliar({ treino, atividade, perfil }) {
       const como = et.lento >= et.rapido ? 'mais lento' : 'mais rápido';
       motivosPace.push(`${kmr(et.certo)} de ${kmr(et.total)} km na faixa ${faixaR}; o resto ${como}`);
       add(notaPace < 0.8 ? 'alerta' : 'info', `${kmr(et.certo)} de ${kmr(et.total)} km na faixa ${faixaR}. Saiu dela no km ${et.saiu_km}, e os km fora ficaram em média a ${fmtPace(et.pace_fora)}/km (${como}).${et.lento >= et.rapido && treino.tipo === 'longo' && atividade.fc_media && atividade.fc_media <= fcTeto ? ' Baixar o ritmo com a FC controlada protege o longo, mas o alvo da etapa era o ritmo, então conta na nota.' : ''}`);
+    }
+  }
+  if (treino.tipo === 'longo') {
+    const tetoL = passoFc?.fc_max || fcTeto;
+    const pe = (treino.estrutura || []).flatMap((s) => s.passos).filter((q) => q.zona === 'E' && q.dist_m);
+    const km = kmSustentados(atividade, pe[0]?.max || z.E.max, tetoL);
+    if (km != null) {
+      detalhes.longo_ritmo = { km, plano_km: passoFc && pe.length ? pe.reduce((s, q) => s + q.dist_m, 0) / 1000 : null, teto: tetoL };
+      if (km >= 1) add('info', `Você segurou o ritmo leve com a FC até ${tetoL} bpm até o km ${km}. É isso que define quantos km do próximo longo são por ritmo.`);
     }
   }
   const ex = pontosExtras(atividade, add, detalhes);

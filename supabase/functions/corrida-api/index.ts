@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { gerarFeedback, FB_VERSAO } from "./feedback.js";
 import { adaptarSemana, situacaoCarga, cargaEstimada } from "./adaptar.js";
 import { analisarAmplo, textoNotificacao } from "./analise.js";
+import { conferir, CONF_VERSAO } from "./conferencia.js";
 import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
 import { estimarLimiar, camposLimiarAuto } from "./limiar.js";
@@ -300,8 +301,10 @@ async function sincronizar(userId: string, dias = 21) {
   try { lembrete = await lembreteDomingo(userId, perfil); } catch (e) { console.error("lembrete", e); }
   let notificados = 0;
   if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
+  let conferidas = 0;
+  try { conferidas = await conferirCorridas(userId); } catch (e) { console.error("conferencia", e); }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
+  return { ok: true, conferidas, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
@@ -443,6 +446,23 @@ async function adaptarServidor(userId: string, perfil: any) {
     .map((t: any) => t.id);
   if (reenviar.length) await enviarTreinos(userId, reenviar);
   return mud.length;
+}
+
+// Conferência independente (conferencia.js) das corridas dos últimos 21 dias que ainda não foram conferidas ou tiveram a
+// nota refeita. O resultado fica em corrida_feedbacks.detalhes.conferencia: { ok, avisos } — vale para todos os corredores.
+async function conferirCorridas(userId: string) {
+  const hoje = hojeBR(), desde = somarDias(hoje, -21);
+  const { data: ats } = await admin.from("corrida_atividades").select("*, corrida_feedbacks(id, nota, detalhes)").eq("user_id", userId).gte("data", desde);
+  const pend = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }))
+    .filter((a: any) => a.fb && Number(a.fb.detalhes?.conferencia?.v || 0) < CONF_VERSAO);
+  if (!pend.length) return 0;
+  const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", somarDias(desde, -7)).lte("data", somarDias(hoje, 7));
+  for (const a of pend) {
+    const { data: cg } = await admin.from("corrida_carga").select("*").eq("user_id", userId).lte("data", a.data).gte("data", somarDias(a.data, -10)).order("data", { ascending: false }).limit(1);
+    const c = conferir({ atividade: a, treino: (treinos || []).find((t: any) => t.id === a.treino_id) || null, fb: a.fb, treinos: treinos || [], situacao: cg?.[0] ? situacaoCarga(cg[0]) : null });
+    await admin.from("corrida_feedbacks").update({ detalhes: { ...(a.fb.detalhes || {}), conferencia: { v: c.v, ok: c.ok, avisos: c.avisos } } }).eq("id", a.fb.id);
+  }
+  return pend.length;
 }
 
 // ---------------- notificações (Web Push) ----------------

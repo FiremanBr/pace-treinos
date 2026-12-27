@@ -7,6 +7,7 @@ export const REFERENCIAS = {
   I: 'Daniels (2022) — intervalado (I); Buchheit & Laursen, Sports Med 2013 — HIIT.',
   T: 'Daniels (2022) — ritmo de limiar (T); Seiler, IJSPP 2010 — distribuição de intensidade.',
   E: 'Seiler, IJSPP 2010; Kenneally et al., IJSPP 2018; Oliveira et al., Sports Med 2024 — maior parte do volume em baixa intensidade.',
+  DUR: 'Smyth et al., Sports Med 2022 — em 82.303 corredores, quem manteve ritmo e FC juntos por mais tempo (mais durabilidade) foi melhor na prova. O passo de 1 km por longo é regra prática do Pace.',
   LFC: 'Ranieri et al., IJSPP 2026 — no treino leve, corredores amadores ficaram 85% do tempo na zona certa guiados pela FC e 69% guiados pelo ritmo; Muñoz et al., IJSPP 2014 — volume leve com pouco tempo entre os limiares.',
   D: 'Bompa & Buzzichelli, Periodização (6ª ed.) — semana de descarga a cada 3–4 semanas.',
   P: 'Bosquet et al., Med Sci Sports Exerc 2007 — polimento de 8 a 14 dias, volume 41–60% menor e intensidade mantida.',
@@ -131,10 +132,22 @@ export function estruturaLongo(z, km, tetoFc, semana, cfg, vdot) {
   }
   return [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: km * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] }];
 }
-// longo misto: começa pelo ritmo (metade, no máximo 5 km) e termina pela FC. É o formato padrão do longo:
+// longo misto: começa pelo ritmo (metade, no máximo 5 km, até o corredor mostrar que segura mais) e termina pela FC. É o formato padrão do longo:
 // com calor e cansaço a FC sobe no mesmo ritmo (deriva cardíaca), então dali em diante quem manda é a FC, não o pace.
-export function longoMisto(z, km, tetoFc) {
-  const dist = km * 1000, ini = Math.min(5, Math.floor(km / 2)) * 1000;
+// lr: { km, plano_km } do último longo (feedback.js): segurou o ritmo com a FC no teto por mais km que o plano → +1 km
+// por ritmo; não chegou ao fim da parte por ritmo → −1. No máximo 1 km por longo, nunca menos de 3, e sobram 3+ km pela FC.
+export const ritmoInicial = (km) => Math.min(5, Math.floor(km / 2));
+export function kmPorRitmo(km, lr) {
+  const antes = lr?.plano_km || 5;
+  if (lr?.km == null) return { km: ritmoInicial(km), motivo: null };
+  const quer = Math.max(3, Math.min(antes + 1, Math.max(antes - 1, lr.km)));
+  const fica = Math.max(Math.min(3, Math.floor(km / 2)), Math.min(quer, km - 3));
+  const motivo = fica > antes ? `segurou o ritmo com a FC no teto até o km ${lr.km} → ${fica} km por ritmo (eram ${antes})`
+    : fica < antes && quer < antes ? `o ritmo com a FC no teto foi só até o km ${lr.km} → ${fica} km por ritmo (eram ${antes})` : null;
+  return { km: fica, motivo };
+}
+export function longoMisto(z, km, tetoFc, iniKm = ritmoInicial(km)) {
+  const dist = km * 1000, ini = iniKm * 1000;
   return {
     titulo: `Longo misto ${km} km`, zona: 'E',
     porque: `Os primeiros ${ini / 1000} km no ritmo leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km), porque no começo a FC ainda não reflete o esforço. O resto pela FC, até ${tetoFc} bpm: com o calor e a deriva cardíaca o pace cai, e é isso que mantém o longo no aeróbico baixo. A velocidade fica para os treinos de tiros e de limiar.`,

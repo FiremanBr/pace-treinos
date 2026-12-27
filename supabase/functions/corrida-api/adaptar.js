@@ -8,7 +8,7 @@
 //  6) na prova-alvo: distância (3, 5, 10, 21 ou 42 km) muda a ênfase; a data traz o polimento e a semana da prova.
 // Travas: muda no máximo 1 nível por semana; semana de descarga nunca aumenta; nunca dois dias fortes seguidos.
 import { zonasDePace, fmtPace } from './vdot.js';
-import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga, leve, estruturaLongo, porqueLongo, longoMisto } from './plano.js';
+import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga, leve, estruturaLongo, porqueLongo, longoMisto, kmPorRitmo } from './plano.js';
 import { PROVAS, provaDoPerfil, faseDaProva, passoRitmoProva, ritmoDeProva } from './prova.js';
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -240,7 +240,9 @@ function limiarPelaEscada({ z, ref, doBloco, nivel, semana, cfg, kmSemana = 0 })
   return { g: repetirLimiar({ z, base: prox, nivel: 0, cfg }), motivo: `sobe um degrau: ${nome} → ${nomeSessao(prox)}` };
 }
 
-function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1, cfg = PROVAS[5000], vdot = null, proximoDoTipo = true }) {
+function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1, cfg = PROVAS[5000], vdot = null, proximoDoTipo = true, ritmoLongo = null }) {
+  // quantos km vão por ritmo: cresce ou diminui conforme o último longo
+  const misto = () => { const k = kmPorRitmo(km, ritmoLongo); if (k.motivo) motivos.push(k.motivo); return longoMisto(z, km, tetoFc, k.km); };
   // com corte de volume pelo check-in, o corte substitui o passo atrás (não soma os dois)
   const ajusteN = fator < 1 ? 0 : semana === 4 ? Math.min(nivel, 0) : nivel;
   let km = lim(cfg.longo.base[semana - 1] + Math.min(Math.max(0, bloco - 1), 1) + ajusteN, 5, cfg.longo.max);
@@ -271,7 +273,7 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
   // 1) aeróbico baixo em déficit: longo misto (metade por ritmo, metade pela FC)
   if (sc.baixo === 'deficit') {
     motivos.push('aeróbico baixo abaixo do ideal → longo misto: começa pelo ritmo leve e termina pela FC');
-    return longoMisto(z, km, tetoFc);
+    return misto();
   }
   // 2) "sábado mais forte": anaeróbico ou aeróbico alto ainda em déficit (nunca na descarga nem depois de dia forte)
   if (semana !== 4 && !vesperaForte && fator === 1 && (sc.anaer === 'deficit' || sc.alto === 'deficit')) {
@@ -305,8 +307,8 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
     return { titulo: `Longo ${km} km`, zona: 'E', porque: PORQUE.longo, estrutura: est };
   }
   if (!fimP) { // padrão: começa pelo ritmo e termina pela FC
-    const g = longoMisto(z, km, tetoFc);
     motivos.push(`${sc.alto === 'excesso' ? 'aeróbico alto acima do ideal → ' : ''}longo misto: começa pelo ritmo leve e termina pela FC`);
+    const g = misto();
     return semana === 4 ? { ...g, porque: `${PORQUE.descarga} ${g.porque}` } : g;
   }
   motivos.push(`prova de ${cfg.nome} → ${fimP} km finais no ritmo de prova`);
@@ -450,7 +452,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, ultimoT
       l.g.semProgressao = !!l.segura;
       return l.g;
     }
-    return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0 || vol < 1, longos, fator: fat * vol, cfg, vdot, proximoDoTipo });
+    return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0 || vol < 1, longos, fator: fat * vol, cfg, vdot, proximoDoTipo, ritmoLongo: ultimoFb?.detalhes?.longo_ritmo || null });
   };
   // check-in e dados do relógio só aparecem como motivo quando de fato mudam o treino
   const motCom = [], gen = gerar(freio, fator, motCom);
@@ -469,7 +471,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, ultimoT
   if (treino.tipo === 'limiar' && lt.motivo) extra.push(REFERENCIAS.LT);
   if (vol < 1) extra.push(REFERENCIAS.P);
   if (treino.tipo === 'longo' && longos?.maior) extra.push(REFERENCIAS.LG);
-  if (treino.tipo === 'longo' && gen.estrutura.some((s) => s.passos.some((p) => p.zona === 'Z2'))) extra.push(REFERENCIAS.LFC);
+  if (treino.tipo === 'longo' && gen.estrutura.some((s) => s.passos.some((p) => p.zona === 'Z2'))) extra.push(REFERENCIAS.LFC, REFERENCIAS.DUR);
   return fim(gen, extra);
 }
 

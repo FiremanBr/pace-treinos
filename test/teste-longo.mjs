@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { gerarFeedback } from '../docs/feedback.js';
-import { gerarBloco, longoMisto } from '../docs/plano.js';
+import { gerarBloco, longoMisto, kmPorRitmo } from '../docs/plano.js';
 import { adaptarSemana } from '../docs/adaptar.js';
 import { zonasDePace } from '../docs/vdot.js';
 const perfil = { vdot: 41.6, fc_teto_longo: 150, fc_z2_max: 150 }, z = zonasDePace(41.6);
@@ -50,6 +50,17 @@ const c = (ab, aa) => ({ data: '2026-12-27', anaerobico: 200, an_min: 130, an_ma
 assert.equal(prox(84, 3, c(543, 400)).titulo, 'Longo 11 km');
 assert.equal(prox(84, 3, c(543, 1398)).titulo, 'Longo misto 11 km'); assert.match(prox(84, 3, c(543, 1398)).ajuste, /aeróbico alto acima do ideal/);
 assert.equal(prox(84, 3, c(300, 400)).titulo, 'Longo misto 11 km');
+// 7c) a parte por ritmo cresce 1 km quando o ritmo e a FC seguram além do plano, e diminui 1 quando quebram antes
+const lon = (ps, fs) => gerarFeedback({ treino: { tipo: 'longo', distancia_m: 11000, ...longoMisto(z, 11, 150) }, atividade: corrida(ps, fs, met), perfil }).detalhes.longo_ritmo;
+const fc = Array(11).fill(145), P = (n) => Array.from({ length: 11 }, (_, i) => (i < n ? 380 : 430));
+assert.deepEqual(lon(P(5), fc), { km: 5, plano_km: 5, teto: 150 });
+assert.equal(lon(P(6), fc).km, 6); assert.equal(lon(P(3), fc).km, 3);
+assert.equal(lon(P(11), fc.map((x, i) => (i < 7 ? 146 : 154))).km, 7); // ritmo certo, mas a FC passou do teto no km 8
+assert.equal(lon(P(7).map((x, i) => (i === 2 ? 410 : x)), fc).km, 7); // um km fora, sozinho, não encerra
+assert.equal(kmPorRitmo(12, { km: 6, plano_km: 5 }).km, 6); assert.equal(kmPorRitmo(12, { km: 11, plano_km: 5 }).km, 6); // no máximo +1
+assert.equal(kmPorRitmo(12, { km: 5, plano_km: 5 }).km, 5); assert.equal(kmPorRitmo(12, { km: 2, plano_km: 5 }).km, 4); // no máximo −1
+assert.equal(kmPorRitmo(12, { km: 1, plano_km: 3 }).km, 3); assert.equal(kmPorRitmo(8, { km: 8, plano_km: 6 }).km, 5); // piso de 3 e sobra pela FC
+assert.equal(kmPorRitmo(12, null).km, 5);
 // 8) treino feito em outro dia é reconhecido pelo nome gravado no relógio
 const { stripTypeScriptTypes } = await import('node:module');
 if (stripTypeScriptTypes) {
