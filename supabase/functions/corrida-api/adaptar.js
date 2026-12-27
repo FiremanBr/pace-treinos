@@ -270,7 +270,7 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
   const dist = km * 1000;
   // 1) aeróbico baixo em déficit: longo misto (metade por ritmo, metade pela FC)
   if (sc.baixo === 'deficit') {
-    motivos.push('aeróbico baixo abaixo do ideal → longo misto: 1ª metade no ritmo leve, 2ª metade pela FC');
+    motivos.push('aeróbico baixo abaixo do ideal → longo misto: começa pelo ritmo leve e termina pela FC');
     return longoMisto(z, km, tetoFc);
   }
   // 2) "sábado mais forte": anaeróbico ou aeróbico alto ainda em déficit (nunca na descarga nem depois de dia forte)
@@ -298,9 +298,15 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
   }
   const est = estruturaLongo(z, km, tetoFc, fator < 1 ? 4 : semana, cfg, vdot);
   const fimP = est.length > 1 ? est[1].passos[0].dist_m / 1000 : 0;
-  if (!fimP) { // padrão: 1ª metade pelo ritmo, 2ª metade pela FC
+  // todo pelo ritmo só com a carga equilibrada: aeróbico baixo em dia E aeróbico alto sem excesso
+  // (com o alto em excesso, o longo é um dos poucos treinos que podem trazer o equilíbrio de volta)
+  if (!fimP && semana !== 4 && ['ok', 'excesso'].includes(sc.baixo) && sc.alto && sc.alto !== 'excesso') {
+    motivos.push('aeróbico baixo em dia e alto sem excesso → longo todo pelo ritmo leve');
+    return { titulo: `Longo ${km} km`, zona: 'E', porque: PORQUE.longo, estrutura: est };
+  }
+  if (!fimP) { // padrão: começa pelo ritmo e termina pela FC
     const g = longoMisto(z, km, tetoFc);
-    motivos.push('1ª metade no ritmo leve, 2ª metade pela FC');
+    motivos.push(`${sc.alto === 'excesso' ? 'aeróbico alto acima do ideal → ' : ''}longo misto: começa pelo ritmo leve e termina pela FC`);
     return semana === 4 ? { ...g, porque: `${PORQUE.descarga} ${g.porque}` } : g;
   }
   motivos.push(`prova de ${cfg.nome} → ${fimP} km finais no ritmo de prova`);
@@ -463,6 +469,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, ultimoT
   if (treino.tipo === 'limiar' && lt.motivo) extra.push(REFERENCIAS.LT);
   if (vol < 1) extra.push(REFERENCIAS.P);
   if (treino.tipo === 'longo' && longos?.maior) extra.push(REFERENCIAS.LG);
+  if (treino.tipo === 'longo' && gen.estrutura.some((s) => s.passos.some((p) => p.zona === 'Z2'))) extra.push(REFERENCIAS.LFC);
   return fim(gen, extra);
 }
 

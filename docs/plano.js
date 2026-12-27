@@ -7,6 +7,7 @@ export const REFERENCIAS = {
   I: 'Daniels (2022) — intervalado (I); Buchheit & Laursen, Sports Med 2013 — HIIT.',
   T: 'Daniels (2022) — ritmo de limiar (T); Seiler, IJSPP 2010 — distribuição de intensidade.',
   E: 'Seiler, IJSPP 2010; Kenneally et al., IJSPP 2018; Oliveira et al., Sports Med 2024 — maior parte do volume em baixa intensidade.',
+  LFC: 'Ranieri et al., IJSPP 2026 — no treino leve, corredores amadores ficaram 85% do tempo na zona certa guiados pela FC e 69% guiados pelo ritmo; Muñoz et al., IJSPP 2014 — volume leve com pouco tempo entre os limiares.',
   D: 'Bompa & Buzzichelli, Periodização (6ª ed.) — semana de descarga a cada 3–4 semanas.',
   P: 'Bosquet et al., Med Sci Sports Exerc 2007 — polimento de 8 a 14 dias, volume 41–60% menor e intensidade mantida.',
   TESTE: 'Daniels (2022) — teste ou prova a cada 4–6 semanas para recalibrar o VDOT e os ritmos de treino.',
@@ -130,16 +131,16 @@ export function estruturaLongo(z, km, tetoFc, semana, cfg, vdot) {
   }
   return [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: km * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] }];
 }
-// longo misto: 1ª metade pelo ritmo, 2ª metade pela FC. É o formato padrão do longo (sem final no ritmo de prova):
-// com calor e cansaço a FC sobe no mesmo ritmo (deriva cardíaca), então na 2ª metade quem manda é a FC, não o pace.
+// longo misto: começa pelo ritmo (metade, no máximo 5 km) e termina pela FC. É o formato padrão do longo:
+// com calor e cansaço a FC sobe no mesmo ritmo (deriva cardíaca), então dali em diante quem manda é a FC, não o pace.
 export function longoMisto(z, km, tetoFc) {
-  const dist = km * 1000, meia = Math.round(dist / 2000) * 1000;
+  const dist = km * 1000, ini = Math.min(5, Math.floor(km / 2)) * 1000;
   return {
     titulo: `Longo misto ${km} km`, zona: 'E',
-    porque: `Primeira metade no ritmo leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km), porque no começo a FC ainda não reflete o esforço. Segunda metade pela FC, até ${tetoFc} bpm: com a deriva cardíaca o pace cai um pouco, e é isso que mantém o longo no aeróbico baixo.`,
+    porque: `Os primeiros ${ini / 1000} km no ritmo leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km), porque no começo a FC ainda não reflete o esforço. O resto pela FC, até ${tetoFc} bpm: com o calor e a deriva cardíaca o pace cai, e é isso que mantém o longo no aeróbico baixo. A velocidade fica para os treinos de tiros e de limiar.`,
     estrutura: [
-      { secao: '1ª metade · ritmo', reps: 1, passos: [passo(z, 'E', { dist_m: meia, nota: 'ritmo leve' })] },
-      { secao: '2ª metade · FC', reps: 1, passos: [{ zona: 'Z2', dist_m: dist - meia, fc_max: tetoFc, min: z.E.min, max: z.E.max + 60, nota: `FC até ${tetoFc} bpm; aceite o pace cair` }] },
+      { secao: '1ª parte · ritmo', reps: 1, passos: [passo(z, 'E', { dist_m: ini, nota: 'ritmo leve' })] },
+      { secao: '2ª parte · FC', reps: 1, passos: [{ zona: 'Z2', dist_m: dist - ini, fc_max: tetoFc, min: z.E.min, max: z.E.max + 60, nota: `FC até ${tetoFc} bpm; aceite o pace cair` }] },
     ],
   };
 }

@@ -19,11 +19,11 @@ const paces = [361, 363, 363, 383, 378, 397, 400, 417, 439, 458, 441];
 let f = gerarFeedback({ treino: todoRitmo, atividade: corrida(paces, [142], met), perfil });
 assert.deepEqual(partes(f), { Volume: 45, Ritmo: 13.6, FC: 25 }); assert.equal(f.nota, 84);
 assert.match(f.pontos.map((p) => p.texto).join(' '), /5 de 11 km na faixa 5:56–6:31\/km\. Saiu dela no km 6/);
-// 2) a mesma corrida num longo misto: só os 6 primeiros km são cobrados pelo ritmo
+// 2) a mesma corrida num longo misto: só os 5 primeiros km são cobrados pelo ritmo
 const misto = { tipo: 'longo', distancia_m: 11000, ...longoMisto(z, 11, 150) };
-assert.deepEqual(misto.estrutura.map((s) => s.passos[0].dist_m), [6000, 5000]);
+assert.deepEqual(misto.estrutura.map((s) => s.passos[0].dist_m), [5000, 6000]);
 f = gerarFeedback({ treino: misto, atividade: corrida(paces, [142], met), perfil });
-assert.deepEqual(partes(f), { Volume: 45, Ritmo: 25, FC: 25 }); assert.equal(f.nota, 95);
+assert.deepEqual(partes(f), { Volume: 45, Ritmo: 30, FC: 25 }); assert.equal(f.nota, 100);
 // 3) misto com a FC acima do teto só na 2ª parte: a média da corrida não esconde
 f = gerarFeedback({ treino: misto, atividade: corrida(paces, [130, 130, 130, 130, 130, 130, 158, 158, 158, 158, 158], met), perfil });
 assert.equal(partes(f).FC, 10);
@@ -38,13 +38,18 @@ const b = gerarBloco({ vdot: 41.6, inicioSegunda: '2026-12-14', semanaTipo: { 2:
 assert.ok(b.length === 4 && b.every((t) => t.estrutura.length === 2 && t.estrutura[1].passos[0].zona === 'Z2'));
 // 7) sem progressão, o próximo longo repete a distância do último; com 85+ avança; abaixo de 65 diminui
 const at = (data, km, id, nota) => ({ id: 'a' + data, data, distancia_m: km * 1000, treino_id: id, fb: { nota, detalhes: { cumprimento: 100, tipo_inferido: 'longo' } } });
-const prox = (nota, semana = 3) => adaptarSemana({ hoje: '2026-12-27', perfil: { ...perfil, semana_tipo: { 6: 'longo' } }, carga: null, status: null,
+const prox = (nota, semana = 3, carga = null) => adaptarSemana({ hoje: '2026-12-27', perfil: { ...perfil, semana_tipo: { 6: 'longo' } }, carga, status: null,
   treinos: [{ id: 'l', data: '2026-12-26', tipo: 'longo', titulo: 'Longo 11 km', status: 'realizado', semana: 2, bloco: 1 }, { id: 'p', data: '2027-01-02', tipo: 'longo', titulo: 'x', status: 'planejado', semana, bloco: 1 }],
   atividades: [at('2026-12-12', 12.4, null, 64), at('2026-12-19', 10, null, 88), at('2026-12-27', 11, 'l', nota)] })[0];
 assert.equal(prox(84).titulo, 'Longo misto 11 km'); assert.match(prox(84).ajuste, /repete os 11 km do último longo/); assert.ok(!/12,4/.test(prox(84).ajuste));
 assert.equal(prox(91).titulo, 'Longo misto 13 km');
 assert.equal(prox(60).titulo, 'Longo misto 10 km');
 assert.ok(Number(prox(84, 4).titulo.match(/\d+/)[0]) < 11);
+// 7b) todo pelo ritmo só com o baixo em dia e o alto sem excesso
+const c = (ab, aa) => ({ data: '2026-12-27', anaerobico: 200, an_min: 130, an_max: 400, aerobico_baixo: ab, ab_min: 433, ab_max: 956, aerobico_alto: aa, aa_min: 0, aa_max: 549 });
+assert.equal(prox(84, 3, c(543, 400)).titulo, 'Longo 11 km');
+assert.equal(prox(84, 3, c(543, 1398)).titulo, 'Longo misto 11 km'); assert.match(prox(84, 3, c(543, 1398)).ajuste, /aeróbico alto acima do ideal/);
+assert.equal(prox(84, 3, c(300, 400)).titulo, 'Longo misto 11 km');
 // 8) treino feito em outro dia é reconhecido pelo nome gravado no relógio
 const { stripTypeScriptTypes } = await import('node:module');
 if (stripTypeScriptTypes) {

@@ -476,7 +476,7 @@ function avaliar({ treino, atividade, perfil }) {
       add('info', `Desacoplamento ${br(d)}%: apareceu como ritmo caindo (${fmtPace(met[0].pace)} → ${fmtPace(met[1].pace)}/km), com a FC quase igual (${met[0].fc} → ${met[1].fc} bpm).${calor} Não tira pontos da FC.`);
     } else if (fcGuiado && d > 5) {
       const queda = met?.length === 2 ? ` (${fmtPace(met[0].pace)} → ${fmtPace(met[1].pace)}/km, com a FC ${met[0].fc} → ${met[1].fc} bpm)` : '';
-      add('info', `Desacoplamento ${br(d)}%: como o alvo ${(treino.estrutura || []).some((sec) => sec.passos.some((q) => q.zona === 'E')) ? 'da 2ª metade ' : ''}era a FC, ele apareceu como ritmo caindo, não como FC subindo${queda}.${calor} Não tira pontos: a FC ficou onde o plano pedia.`);
+      add('info', `Desacoplamento ${br(d)}%: como o alvo ${(treino.estrutura || []).some((sec) => sec.passos.some((q) => q.zona === 'E')) ? 'da 2ª parte ' : ''}era a FC, ele apareceu como ritmo caindo, não como FC subindo${queda}.${calor} Não tira pontos: a FC ficou onde o plano pedia.`);
     } else {
       if (d > 10) limitarFc(0.85, `desacoplamento de ${br(d)}% (a FC subiu bem mais que o ritmo na 2ª metade)`);
       add(d < 5 ? 'ok' : d <= 10 ? 'info' : 'alerta',
@@ -490,7 +490,7 @@ function avaliar({ treino, atividade, perfil }) {
     const misto = (treino.estrutura || []).some((sec) => sec.passos.some((q) => q.zona === 'E'));
     detalhes.fc_teto = cap;
     detalhes.fc_guiado = true;
-    add('info', misto ? `Pace médio ${fmtPace(p)}/km (na 2ª metade o alvo era a FC).` : `Pace médio ${fmtPace(p)}/km (referência apenas, o alvo era a FC).`);
+    add('info', misto ? `Pace médio ${fmtPace(p)}/km (na 2ª parte o alvo era a FC).` : `Pace médio ${fmtPace(p)}/km (referência apenas, o alvo era a FC).`);
     let picos = false;
     // no misto, a FC que vale é a da parte guiada pela FC
     const fcVale = misto && et?.fc ? et.fc : atividade.fc_media, ondeFc = misto && et?.fc ? 'FC média na parte guiada pela FC:' : 'FC média';
@@ -516,7 +516,7 @@ function avaliar({ treino, atividade, perfil }) {
     const alertas = pontos.some((x) => x.tipo === 'alerta');
     const acima = fcVale > cap;
     resumo = acima ? 'Volume feito, mas com FC acima da zona 2.' : cumprimento < 0.8 ? 'FC no lugar certo, mas tempo abaixo do planejado.'
-      : comRitmo && notaPace < 0.8 ? 'FC no lugar certo, mas com parte da 1ª metade fora do ritmo.'
+      : comRitmo && notaPace < 0.8 ? 'FC no lugar certo, mas com um trecho da 1ª parte fora do ritmo.'
       : !alertas && notaFc === 1 ? (misto ? 'Longo misto bem executado.' : 'Aeróbico baixo bem executado.') : 'Aeróbico baixo com ressalvas.';
     sugestao = acima ? `Na próxima, comece mais devagar e caminhe sempre que passar de ${cap} bpm. No início parece lento demais, e é assim mesmo.`
       : cumprimento < 0.8 ? 'Tente completar o tempo, nem que seja caminhando parte dele. O que conta aqui é o tempo na zona 2.'
