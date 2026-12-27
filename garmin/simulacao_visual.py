@@ -46,7 +46,7 @@ def tela(p):
             at=sit==i-1; arco(dd,114 if at else 116,11 if at else 6,a0,a1,c if lim else CINZA)
         if lim and sit is not None:
             a=math.radians(150-120*posicao(v,*lim,fc,sit)); ux,uy=math.cos(a),-math.sin(a)
-            for r0,l,c in((102.5,4.6,BRANCO),(104.3,2.8,PRETO)):
+            for r0,l,c in((95.5,7,PRETO),(98,4.5,BRANCO)):
                 dd.polygon([((120+ux*r+uy*s)*X,(120+uy*r-ux*s)*X) for r,s in((r0,l),(122,l),(122,-l),(r0,-l))],fill=c)
         arco(dd,115,14,223,317,PRETO); z=p['z']-1; arco(dd,113,18,224+z*18,244+z*18,PRETO)
         for k in range(5):
@@ -58,7 +58,7 @@ def tela(p):
     else:
         dif=int((lim[1]-v if sit>0 else v-lim[0])+.5); ac=('SEGURE' if sit>0 else 'ACELERE')+(f' {dif} s' if dif<=99 else '')
     val=(str(v) if v else '--') if fc else (fmt(v) if v else '--:--')
-    t(120,37,ac,'ACAO',le); t(120,75,val,'HERO' if F['HERO'].larg(val)<=140 else 'DIST',le)
+    t(120,40,ac,'ACAO',le); t(120,77,val,'HERO' if F['HERO'].larg(val)<=140 else 'DIST',le)
     if lim:
         for x,q in((35,lim[0]),(205,lim[1])): t(x,94,str(q) if fc else fmt(q),'LIM',le)
     d.rectangle((0,108,239,130),fill=PRETO); t(120,107,p['etapa'],'TXT',BRANCO,v=False)

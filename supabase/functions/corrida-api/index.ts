@@ -182,6 +182,17 @@ async function limiarAutomatico(userId: string, perfil: any) {
   return data || { ...perfil, ...campos };
 }
 
+// treino feito com atraso (ex.: longo de sábado corrido no domingo): o relógio grava a corrida com o nome do treino,
+// então vale o treino de mesmo título dos 3 dias anteriores que ainda não foi feito, mesmo já marcado como perdido
+const normTitulo = (s: unknown) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+function treinoAtrasado(a: any, data: string, treinos: any[], usados: Set<string>) {
+  const nome = normTitulo(a.name);
+  const doDia = treinos.some((t) => t.data === data && t.titulo && nome.endsWith(normTitulo(t.titulo)));
+  if (!nome || doDia) return null;
+  return treinos.filter((t) => !usados.has(t.id) && t.status !== "realizado" && t.data < data && t.data >= somarDias(data, -3)
+    && t.titulo && nome.endsWith(normTitulo(t.titulo))).sort((p, q) => q.data.localeCompare(p.data))[0] || null;
+}
+
 async function sincronizar(userId: string, dias = 21) {
   const ctx = await contexto(userId);
   const { chave, atleta } = ctx;
@@ -198,7 +209,7 @@ async function sincronizar(userId: string, dias = 21) {
   const existia = new Set((existentes || []).map((e) => e.intervals_activity_id));
   const paraNotificar: string[] = [];
   const treinoAnterior = new Map((existentes || []).map((e) => [e.intervals_activity_id, e.treino_id]));
-  const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", inicio).lte("data", hoje);
+  const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", somarDias(inicio, -3)).lte("data", hoje);
   const usados = new Set<string>();
   const novos: any[] = [];
 
@@ -214,7 +225,8 @@ async function sincronizar(userId: string, dias = 21) {
     const treino =
       (tAnt ? (treinos || []).find((t) => t.id === tAnt) : null) ||
       (treinos || []).find((t) => !usados.has(t.id) && t.intervals_event_id && String(a.paired_event_id) === t.intervals_event_id) ||
-      (treinos || []).find((t) => !usados.has(t.id) && t.data === data && t.status !== "realizado");
+      (treinos || []).find((t) => !usados.has(t.id) && t.data === data && t.status !== "realizado" && !treinoAtrasado(a, data, treinos || [], usados)) ||
+      treinoAtrasado(a, data, treinos || [], usados);
     if (treino) usados.add(treino.id);
 
     let det: any = a;

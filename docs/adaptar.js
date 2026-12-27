@@ -8,7 +8,7 @@
 //  6) na prova-alvo: distância (3, 5, 10, 21 ou 42 km) muda a ênfase; a data traz o polimento e a semana da prova.
 // Travas: muda no máximo 1 nível por semana; semana de descarga nunca aumenta; nunca dois dias fortes seguidos.
 import { zonasDePace, fmtPace } from './vdot.js';
-import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga, leve, estruturaLongo, porqueLongo } from './plano.js';
+import { REFERENCIAS, PORQUE, passo, trote, sessaoQualidade, treinoAerobicoBaixo, distanciaEstimada, avaliarCarga, leve, estruturaLongo, porqueLongo, longoMisto } from './plano.js';
 import { PROVAS, provaDoPerfil, faseDaProva, passoRitmoProva, ritmoDeProva } from './prova.js';
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -260,15 +260,7 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
   // 1) aeróbico baixo em déficit: longo misto (metade por ritmo, metade pela FC)
   if (sc.baixo === 'deficit') {
     motivos.push('aeróbico baixo abaixo do ideal → longo misto: 1ª metade no ritmo leve, 2ª metade pela FC');
-    const meia = Math.round(dist / 2000) * 1000;
-    return {
-      titulo: `Longo misto ${km} km`, zona: 'E',
-      porque: `Primeira metade no ritmo leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km), porque no começo a FC ainda não reflete o esforço. Segunda metade pela FC, até ${tetoFc} bpm: com a deriva cardíaca o pace cai um pouco, e é isso que mantém o longo no aeróbico baixo.`,
-      estrutura: [
-        { secao: '1ª metade · ritmo', reps: 1, passos: [passo(z, 'E', { dist_m: meia, nota: 'ritmo leve' })] },
-        { secao: '2ª metade · FC', reps: 1, passos: [{ zona: 'Z2', dist_m: dist - meia, fc_max: tetoFc, min: z.E.min, max: z.E.max + 60, nota: `FC até ${tetoFc} bpm; aceite o pace cair` }] },
-      ],
-    };
+    return longoMisto(z, km, tetoFc);
   }
   // 2) "sábado mais forte": anaeróbico ou aeróbico alto ainda em déficit (nunca na descarga nem depois de dia forte)
   if (semana !== 4 && !vesperaForte && fator === 1 && (sc.anaer === 'deficit' || sc.alto === 'deficit')) {
@@ -295,9 +287,13 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
   }
   const est = estruturaLongo(z, km, tetoFc, fator < 1 ? 4 : semana, cfg, vdot);
   const fimP = est.length > 1 ? est[1].passos[0].dist_m / 1000 : 0;
-  if (fimP) motivos.push(`prova de ${cfg.nome} → ${fimP} km finais no ritmo de prova`);
-  return { titulo: fimP ? `Longo ${km} km (${fimP} finais no ritmo de prova)` : `Longo ${km} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : porqueLongo(cfg, fimP ? semana : 4, km),
-    estrutura: est };
+  if (!fimP) { // padrão: 1ª metade pelo ritmo, 2ª metade pela FC
+    const g = longoMisto(z, km, tetoFc);
+    motivos.push('1ª metade no ritmo leve, 2ª metade pela FC');
+    return semana === 4 ? { ...g, porque: `${PORQUE.descarga} ${g.porque}` } : g;
+  }
+  motivos.push(`prova de ${cfg.nome} → ${fimP} km finais no ritmo de prova`);
+  return { titulo: `Longo ${km} km (${fimP} finais no ritmo de prova)`, zona: 'E', porque: porqueLongo(cfg, semana, km), estrutura: est };
 }
 
 // ---------- prova-alvo: semana da prova e dia da prova ----------

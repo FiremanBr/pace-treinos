@@ -7,7 +7,7 @@ import Toybox.WatchUi;
 
 // Pace Visual: mesma leitura do treino do Pace Alvo, com outra tela.
 //  1. painel colorido: verde = no ritmo, azul = acelere, vermelho = segure (palavra e segundos que faltam)
-//  2. arco do alvo em volta do painel: a parte atual fica grossa e a barrinha preta marca o ritmo exato
+//  2. arco do alvo em volta do painel: a parte atual fica grossa e a barrinha branca marca o ritmo exato
 //  3. faixa preta da etapa: "TIRO 1/4 · 800 m", "PAUSA 3 min · PRÓX 2/4"
 //  4. quanto falta | FC, pace médio (PM) e zonas de FC
 class PaceVisualApp extends Application.AppBase {
@@ -190,9 +190,9 @@ class PaceVisualView extends PaceAlvoView {
         dc.fillCircle(cx, cy, 107);
         dc.clearClip();
         dc.setColor(letra, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, 37, mFonteAcao, acao(dc, sit), CENTRO);
+        dc.drawText(cx, 40, mFonteAcao, acao(dc, sit), CENTRO);
         var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
-        dc.drawText(cx, 75, dc.getTextWidthInPixels(valor, mFonteHero) <= 140 ? mFonteHero : mFonteDist, valor, CENTRO);
+        dc.drawText(cx, 77, dc.getTextWidthInPixels(valor, mFonteHero) <= 140 ? mFonteHero : mFonteDist, valor, CENTRO);
         if (lim != null) {
             dc.drawText(35, 94, mFonteLim, rotuloLimite(lim[0]), CENTRO);
             dc.drawText(205, 94, mFonteLim, rotuloLimite(lim[1]), CENTRO);
@@ -211,10 +211,11 @@ class PaceVisualView extends PaceAlvoView {
         dc.setPenWidth(1);
         if (lim != null && sit != null && mValor != null) {
             var ang = Math.toRadians(150.0 - 120.0 * posicao(lim, sit));
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            risco(dc, ang, 102.5, 122, 4.6);
+            // branca com contorno preto: aparece no verde, no azul, no vermelho e em cima das divisões
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-            risco(dc, ang, 104.3, 122, 2.8);
+            risco(dc, ang, 95.5, 122, 7);
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            risco(dc, ang, 98, 122, 4.5);
         }
 
         // ---- 3. faixa da etapa ----

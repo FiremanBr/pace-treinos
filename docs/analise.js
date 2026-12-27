@@ -158,7 +158,9 @@ export function analisarAmplo({ atividade: a, fb, treino, perfil, anteriores = [
   const cond = [];
   if (x.temp_media != null && x.temp_media >= 25) cond.push(`Calor de ${Math.round(x.temp_media)} °C${x.temp_max ? ` (até ${Math.round(x.temp_max)} °C)` : ''}: a FC sobe alguns batimentos só pela temperatura. Hidrate-se bem hoje e, nos treinos com mais de uma hora no calor, leve água.`);
   if (x.elev_ganho != null && x.elev_ganho >= 80) cond.push(`Percurso com ${Math.round(x.elev_ganho)} m de subida${x.gap_pace ? `; no plano, equivaleria a ${fmtPace(x.gap_pace)}/km` : ''}.`);
-  if (a.desacoplamento != null && Number(a.desacoplamento) > 10 && ['leve', 'longo'].includes(tipo)) cond.push(fb?.detalhes?.fc_guiado
+  if (a.desacoplamento != null && Number(a.desacoplamento) > 10 && ['leve', 'longo'].includes(tipo)) cond.push(fb?.detalhes?.desac_ritmo
+    ? `Desacoplamento de ${br(a.desacoplamento)}%: o ritmo caiu e a FC ficou quase igual, sinal de calor, cansaço ou desidratação.`
+    : fb?.detalhes?.fc_guiado
     ? `Desacoplamento de ${br(a.desacoplamento)}%: com o teto de FC, ele aparece como ritmo caindo na parte guiada pela FC. É o efeito do calor e da fadiga, não erro de execução.`
     : `Desacoplamento de ${br(a.desacoplamento)}%: na 2ª metade a FC subiu bem mais que o ritmo, sinal de cansaço, calor ou desidratação.`);
   if (cond.length) add('🌡️', 'Condições', cond.join(' '));

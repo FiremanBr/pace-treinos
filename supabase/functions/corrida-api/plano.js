@@ -1,5 +1,5 @@
 // Gerador de blocos de 4 semanas (3 de progressão + 1 de descarga), paces pelo VDOT atual.
-import { zonasDePace } from './vdot.js';
+import { zonasDePace, fmtPace } from './vdot.js';
 import { PROVAS, passoRitmoProva } from './prova.js';
 
 export const REFERENCIAS = {
@@ -130,6 +130,19 @@ export function estruturaLongo(z, km, tetoFc, semana, cfg, vdot) {
   }
   return [{ secao: 'Corrida', reps: 1, passos: [passo(z, 'E', { dist_m: km * 1000, nota: `FC abaixo de ${tetoFc} bpm` })] }];
 }
+// longo misto: 1ª metade pelo ritmo, 2ª metade pela FC. É o formato padrão do longo (sem final no ritmo de prova):
+// com calor e cansaço a FC sobe no mesmo ritmo (deriva cardíaca), então na 2ª metade quem manda é a FC, não o pace.
+export function longoMisto(z, km, tetoFc) {
+  const dist = km * 1000, meia = Math.round(dist / 2000) * 1000;
+  return {
+    titulo: `Longo misto ${km} km`, zona: 'E',
+    porque: `Primeira metade no ritmo leve (${fmtPace(z.E.min)}–${fmtPace(z.E.max)}/km), porque no começo a FC ainda não reflete o esforço. Segunda metade pela FC, até ${tetoFc} bpm: com a deriva cardíaca o pace cai um pouco, e é isso que mantém o longo no aeróbico baixo.`,
+    estrutura: [
+      { secao: '1ª metade · ritmo', reps: 1, passos: [passo(z, 'E', { dist_m: meia, nota: 'ritmo leve' })] },
+      { secao: '2ª metade · FC', reps: 1, passos: [{ zona: 'Z2', dist_m: dist - meia, fc_max: tetoFc, min: z.E.min, max: z.E.max + 60, nota: `FC até ${tetoFc} bpm; aceite o pace cair` }] },
+    ],
+  };
+}
 export const porqueLongo = (cfg, semana, km) => {
   const fim = cfg?.ritmoNoLongo?.[semana - 1] || 0;
   return fim && km - fim >= 5 ? `${PORQUE.longo} Os ${fim} km finais no ritmo de ${cfg.nome} ensinam o corpo a sustentar o ritmo da prova já cansado.` : PORQUE.longo;
@@ -138,7 +151,11 @@ export const porqueLongo = (cfg, semana, km) => {
 function longo(z, semana, bloco, tetoFc, cfg = PROVAS[5000], vdot) {
   const base = Math.min(cfg.longo.base[semana - 1] + Math.min(Math.max(0, bloco - 1), 1), cfg.longo.max);
   const fim = cfg.ritmoNoLongo?.[semana - 1] || 0;
-  return { titulo: fim && base - fim >= 5 ? `Longo ${base} km (${fim} finais no ritmo de prova)` : `Longo ${base} km`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : porqueLongo(cfg, semana, base),
+  if (!(fim && base - fim >= 5)) {
+    const g = longoMisto(z, base, tetoFc);
+    return semana === 4 ? { ...g, porque: `${PORQUE.descarga} ${g.porque}` } : g;
+  }
+  return { titulo: `Longo ${base} km (${fim} finais no ritmo de prova)`, zona: 'E', porque: semana === 4 ? PORQUE.descarga : porqueLongo(cfg, semana, base),
     estrutura: estruturaLongo(z, base, tetoFc, semana, cfg, vdot) };
 }
 
