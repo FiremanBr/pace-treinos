@@ -1278,7 +1278,12 @@ function ligarFormsPerfil() {
     for (const d of [0, 1, 2, 3, 4, 5, 6]) if (fs['d' + d].value) st[d] = fs['d' + d].value;
     comCarga(fs.querySelector('button'), () => salvarPerfil({ semana_tipo: st }, 'Semana salva. Vale para o próximo bloco.'));
   });
-  document.getElementById('envio_auto')?.addEventListener('change', (e) => comCarga(null, () => salvarPerfil({ envio_auto: e.target.checked })));
+  // desligar pede confirmação: um toque sem querer deixava os treinos sem ir para o Garmin
+  document.getElementById('envio_auto')?.addEventListener('change', (e) => {
+    const ligado = e.target.checked;
+    if (!ligado && !confirm('Tem certeza? Os treinos não vão mais sozinhos para o Garmin.')) { e.target.checked = true; return; }
+    comCarga(null, () => salvarPerfil({ envio_auto: ligado }, ligado ? 'Envio automático ligado.' : 'Envio automático desligado.'));
+  });
 }
 
 document.addEventListener('change', (e) => {
