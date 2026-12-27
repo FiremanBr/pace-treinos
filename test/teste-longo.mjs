@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { gerarFeedback } from '../docs/feedback.js';
 import { gerarBloco, longoMisto } from '../docs/plano.js';
+import { adaptarSemana } from '../docs/adaptar.js';
 import { zonasDePace } from '../docs/vdot.js';
 const perfil = { vdot: 41.6, fc_teto_longo: 150, fc_z2_max: 150 }, z = zonasDePace(41.6);
 const corrida = (paces, fcs, metades) => {
@@ -35,17 +36,32 @@ assert.deepEqual(partes(f), { Volume: 45, Ritmo: 30, FC: 21.3 });
 // 6) todos os longos do bloco (5 km) saem mistos
 const b = gerarBloco({ vdot: 41.6, inicioSegunda: '2026-12-14', semanaTipo: { 2: 'tiros', 6: 'longo' } }).filter((t) => t.tipo === 'longo');
 assert.ok(b.length === 4 && b.every((t) => t.estrutura.length === 2 && t.estrutura[1].passos[0].zona === 'Z2'));
-// 7) treino de sábado feito no domingo é reconhecido pelo nome gravado no relógio
+// 7) sem progressão, o próximo longo repete a distância do último; com 85+ avança; abaixo de 65 diminui
+const at = (data, km, id, nota) => ({ id: 'a' + data, data, distancia_m: km * 1000, treino_id: id, fb: { nota, detalhes: { cumprimento: 100, tipo_inferido: 'longo' } } });
+const prox = (nota, semana = 3) => adaptarSemana({ hoje: '2026-12-27', perfil: { ...perfil, semana_tipo: { 6: 'longo' } }, carga: null, status: null,
+  treinos: [{ id: 'l', data: '2026-12-26', tipo: 'longo', titulo: 'Longo 11 km', status: 'realizado', semana: 2, bloco: 1 }, { id: 'p', data: '2027-01-02', tipo: 'longo', titulo: 'x', status: 'planejado', semana, bloco: 1 }],
+  atividades: [at('2026-12-12', 12.4, null, 64), at('2026-12-19', 10, null, 88), at('2026-12-27', 11, 'l', nota)] })[0];
+assert.equal(prox(84).titulo, 'Longo misto 11 km'); assert.match(prox(84).ajuste, /repete os 11 km do último longo/); assert.ok(!/12,4/.test(prox(84).ajuste));
+assert.equal(prox(91).titulo, 'Longo misto 13 km');
+assert.equal(prox(60).titulo, 'Longo misto 10 km');
+assert.ok(Number(prox(84, 4).titulo.match(/\d+/)[0]) < 11);
+// 8) treino feito em outro dia é reconhecido pelo nome gravado no relógio
 const { stripTypeScriptTypes } = await import('node:module');
 if (stripTypeScriptTypes) {
   const src = fs.readFileSync(new URL('../supabase/functions/corrida-api/index.ts', import.meta.url), 'utf8');
   const trecho = src.slice(src.indexOf('const normTitulo'), src.indexOf('async function sincronizar('));
   const somar = "const somarDias=(i,n)=>{const d=new Date(i+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};";
-  const atrasado = new Function(somar + stripTypeScriptTypes(trecho) + 'return treinoAtrasado;')();
-  const ts = [{ id: 'l', data: '2026-12-26', titulo: 'Longo 11 km', status: 'perdido' }, { id: 't', data: '2026-12-22', titulo: '4 × 800 m (I)', status: 'realizado' }];
-  assert.equal(atrasado({ name: 'Porto Alegre - Longo 11 km' }, '2026-12-27', ts, new Set())?.id, 'l');
-  assert.equal(atrasado({ name: 'Porto Alegre Corrida' }, '2026-12-27', ts, new Set()), null);
-  assert.equal(atrasado({ name: 'Porto Alegre - Longo 11 km' }, '2026-12-30', ts, new Set()), null);
-  assert.equal(atrasado({ name: 'Porto Alegre - Longo 11 km' }, '2026-12-27', ts, new Set(['l'])), null);
+  const pelo = new Function(somar + stripTypeScriptTypes(trecho) + 'return treinoPeloNome;')();
+  const leve = 'Aeróbico baixo 35 min';
+  const ts = [{ id: 'seg1', data: '2026-12-21', titulo: leve, status: 'realizado' }, { id: 'l', data: '2026-12-26', titulo: 'Longo 11 km', status: 'perdido' },
+    { id: 'seg2', data: '2026-12-28', titulo: leve, status: 'enviado' }, { id: 'l2', data: '2027-01-02', titulo: 'Longo 13 km', status: 'enviado' }];
+  const id = (name, data, usados = []) => pelo({ name }, data, ts, new Set(usados))?.id ?? null;
+  assert.equal(id('Porto Alegre - Longo 11 km', '2026-12-27'), 'l');   // domingo
+  assert.equal(id('Porto Alegre - Longo 11 km', '2026-12-28'), 'l');   // segunda, mesmo com outro treino marcado no dia
+  assert.equal(id('Porto Alegre - ' + leve, '2026-12-28'), 'seg2');    // o do próprio dia
+  assert.equal(id('Porto Alegre - Longo 13 km', '2027-01-01'), 'l2');  // adiantado
+  assert.equal(id('Porto Alegre Corrida', '2026-12-27'), null);
+  assert.equal(id('Porto Alegre - Longo 11 km', '2027-01-03'), null);  // mais de 6 dias
+  assert.equal(id('Porto Alegre - Longo 11 km', '2026-12-27', ['l']), null);
 }
 console.log('OK: longo');

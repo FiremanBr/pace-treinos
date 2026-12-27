@@ -240,7 +240,7 @@ function limiarPelaEscada({ z, ref, doBloco, nivel, semana, cfg, kmSemana = 0 })
   return { g: repetirLimiar({ z, base: prox, nivel: 0, cfg }), motivo: `sobe um degrau: ${nome} → ${nomeSessao(prox)}` };
 }
 
-function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1, cfg = PROVAS[5000], vdot = null }) {
+function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaForte, longos, fator = 1, cfg = PROVAS[5000], vdot = null, proximoDoTipo = true }) {
   // com corte de volume pelo check-in, o corte substitui o passo atrás (não soma os dois)
   const ajusteN = fator < 1 ? 0 : semana === 4 ? Math.min(nivel, 0) : nivel;
   let km = lim(cfg.longo.base[semana - 1] + Math.min(Math.max(0, bloco - 1), 1) + ajusteN, 5, cfg.longo.max);
@@ -254,6 +254,17 @@ function adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc, motivos, vesperaFor
       km = pelaBase;
       motivos.push(`seus últimos longos: ${longos.lista.map((d) => String(d).replace('.', ',')).join(', ')} km → longo de ${km} km${semana === 4 ? ' (descarga)' : ''}`);
     }
+  }
+  // sem progressão (nota abaixo de 85, sono, check-in ou status), o próximo longo nunca passa do último:
+  // repete a distância dele, ou fica 1 km menor quando é um passo atrás
+  if (longos?.ultimo && proximoDoTipo && semana !== 4 && nivel <= 0) {
+    const ult = Math.round(longos.ultimo), alvo = Math.min(cfg.longo.max, fator < 1 ? Math.min(km, ult) : nivel < 0 ? Math.min(km, Math.max(5, ult - 1)) : ult);
+    if (alvo !== km) {
+      const i = motivos.findIndex((m) => /^(seus últimos longos|longo limitado)/.test(m));
+      if (i >= 0) motivos.splice(i, 1);
+      km = alvo;
+    }
+    if (fator === 1) motivos.push(nivel < 0 ? `último longo de ${ult} km → ${km} km` : `repete os ${ult} km do último longo antes de avançar`);
   }
   if (fator < 1) km = Math.max(4, Math.round(km * fator));
   const dist = km * 1000;
@@ -433,7 +444,7 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, ultimoT
       l.g.semProgressao = !!l.segura;
       return l.g;
     }
-    return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0 || vol < 1, longos, fator: fat * vol, cfg, vdot });
+    return adaptarLongo({ z, semana, bloco, sc, nivel, tetoFc: perfil.fc_teto_longo || 152, motivos: mot, vesperaForte: vesperaForte || stN.n < 0 || f > 0 || vol < 1, longos, fator: fat * vol, cfg, vdot, proximoDoTipo });
   };
   // check-in e dados do relógio só aparecem como motivo quando de fato mudam o treino
   const motCom = [], gen = gerar(freio, fator, motCom);
@@ -459,16 +470,19 @@ export function adaptarTreino({ treino, perfil, carga, status, ultimoFb, ultimoT
 export function longosRecentes(atividades, treinos, antesDe) {
   const ini = new Date(antesDe + 'T12:00:00'); ini.setDate(ini.getDate() - 35);
   const desde = ini.toLocaleDateString('en-CA');
-  const lista = atividades
+  const feitos = atividades
     .filter((x) => x.data < antesDe && x.data >= desde && (treinos.find((t) => t.id === x.treino_id)?.tipo || x.fb?.detalhes?.tipo_inferido) === 'longo')
-    .sort((p, q) => q.data.localeCompare(p.data)).slice(0, 3)
-    .map((x) => Math.round(Number(x.distancia_m) / 100) / 10);
+    .sort((p, q) => q.data.localeCompare(p.data));
+  const emKm = (x) => Math.round(Number(x.distancia_m) / 100) / 10;
+  const lista = feitos.slice(0, 3).map(emKm);
+  // último longo que serve de referência de dose: pula a descarga e a semana da prova
+  const ref = feitos.find((x) => { const t = treinos.find((y) => y.id === x.treino_id); return !t || (t.semana !== 4 && !/semana da prova|polimento/.test(t.ajuste || '')); });
   if (!lista.length) return null;
   // maior treino (de qualquer tipo) dos últimos 30 dias: referência do limite de +10%
   const ini30 = new Date(antesDe + 'T12:00:00'); ini30.setDate(ini30.getDate() - 30);
   const d30 = ini30.toLocaleDateString('en-CA');
   const maior30 = Math.max(0, ...atividades.filter((x) => x.data < antesDe && x.data >= d30).map((x) => Math.round(Number(x.distancia_m) / 100) / 10));
-  return { lista: lista.reverse(), media: lista.reduce((a, b) => a + b, 0) / lista.length, maior: Math.max(maior30, ...lista) };
+  return { ultimo: ref ? emKm(ref) : null, lista: lista.reverse(), media: lista.reduce((a, b) => a + b, 0) / lista.length, maior: Math.max(maior30, ...lista) };
 }
 
 // Lista os treinos dos próximos dias (padrão: 4 semanas, o bloco) que mudam com os dados atuais

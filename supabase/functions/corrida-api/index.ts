@@ -182,15 +182,16 @@ async function limiarAutomatico(userId: string, perfil: any) {
   return data || { ...perfil, ...campos };
 }
 
-// treino feito com atraso (ex.: longo de sábado corrido no domingo): o relógio grava a corrida com o nome do treino,
-// então vale o treino de mesmo título dos 3 dias anteriores que ainda não foi feito, mesmo já marcado como perdido
+// Treino feito em outro dia (ex.: longo de sábado corrido no domingo ou na segunda): o relógio grava a corrida com o
+// nome do treino, então quem manda é o nome, não a data. Vale o do próprio dia; senão, o que ficou para trás nos últimos
+// 6 dias (mesmo já marcado como perdido); senão, um dos próximos 6 dias, adiantado.
 const normTitulo = (s: unknown) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
-function treinoAtrasado(a: any, data: string, treinos: any[], usados: Set<string>) {
+function treinoPeloNome(a: any, data: string, treinos: any[], usados: Set<string>) {
   const nome = normTitulo(a.name);
-  const doDia = treinos.some((t) => t.data === data && t.titulo && nome.endsWith(normTitulo(t.titulo)));
-  if (!nome || doDia) return null;
-  return treinos.filter((t) => !usados.has(t.id) && t.status !== "realizado" && t.data < data && t.data >= somarDias(data, -3)
-    && t.titulo && nome.endsWith(normTitulo(t.titulo))).sort((p, q) => q.data.localeCompare(p.data))[0] || null;
+  if (!nome) return null;
+  const c = treinos.filter((t) => !usados.has(t.id) && t.status !== "realizado" && normTitulo(t.titulo) && nome.endsWith(normTitulo(t.titulo))
+    && t.data >= somarDias(data, -6) && t.data <= somarDias(data, 6)).sort((p, q) => p.data.localeCompare(q.data));
+  return c.find((t) => t.data === data) || c.filter((t) => t.data < data).pop() || c.find((t) => t.data > data) || null;
 }
 
 async function sincronizar(userId: string, dias = 21) {
@@ -209,7 +210,7 @@ async function sincronizar(userId: string, dias = 21) {
   const existia = new Set((existentes || []).map((e) => e.intervals_activity_id));
   const paraNotificar: string[] = [];
   const treinoAnterior = new Map((existentes || []).map((e) => [e.intervals_activity_id, e.treino_id]));
-  const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", somarDias(inicio, -3)).lte("data", hoje);
+  const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).gte("data", somarDias(inicio, -6)).lte("data", somarDias(hoje, 6));
   const usados = new Set<string>();
   const novos: any[] = [];
 
@@ -224,9 +225,9 @@ async function sincronizar(userId: string, dias = 21) {
     const tAnt = treinoAnterior.get(String(a.id));
     const treino =
       (tAnt ? (treinos || []).find((t) => t.id === tAnt) : null) ||
+      treinoPeloNome(a, data, treinos || [], usados) ||
       (treinos || []).find((t) => !usados.has(t.id) && t.intervals_event_id && String(a.paired_event_id) === t.intervals_event_id) ||
-      (treinos || []).find((t) => !usados.has(t.id) && t.data === data && t.status !== "realizado" && !treinoAtrasado(a, data, treinos || [], usados)) ||
-      treinoAtrasado(a, data, treinos || [], usados);
+      (treinos || []).find((t) => !usados.has(t.id) && t.data === data && t.status !== "realizado");
     if (treino) usados.add(treino.id);
 
     let det: any = a;

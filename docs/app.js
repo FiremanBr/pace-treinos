@@ -559,6 +559,8 @@ function sheetCarga() {
   });
 }
 const treinoDoDia = (iso) => S.treinos.filter((t) => t.data === iso);
+// treino feito em outro dia: "Feito ✓ dom 27"
+const statusTxt = (t) => { const a = atividadeDoTreino(t.id); return a && a.data !== t.data ? `Feito ✓ ${DIAS[dt(a.data).getDay()]} ${dt(a.data).getDate()}` : STATUS[t.status]; };
 const atividadeDoTreino = (id) => S.atividades.find((a) => a.treino_id === id);
 
 // ---------- componentes ----------
@@ -603,6 +605,17 @@ function marcarVisto(a) {
   sb.from('corrida_feedbacks').update({ visto_em: a.fb.visto_em }).eq('id', a.fb.id).then(() => {}, () => {});
 }
 
+// Quadro da semana: a marca de feito fica no dia em que a corrida aconteceu. O longo de sábado corrido no domingo
+// marca o domingo, com a cor do longo, e o sábado fica sem a marca.
+function diaDaSemana(d) {
+  const doDia = treinoDoDia(d);
+  const corridas = S.atividades.filter((a) => a.data === d);
+  const ids = corridas.map((a) => a.treino_id).filter(Boolean);
+  const feitoAqui = doDia.find((t) => ids.includes(t.id)) || S.treinos.find((t) => ids.includes(t.id));
+  const t = feitoAqui || doDia[0];
+  return { t, feito: corridas.length > 0 || (t?.status === 'realizado' && !atividadeDoTreino(t.id)) };
+}
+
 function telaHoje() {
   const h = hoje();
   const seg = segundaDe(h);
@@ -612,8 +625,7 @@ function telaHoje() {
 
   const semana = Array.from({ length: 7 }, (_, i) => {
     const d = somarDias(seg, i);
-    const t = treinoDoDia(d)[0];
-    const feito = t?.status === 'realizado' || S.atividades.some((a) => a.data === d);
+    const { t, feito } = diaDaSemana(d);
     return `<div class="dia ${d === h ? 'hoje' : ''} ${feito ? 'feito' : ''} ${t ? 't-' + t.tipo : ''}" data-dia="${d}">
       ${DIAS[dt(d).getDay()]}<b>${dt(d).getDate()}</b><div class="ponto" style="${t ? '' : 'background:transparent'}"></div>
       <small class="dia-tit">${t ? esc(t.titulo) : 'Descanso'}</small></div>`;
@@ -714,7 +726,7 @@ function itemTreino(t, h) {
   return `<div class="item ${t.data < h ? 'passado' : ''}" data-treino="${t.id}">
     <div class="data"><span>${DIAS[d.getDay()]}</span><b>${d.getDate()}</b></div>
     <div class="corpo"><div class="tit">${esc(t.titulo)}</div>
-      <div class="linha pequeno" style="margin-top:4px">${chipTipo(t.tipo)}<span class="st st-${t.status}">${STATUS[t.status]}</span></div></div>
+      <div class="linha pequeno" style="margin-top:4px">${chipTipo(t.tipo)}<span class="st st-${t.status}">${statusTxt(t)}</span></div></div>
     ${at?.fb ? notaBadge(at.fb.nota, true) : ''}
   </div>`;
 }
@@ -991,7 +1003,7 @@ function sheetTreino(id) {
   const t = S.treinos.find((x) => x.id === id);
   if (!t) return;
   const at = atividadeDoTreino(t.id);
-  abrirSheet(`<div class="linha entre">${chipTipo(t.tipo)}<span class="st st-${t.status}">${STATUS[t.status]}</span></div>
+  abrirSheet(`<div class="linha entre">${chipTipo(t.tipo)}<span class="st st-${t.status}">${statusTxt(t)}</span></div>
     <h3 style="margin:10px 0 2px;font-size:24px">${esc(t.titulo)}</h3>
     <div class="muted pequeno">${dataCurta(t.data)}${t.distancia_m ? ` · ~${km(t.distancia_m)} km` : ''}${t.descricao ? ` · ${esc(t.descricao)}` : ''}</div>
     ${passosHtml(t.estrutura, t.tipo)}
@@ -1330,7 +1342,7 @@ document.addEventListener('click', (e) => {
   if (el.dataset.aba) { S.aba = el.dataset.aba; fecharSheet(); render(); window.scrollTo(0, 0); return; }
   if (el.dataset.treino) return sheetTreino(el.dataset.treino);
   if (el.dataset.atividade) return sheetAtividade(el.dataset.atividade);
-  if (el.dataset.dia) { const t = treinoDoDia(el.dataset.dia)[0]; if (t) sheetTreino(t.id); return; }
+  if (el.dataset.dia) { const { t } = diaDaSemana(el.dataset.dia); if (t) sheetTreino(t.id); return; }
   if (el.dataset.enviar) {
     return comCarga(el, async () => {
       const r = await api('enviar', { ids: [el.dataset.enviar] });
