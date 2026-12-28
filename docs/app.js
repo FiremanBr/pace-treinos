@@ -8,7 +8,7 @@ import { proximoBloco, testeDoBloco } from './blocos.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 import { conferir } from './conferencia.js';
-import { textoEsforco, OBSERVACAO } from './esforco.js';
+import { OBSERVACAO } from './esforco.js';
 import { relatorioMes, mesesComRelatorio } from './mes.js';
 import { aplicarCalor, segundosCalor, explicarClima } from './calor.js';
 import { sessoesForca, doseTxt, contagem, faseDe, FASES, EXERCICIOS, SENSACOES } from './forca.js';
@@ -1213,10 +1213,9 @@ function sheetTreino(id) {
 // esforço medido pelos dados (FC, ritmo, quebra), contra o normal do próprio corredor
 function esforcoHtml(fb) {
   const e = fb?.detalhes?.esforco;
-  if (!e) return '';
+  if (!e || e.nota == null) return ''; // sem comparação ainda: a análise já explica
   const cor = { muito_acima: 'var(--erro)', acima: 'var(--alerta)', normal: 'var(--ok)', abaixo: 'var(--info)' }[e.nivel];
   return `<h4 class="titulo-sec">Esforço medido</h4>${e.nota != null ? `<div class="esf" role="img" aria-label="Esforço ${br1(e.nota)} de 10; 5 é o seu normal"><i style="left:${e.nota * 10}%;background:${cor}"></i></div><div class="linha entre pequeno muted"><span>mais leve</span><span>seu normal</span><span>mais pesado</span></div>` : ''}
-    <p class="pequeno" style="margin:8px 0 0">${esc(textoEsforco(e, 'treinos como este'))}</p>
     <p class="ref">Calculado pela FC, pelo ritmo e pela quebra; a nota marcada no relógio não entra. ${OBSERVACAO ? 'Em observação: ainda não muda os treinos. ' : ''}Com FC do pulso, os tiros têm mais erro; a cinta peitoral melhora.</p>`;
 }
 
