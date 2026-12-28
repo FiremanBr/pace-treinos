@@ -189,7 +189,10 @@ export function analisarAmplo({ atividade: a, fb, treino, perfil, anteriores = [
 }
 
 // texto curto para a notificação
-export function textoNotificacao(an) {
-  const corpo = `${an.manchete} Toque para ver a análise completa.`;
-  return { titulo: `${an.icone} ${an.titulo}`, corpo: corpo.length > 180 ? corpo.slice(0, 177) + '…' : corpo };
+// conferencia: resultado de conferencia.js ({ ok, avisos }); sem ela, o aviso sai como antes
+export function textoNotificacao(an, conferencia = null) {
+  const corte = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
+  const sel = !conferencia ? 'Toque para ver a análise completa.'
+    : conferencia.ok ? '✅ Conferida: treino, corrida e nota batem.' : `🔎 Confira: ${corte(conferencia.avisos?.[0] || 'algo não bate.', 110)}`;
+  return { titulo: `${an.icone} ${an.titulo}`, corpo: `${corte(an.manchete, 178 - sel.length)} ${sel}` };
 }

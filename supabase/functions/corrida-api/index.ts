@@ -299,10 +299,11 @@ async function sincronizar(userId: string, dias = 21) {
   }
   let lembrete = false;
   try { lembrete = await lembreteDomingo(userId, perfil); } catch (e) { console.error("lembrete", e); }
-  let notificados = 0;
-  if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
+  // a conferência vem antes do aviso, para o resultado dela ir junto na notificação
   let conferidas = 0;
   try { conferidas = await conferirCorridas(userId); } catch (e) { console.error("conferencia", e); }
+  let notificados = 0;
+  if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   let claude = 0;
   if (paraNotificar.length) { try { claude = await avisarClaude(userId, paraNotificar); } catch (e) { console.error("claude", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
@@ -536,7 +537,7 @@ async function analisarENotificar(userId: string, perfil: any, ids: string[]) {
     });
     await admin.from("corrida_feedbacks").update({ detalhes: { ...(a.fb.detalhes || {}), analise: an } }).eq("id", a.fb.id);
     if (a.data >= somarDias(hoje, -2) && !a.fb.notificado_em) {
-      const tx = textoNotificacao(an);
+      const tx = textoNotificacao(an, a.fb.detalhes?.conferencia);
       const r = await enviarPush(userId, { titulo: tx.titulo, corpo: tx.corpo, url: `./#atividade=${a.id}`, tag: `corrida-${a.id}` });
       if (r.ok) { notificados++; await admin.from("corrida_feedbacks").update({ notificado_em: new Date().toISOString() }).eq("id", a.fb.id); }
     }

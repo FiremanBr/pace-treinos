@@ -1,6 +1,7 @@
 // Conferência independente: não reclama de corrida certa e pega cada tipo de erro.
 import assert from 'node:assert';
 import { gerarFeedback } from '../docs/feedback.js';
+import { textoNotificacao } from '../docs/analise.js';
 import { conferir } from '../docs/conferencia.js';
 import { longoMisto, sessaoQualidade, passo, trote } from '../docs/plano.js';
 import { zonasDePace } from '../docs/vdot.js';
@@ -28,4 +29,10 @@ const vt = [V(1000, 380, 125), V(1000, 380, 138), ...[272, 272, 285, 286].flatMa
 const at = corrida(vt, 'Porto Alegre - 4 × 800 m (I)'), ft = gerarFeedback({ treino: tiros, atividade: at, perfil });
 assert.deepEqual(conferir({ atividade: at, treino: tiros, fb: ft, treinos: [tiros] }).avisos, []);
 assert.ok(conferir({ atividade: at, treino: tiros, fb: { ...ft, detalhes: { ...ft.detalhes, reps: ft.detalhes.reps.slice(0, 3) } }, treinos: [tiros] }).avisos.some((x) => /achou 4 de 4 blocos fortes, e a nota contou 3/.test(x)));
+// aviso no celular leva o resultado da conferência
+const an = { icone: '🛣️', titulo: 'Longo de 11 km · nota 100', manchete: 'Longo misto bem executado.' };
+assert.equal(textoNotificacao(an, { ok: true, avisos: [] }).corpo, 'Longo misto bem executado. ✅ Conferida: treino, corrida e nota batem.');
+assert.match(textoNotificacao(an, { ok: false, avisos: ['A nota é 84, mas as partes somam 100,0.'] }).corpo, /🔎 Confira: A nota é 84/);
+assert.match(textoNotificacao(an).corpo, /Toque para ver/);
+assert.ok(textoNotificacao({ ...an, manchete: 'x'.repeat(300) }, { ok: false, avisos: ['y'.repeat(300)] }).corpo.length <= 180);
 console.log('OK: conferência');
