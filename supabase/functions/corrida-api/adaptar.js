@@ -526,7 +526,9 @@ export function adaptarSemana({ treinos, atividades, perfil, carga, status, hoje
       longos: t.tipo === 'longo' ? longosRecentes(atividades, treinos, antesDe) : null, checkin, recuperacao: t.data <= ateRec ? rec : null });
     if (!novo) continue;
     const mudou = novo.titulo !== t.titulo || estavel(novo.estrutura) !== estavel(t.estrutura) || novo.ajuste !== t.ajuste || (novo.tipo && novo.tipo !== t.tipo);
-    if (mudou) mudancas.push({ id: t.id, antes: t.titulo, ...novo });
+    // mesma sessão, explicação nova (ex.: outro número do Foco de carga): grava só o texto, sem contar como ajuste
+    const soTexto = !mudou && ((novo.porque || '') !== (t.porque || '') || (novo.referencia || '') !== (t.referencia || ''));
+    if (mudou || soTexto) mudancas.push({ id: t.id, antes: t.titulo, ...novo, ...(soTexto ? { soTexto } : {}) });
   }
   return mudancas;
 }

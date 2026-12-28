@@ -141,16 +141,17 @@ async function adaptarProximos() {
   for (const m of mud) {
     const { error } = await sb.from('corrida_treinos').update({
       titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
-      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(), ...(m.tipo ? { tipo: m.tipo } : {}),
+      referencia: m.referencia, ajuste: m.ajuste, ...(m.soTexto ? {} : { adaptado_em: new Date().toISOString() }), ...(m.tipo ? { tipo: m.tipo } : {}),
     }).eq('id', m.id);
     if (error) throw error;
   }
   if (conectado()) {
-    const ids = mud.map((m) => m.id).filter((id) => { const t = S.treinos.find((x) => x.id === id); return t?.intervals_event_id || t?.data <= somarDias(hoje(), 7); });
+    // só o texto mudou: atualiza no relógio apenas o treino de hoje ou de amanhã
+    const ids = mud.filter((m) => !m.soTexto || S.treinos.find((x) => x.id === m.id)?.data <= somarDias(hoje(), 1)).map((m) => m.id).filter((id) => { const t = S.treinos.find((x) => x.id === id); return t?.intervals_event_id || t?.data <= somarDias(hoje(), 7); });
     if (ids.length) await api('enviar', { ids });
   }
   await carregar();
-  return mud;
+  return mud.filter((m) => !m.soTexto);
 }
 
 async function guardarPrint(arquivo, tipo) {
@@ -1643,5 +1644,5 @@ sb.auth.onAuthStateChange(async (_ev, sessao) => {
   try { await carregar(); } catch (e) { toast(e.message, true); }
   render();
   abrirDoHash();
-  if (!S.adaptado) { S.adaptado = true; try { const m = await adaptarProximos(); if (m.length) { render(); toast(`${m.length} treino(s) da semana ajustado(s) com os dados mais recentes.`); } } catch (e) { console.warn(e); } }
+  if (!S.adaptado) { S.adaptado = true; try { const m = await adaptarProximos(); render(); if (m.length) toast(`${m.length} treino(s) da semana ajustado(s) com os dados mais recentes.`); } catch (e) { console.warn(e); } }
 });

@@ -473,15 +473,16 @@ async function adaptarServidor(userId: string, perfil: any) {
   for (const m of mud) {
     await admin.from("corrida_treinos").update({
       titulo: m.titulo, porque: m.porque, estrutura: m.estrutura, distancia_m: m.distancia_m,
-      referencia: m.referencia, ajuste: m.ajuste, adaptado_em: new Date().toISOString(), ...(m.tipo ? { tipo: m.tipo } : {}),
+      referencia: m.referencia, ajuste: m.ajuste, ...(m.soTexto ? {} : { adaptado_em: new Date().toISOString() }), ...(m.tipo ? { tipo: m.tipo } : {}),
     }).eq("id", m.id);
   }
   // reenvia ao Garmin o que já estava lá ou cai nos próximos 7 dias
-  const reenviar = mud.map((m: any) => (treinos || []).find((t: any) => t.id === m.id))
+  // só o texto mudou (soTexto): atualiza no relógio apenas o treino de hoje ou de amanhã
+  const reenviar = mud.filter((m: any) => !m.soTexto || (treinos || []).find((t: any) => t.id === m.id)?.data <= somarDias(hoje, 1)).map((m: any) => (treinos || []).find((t: any) => t.id === m.id))
     .filter((t: any) => t && (t.intervals_event_id || (perfil.envio_auto && t.data <= somarDias(hoje, 7))))
     .map((t: any) => t.id);
   if (reenviar.length) await enviarTreinos(userId, reenviar);
-  return mud.length;
+  return mud.filter((m: any) => !m.soTexto).length;
 }
 
 // Conferência independente (conferencia.js) das corridas dos últimos 21 dias que ainda não foram conferidas ou tiveram a
