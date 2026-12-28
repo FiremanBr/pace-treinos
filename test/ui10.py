@@ -25,7 +25,7 @@ with sync_playwright() as p:
         pg.clock.set_fixed_time('2027-01-10T15:00:00Z'); pg.add_init_script('window.__DB = ' + json.dumps(db)); pg.goto('http://localhost:8776/'); pg.wait_for_timeout(1000); return pg
     pg = abre(base)
     hoje = pg.inner_text('.tela-hoje'); 
-    assert '+5 s/km' in hoje and '4:18–4:26/km' in hoje and 'Às 20h a previsão é de 26 °C' in hoje and 'Aprender os movimentos' in hoje, hoje
+    assert '+5 s/km' in hoje and '4:18–4:26/km' in hoje and '33 °C às 17h' in hoje and 'mais fresco do dia é às 20h, com 26 °C' in hoje and 'Aprender os movimentos' in hoje, hoje
     assert '💪' in pg.locator('[data-dia="2027-01-10"]').text_content()
     pg.screenshot(path='/tmp/c-hoje.png', full_page=True)
     pg.select_option('[data-hora="a"]', '20'); pg.wait_for_timeout(500); assert {'action': 'calor', 'id': 'a', 'hora': 20} in chamadas

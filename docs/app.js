@@ -749,9 +749,10 @@ function calorHtml(t) {
   const seg = segundosCalor(t.estrutura, Number(c.pct) || 0); // sobre o treino atual: o plano pode ter mudado depois da previsão
   const horas = Array.from({ length: 18 }, (_, i) => i + 5);
   const nq = t.estrutura?.some((s) => s.passos.some((p) => ['R', 'I', 'T', 'E', 'P'].includes(p.zona)));
-  return `<div class="calor${c.forte ? ' forte' : ''}"><div class="linha entre"><span>${c.forte ? '🥵' : c.pct ? '☀️' : '🌤️'} <b>${c.temp} °C</b> · umidade ${c.ur}%</span>
+  return `<div class="calor${c.forte ? ' forte' : ''}"><div class="linha entre"><span>${c.forte ? '🥵' : c.pct ? '☀️' : '🌤️'} <b>${c.temp} °C às ${c.hora}h</b> · umidade ${c.ur}%</span>
       <label class="pequeno">Vou às <select data-hora="${t.id}" aria-label="Hora em que vai correr">${horas.map((h) => `<option value="${h}" ${h === c.hora ? 'selected' : ''}>${h}h</option>`).join('')}</select></label></div>
-    <div class="pequeno" style="margin-top:6px">${seg ? `Alvo ajustado: <b>+${seg} s/km</b> pelo calor.${conectado() && t.status === 'enviado' ? ' Sincronize o relógio antes de sair.' : ''}` : nq ? 'Sem ajuste no ritmo.' : 'Treino pela FC: o ritmo se ajusta sozinho.'}${c.melhor ? ` Às ${c.melhor.hora}h a previsão é de ${c.melhor.temp} °C.` : ''}${c.forte ? ' <b>Calor forte:</b> se puder, troque o horário; leve água e pare se tiver tontura ou enjoo.' : ''}</div>
+    <div class="pequeno" style="margin-top:6px">${seg ? `Alvo ajustado: <b>+${seg} s/km</b> pelo calor.${conectado() && t.status === 'enviado' ? ' Sincronize o relógio antes de sair.' : ''}` : nq ? 'Sem ajuste no ritmo.' : 'Treino pela FC: o ritmo se ajusta sozinho.'}${c.forte ? ' <b>Calor forte:</b> se puder, troque o horário; leve água e pare se tiver tontura ou enjoo.' : ''}</div>
+    ${c.melhor ? `<div class="pequeno muted" style="margin-top:4px">💡 Se puder mudar: o horário mais fresco do dia é às ${c.melhor.hora}h, com ${c.melhor.temp} °C.</div>` : ''}
     <div class="ref" style="margin-top:4px">Previsão: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</div></div>`;
 }
 document.addEventListener('change', (e) => {
