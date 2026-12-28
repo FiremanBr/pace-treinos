@@ -2,7 +2,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { gerarFeedback, FB_VERSAO } from "./feedback.js";
 import { adaptarSemana, situacaoCarga, cargaEstimada } from "./adaptar.js";
-import { analisarAmplo, textoNotificacao } from "./analise.js";
+import { analisarAmplo, textoNotificacao, textoRevisao } from "./analise.js";
 import { relatorioMes, avisoDoMes, mesAntes } from "./mes.js";
 import { conferir, CONF_VERSAO } from "./conferencia.js";
 import webpush from "npm:web-push@3.6.7";
@@ -689,6 +689,24 @@ async function analisarENotificar(userId: string, perfil: any, ids: string[]) {
   return notificados;
 }
 
+// Revisão do Claude: a tarefa grava o texto em corrida_revisoes (função pace_registrar_revisao, que chama este envio na hora).
+// A rotina de 10 minutos repete a busca, para o aviso sair mesmo se a chamada direta falhar. Marca antes de enviar, para as
+// duas não mandarem o mesmo aviso, e desmarca se nenhum aparelho recebeu.
+async function notificarRevisoes() {
+  const { data: revs, error } = await admin.from("corrida_revisoes").select("*").is("notificado_em", null).gte("created_at", new Date(Date.now() - 2 * 864e5).toISOString());
+  if (error) throw error;
+  let enviadas = 0;
+  for (const rev of revs || []) {
+    const { data: minha } = await admin.from("corrida_revisoes").update({ notificado_em: new Date().toISOString() }).eq("atividade_id", rev.atividade_id).is("notificado_em", null).select("atividade_id");
+    if (!minha?.length) continue;
+    let ok = 0;
+    try { ok = (await enviarPush(rev.user_id, { ...textoRevisao(rev), url: `./#atividade=${rev.atividade_id}`, tag: `revisao-${rev.atividade_id}` })).ok; } catch (e) { console.error("revisao", e); }
+    if (ok) enviadas++;
+    else await admin.from("corrida_revisoes").update({ notificado_em: null }).eq("atividade_id", rev.atividade_id);
+  }
+  return enviadas;
+}
+
 async function pushTeste(userId: string) {
   const { data: ult } = await admin.from("corrida_atividades").select("id, data, nome, corrida_feedbacks(nota, resumo)")
     .eq("user_id", userId).order("data", { ascending: false }).order("inicio", { ascending: false }).limit(1).maybeSingle();
@@ -914,7 +932,9 @@ Deno.serve(async (req) => {
       if (cronHdr !== (CRON_SECRET || sis?.cron_secret)) return resposta({ erro: "não autorizado" }, 401);
       const corpo = await req.json().catch(() => ({}));
       if (corpo.teste_push) return resposta(await enviarPush("", { titulo: "teste", corpo: "teste" }, [corpo.teste_push]));
+      if (corpo.revisoes) return resposta({ revisoes: await notificarRevisoes() });
       const r: any = await rotinaCron();
+      try { const n = await notificarRevisoes(); if (n) r.revisoes = n; } catch (e) { console.error("revisoes", e); }
       const copia = await copiaSemanal().catch((e) => ({ erro: String(e.message) }));
       return resposta(copia ? { ...r, copia } : r);
     }

@@ -36,3 +36,12 @@ assert.match(textoNotificacao(an, { ok: false, avisos: ['A nota é 84, mas as pa
 assert.match(textoNotificacao(an).corpo, /Toque para ver/);
 assert.ok(textoNotificacao({ ...an, manchete: 'x'.repeat(300) }, { ok: false, avisos: ['y'.repeat(300)] }).corpo.length <= 180);
 console.log('OK: conferência');
+
+// aviso da revisão do Claude
+{
+  const { textoRevisao } = await import('../docs/analise.js');
+  assert.deepEqual(textoRevisao({ ok: true, texto: '**Nota 100** correta.\nTudo bate.' }), { titulo: '🤖 Revisão do Claude: tudo certo', corpo: 'Nota 100 correta. Tudo bate.' });
+  assert.match(textoRevisao({ ok: false, texto: 'x' }).titulo, /atenção/);
+  assert.equal(textoRevisao({ ok: true, texto: 'y'.repeat(900) }).corpo.length, 400);
+  console.log('OK: revisão do Claude');
+}

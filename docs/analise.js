@@ -200,3 +200,9 @@ export function textoNotificacao(an, conferencia = null) {
     : conferencia.ok ? '✅ Conferida: treino, corrida e nota batem.' : `🔎 Confira: ${corte(conferencia.avisos?.[0] || 'algo não bate.', 110)}`;
   return { titulo: `${an.icone} ${an.titulo}`, corpo: `${corte(an.manchete, 178 - sel.length)} ${sel}` };
 }
+
+// aviso da revisão feita pelo Claude depois da corrida (texto gravado por pace_registrar_revisao)
+export function textoRevisao(rev) {
+  const t = String(rev.texto || '').replace(/[*_`#]+/g, '').replace(/\s+/g, ' ').trim();
+  return { titulo: rev.ok ? '🤖 Revisão do Claude: tudo certo' : '🤖 Revisão do Claude: precisa de atenção', corpo: t.length > 400 ? t.slice(0, 399) + '…' : t };
+}
