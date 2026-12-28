@@ -283,3 +283,36 @@ body.sheet-aberto { overflow: hidden; }
 /* esforço medido */
 .esf { position: relative; height: 10px; border-radius: 6px; margin: 10px 8px 8px; background: linear-gradient(to right, var(--linha) calc(50% - 1px), var(--tx2) calc(50% - 1px), var(--tx2) calc(50% + 1px), var(--linha) calc(50% + 1px)); }
 .esf i { position: absolute; top: -4px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; border: 3px solid var(--bg); }
+
+/* prato e jejum */
+@media (max-width: 899px) { .nav.cinco { grid-template-columns: repeat(5, 1fr); } }
+.prato-svg { display: block; width: 100%; max-width: 340px; margin: 0 auto; }
+.prato-svg text { text-anchor: middle; } .prato-svg .pn { font-size: 40px; font-weight: 800; letter-spacing: -.02em; } .prato-svg .ps { font-size: 14px; fill: var(--tx2); }
+.prato-leg { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 13px; color: var(--tx2); }
+.prato-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+.prato-leg b { color: var(--tx); }
+.prato-conta { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 14px; text-align: center; }
+.prato-conta span, .prato-macros span { display: block; font-size: 13px; color: var(--tx2); }
+.prato-conta b { font-size: 20px; } .prato-conta i { font-style: normal; color: var(--tx3); font-size: 20px; }
+.prato-macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linha); text-align: center; }
+.prato-como { margin-top: 12px; } .prato-como summary { cursor: pointer; padding: 6px 0; color: var(--acento2); }
+#prato-texto, .pr-grupo input, .pr-grupo select { width: 100%; background: var(--bg2); border: 1px solid var(--linha); border-radius: 12px; padding: 12px; font: inherit; font-size: 16px; color: var(--tx); }
+#prato-texto { resize: vertical; line-height: 1.45; }
+.prato-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.btn.gravando { background: var(--erro); border-color: var(--erro); color: #fff; }
+.prato-rep { display: grid; gap: 6px; } .prato-rep .btn { justify-content: flex-start; text-align: left; font-weight: 600; }
+.jejum-num { font-size: 44px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.jejum-meta { width: 140px; }
+.jejum-barra { height: 12px; border-radius: 6px; background: var(--bg2); overflow: hidden; margin-top: 10px; } .jejum-barra i { display: block; height: 100%; border-radius: 6px; background: var(--acento); }
+.prato-item { width: 100%; text-align: left; background: var(--bg2); color: inherit; } div.prato-item { cursor: default; }
+.prato-item .corpo b, .prato-item .corpo span { display: block; } .prato-hora { width: 44px; flex: none; color: var(--tx2); font-size: 14px; }
+.prato-bar { width: 100%; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; min-height: 28px; }
+.prato-bar > div { position: relative; } .prato-bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--tx); transform: translateX(-2px); }
+.pr-grupo { margin-top: 12px; }
+.pr-topo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pr-topo label:first-child { grid-column: 1 / 3; }
+.pr-item { display: grid; grid-template-columns: minmax(0, 1fr) 108px 48px 40px; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--linha); }
+.pr-item > b { text-align: right; } .pr-item .btn { padding: 10px 0; } .pr-nome .chip { margin: 4px 4px 0 0; white-space: nowrap; padding: 2px 8px; }
+.pr-g { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tx2); } .pr-grupo .pr-g input { padding: 10px 8px; text-align: right; }
+.pr-desc { padding: 12px; margin-top: 10px; border-radius: 12px; background: color-mix(in srgb, var(--alerta) 12%, transparent); } .pr-desc > input { margin-top: 8px; }
+.pr-res { display: grid; gap: 6px; margin-top: 6px; } .pr-res .btn { justify-content: space-between; text-align: left; } .pr-add { margin-top: 10px; }
+@media (min-width: 1100px) { .tela-prato { display: block; max-width: 1080px; columns: 2; column-gap: 20px; } .tela-prato > * { break-inside: avoid; margin: 0 0 20px; } }

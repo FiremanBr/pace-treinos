@@ -1,0 +1,286 @@
+// Aba Prato: registro por fala ou texto, saldo do dia e jejum. As contas ficam em prato.js.
+import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, idadeEm } from './prato.js';
+import { PELO_ID } from './alimentos.js';
+
+const REFS = ['cafe', 'almoco', 'lanche', 'jantar', 'ceia'];
+const COR = { cafe: 'var(--alerta)', almoco: 'var(--acento)', lanche: 'var(--ok)', jantar: 'var(--info)', ceia: 'var(--prova)' };
+const METAS_JEJUM = [0, 12, 13, 14, 15, 16, 18, 20];
+const n0 = (x) => Math.round(x).toLocaleString('pt-BR');
+const n1 = (x) => (Math.round(x * 10) / 10).toLocaleString('pt-BR');
+const SP = { timeZone: 'America/Sao_Paulo' };
+const horaDe = (d) => new Date(d).toLocaleTimeString('pt-BR', { ...SP, hour: '2-digit', minute: '2-digit' });
+const diaDe = (d) => new Date(d).toLocaleDateString('en-CA', SP);
+const isoDe = (dia, hora) => new Date(`${dia}T${hora}:00-03:00`).toISOString();
+const numero = (v) => { const t = String(v ?? '').trim().replace(',', '.'); return t === '' ? NaN : Number(t); };
+
+export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comCarga, abrirSheet, fecharSheet, render, salvarPerfil, $sheet }) {
+  const cfg = () => S.perfil?.prato || {};
+  const refs = () => S.refeicoes || [];
+  const dia = () => S.pratoDia || hoje();
+  const dados = () => ({ atividades: S.atividades, forca: S.forca });
+  const saldo = (d) => saldoDoDia(d, cfg(), refs(), dados());
+  let rev = null, voz = null;
+
+  async function carregar() {
+    const { data, error } = await sb.from('corrida_refeicoes').select('*').gte('data', somarDias(hoje(), -35)).order('comido_em');
+    if (error) throw error;
+    S.refeicoes = (data || []).map((r) => ({ ...r, itens: r.itens || [] }));
+  }
+  async function gravar(fn, msg) { const { error } = await fn; if (error) throw error; await carregar(); render(); if (msg) toast(msg); }
+
+  // ---------- tela ----------
+  function prato(s) {
+    const R = 104, C = 2 * Math.PI * R, passou = s.resta < 0, total = Math.max(s.limite, s.comido, 1);
+    let ini = 0;
+    const partes = REFS.map((k) => ({ k, v: somar(refs().filter((r) => r.data === dia() && r.refeicao === k).flatMap((r) => r.itens)).kcal })).filter((x) => x.v > 0);
+    const arcos = partes.map(({ k, v }) => { const t = v / total * C, o = `<circle cx="150" cy="130" r="${R}" fill="none" stroke="${COR[k]}" stroke-width="16" stroke-dasharray="${Math.max(t - 2, 1)} ${C}" stroke-dashoffset="${-ini}" transform="rotate(-90 150 130)"/>`; ini += t; return o; }).join('');
+    const marcaLim = passou ? (() => { const a = s.limite / s.comido * 2 * Math.PI - Math.PI / 2, p = (r) => `${150 + r * Math.cos(a)} ${130 + r * Math.sin(a)}`; return `<path d="M${p(92)}L${p(118)}" stroke="var(--tx)" stroke-width="3"/>`; })() : '';
+    return `<svg class="prato-svg" viewBox="0 0 300 260" role="img" aria-label="${passou ? `Passou ${n0(-s.resta)} calorias do limite` : `Restam ${n0(s.resta)} de ${n0(s.limite)} calorias`}">
+      <g fill="var(--tx3)"><path d="M10 62v46a9 9 0 0 0 6 8.500V204a4 4 0 0 0 8 0V116.500a9 9 0 0 0 6-8.500V62h-4v38h-4V62h-4v38h-4V62z"/><path d="M276 60c10 8 14 28 14 48 0 12-3 20-7 23v73a4 4 0 0 1-8 0V60z"/></g>
+      <circle cx="150" cy="130" r="${R}" fill="none" stroke="var(--linha)" stroke-width="16"/>${arcos}${marcaLim}
+      <circle cx="150" cy="130" r="88" fill="var(--bg2)"/><circle cx="150" cy="130" r="74" fill="var(--card)" stroke="var(--linha)"/>
+      <text x="150" y="108" class="ps">${passou ? 'passou' : dia() === hoje() ? 'ainda pode' : 'sobraram'}</text><text x="150" y="146" class="pn" ${passou ? 'fill="var(--erro)"' : 'fill="var(--tx)"'}>${n0(Math.abs(s.resta))}</text><text x="150" y="168" class="ps">kcal</text></svg>
+      ${partes.length ? `<div class="prato-leg">${partes.map(({ k, v }) => `<span><i style="background:${COR[k]}"></i>${REFEICOES[k]} <b class="num">${n0(v)}</b></span>`).join('')}</div>` : ''}`;
+  }
+  const treinoPrevisto = (d) => (S.treinos || []).find((t) => t.data === d && ['planejado', 'enviado'].includes(t.status) && t.distancia_m);
+  function cardSaldo(s) {
+    const alvoP = 1.6 * cfg().peso, prev = dia() === hoje() && !S.atividades.some((a) => a.data === hoje()) && treinoPrevisto(hoje());
+    return `<div class="card">${prato(s)}
+      <div class="prato-conta"><div><span>Meta base</span><b class="num">${n0(s.base)}</b></div><i>+</i><div><span>Treino</span><b class="num" style="color:var(--ok)">${n0(s.treino)}</b></div><i>=</i><div><span>Limite</span><b class="num">${n0(s.limite)}</b></div></div>
+      ${prev ? `<p class="pequeno muted" style="margin:10px 0 0">Se fizer o treino de hoje (${n1(prev.distancia_m / 1000)} km), o limite sobe cerca de <b>${n0(prev.distancia_m / 1000 * cfg().peso)}</b> kcal.</p>` : ''}
+      <div class="prato-macros">${[['Proteína', s.p, alvoP], ['Carboidrato', s.c], ['Gordura', s.gord]].map(([r, v, a]) => `<div><span>${r}</span><b class="num">${n0(v)} g</b>${a ? `<span>de ${n0(a)} g</span>` : ''}</div>`).join('')}</div>
+      <details class="prato-como"><summary class="pequeno">De onde vem a meta</summary><p class="pequeno muted">Em repouso, seu corpo gasta cerca de <b>${n0(s.repouso)}</b> kcal por dia (fórmula de Mifflin-St Jeor: ${s.idade} anos, ${n1(cfg().peso)} kg, ${cfg().altura} cm). Com a sua rotina, sem treino, vai a <b>${n0(s.gasto)}</b>.${s.ajuste ? ` Pelo seu objetivo, ${s.ajuste < 0 ? `menos ${n0(-s.ajuste)}` : `mais ${n0(s.ajuste)}`}.` : ''} As calorias do treino entram por cima, no dia em que você treinou.${s.motivo === 'piso' ? ' O Pace não coloca a meta abaixo do gasto em repouso.' : s.motivo ? ' Pelo seu peso ou idade, o Pace não aplica corte de calorias.' : ''}</p>
+        <p class="ref">É uma estimativa: o gasto real pode variar uns 10% ou mais. Se o peso não mudar como o esperado em 3 ou 4 semanas, ajuste o objetivo. Não substitui nutricionista.</p></details></div>`;
+  }
+  function cardRegistro() {
+    const vistos = new Set(), rep = [];
+    for (const r of [...refs()].reverse()) { if (!REFS.includes(r.refeicao) || !r.itens.length) continue; const k = r.itens.map((x) => x.nome).join(', '); if (!vistos.has(k)) { vistos.add(k); rep.push([r.id, k]); } if (rep.length === 4) break; }
+    return `<div class="card"><h2>O que você comeu?</h2>
+      <textarea id="prato-texto" rows="3" placeholder="Fale ou escreva: no café comi 2 ovos e um pão com manteiga; meio-dia, 150 gramas de arroz, uma concha de feijão e um bife">${esc(S.pratoTexto || '')}</textarea>
+      <div id="prato-voz" class="pequeno muted" role="status"></div>
+      <div class="prato-botoes"><button class="btn" id="prato-falar" data-acao="prato-falar">🎤 Falar</button><button class="btn prim" data-acao="prato-ler">Calcular</button></div>
+      ${rep.length ? `<div class="pequeno muted" style="margin:14px 0 6px">Repetir</div><div class="prato-rep">${rep.map(([id, k]) => `<button class="btn peq" data-acao="prato-repetir" data-id="${id}">${esc(k)}</button>`).join('')}</div>` : ''}</div>`;
+  }
+  function textoJejum() {
+    const meta = cfg().jejum ?? 0, j = jejumAtual(refs(), new Date(), meta);
+    if (!j) return { h: '—', t: 'Registre uma refeição ou marque agora o fim dela para começar a contar.', pc: 0 };
+    const quando = `${diaDe(j.desde) === hoje() ? 'hoje' : diaDe(j.desde) === somarDias(hoje(), -1) ? 'ontem' : dataCurta(diaDe(j.desde))}, ${horaDe(j.desde)}`;
+    if (j.semRegistro) return { h: '—', t: `O último registro foi ${quando}. Anote o que comeu depois para a conta valer.`, pc: 0 };
+    return { h: textoHoras(j.horas), t: `Sem comer desde ${quando}.${meta ? (j.falta > 0 ? ` Completa ${meta}h às ${horaDe(j.fim)} (faltam ${textoHoras(j.falta)}).` : ` Meta de ${meta}h cumprida às ${horaDe(j.fim)}.`) : ''}`, pc: meta ? Math.min(100, j.horas / meta * 100) : 0, ok: meta && !j.falta };
+  }
+  function cardJejum() {
+    const j = textoJejum(), meta = cfg().jejum ?? 0, dias = Array.from({ length: 7 }, (_, i) => somarDias(hoje(), i - 6)), h = historicoJejum(refs(), dias, diaDe), com = h.filter((x) => x.horas), topo = Math.max(16, meta, ...com.map((x) => x.horas));
+    const forte = [hoje(), somarDias(hoje(), 1)].map((d) => [d, treinoPrevisto(d)]).find(([, t]) => t && ['tiros', 'limiar', 'longo', 'prova'].includes(t.tipo));
+    return `<div class="card"><h2>Jejum</h2><div class="linha entre"><div class="jejum-num num" id="jejum-h" ${j.ok ? 'style="color:var(--ok)"' : ''}>${j.h}</div>
+        <label class="campo jejum-meta">Meta<select id="jejum-meta">${METAS_JEJUM.map((m) => `<option value="${m}" ${m === meta ? 'selected' : ''}>${m ? `${m} horas` : 'Sem meta'}</option>`).join('')}</select></label></div>
+      ${meta ? `<div class="jejum-barra"><i id="jejum-b" style="width:${j.pc}%"></i></div>` : ''}<p class="pequeno muted" id="jejum-t" style="margin:8px 0 0">${j.t}</p>
+      <div class="prato-botoes"><button class="btn" data-acao="jejum-marcar" data-txt="Fim da refeição">Terminei de comer</button><button class="btn" data-acao="jejum-marcar" data-txt="Início da refeição">Vou comer agora</button></div>
+      ${com.length ? `<h4 class="mes-sub">Últimos 7 dias${com.length > 1 ? ` · média ${textoHoras(com.reduce((s, x) => s + x.horas, 0) / com.length)}` : ''}</h4><div class="mes-barras">${h.map((x) => `<div class="mes-barra"><span>${dataCurta(x.dia).replace(/ \w+$/, '')}</span><div><i style="width:${(x.horas || 0) / topo * 100}%;${meta && x.horas >= meta ? 'background:var(--ok)' : ''}"></i></div><b class="num">${x.horas ? textoHoras(x.horas) : '—'}</b></div>`).join('')}</div>` : ''}
+      ${meta >= 14 && forte ? `<div class="ajuste">${forte[0] === hoje() ? 'Hoje' : 'Amanhã'} tem treino forte (${esc(forte[1].titulo)}). Nesses dias, vale encurtar o jejum e comer antes ou logo depois.</div>` : ''}
+      <p class="ref">O horário das refeições já conta sozinho; os botões são para quando você quer marcar sem anotar a comida. Café, chá e chimarrão sem açúcar e água não quebram o jejum. Tontura, tremor ou fraqueza: coma. Quem usa remédio para diabetes deve falar com o médico antes de jejuar.</p></div>`;
+  }
+  function cardDia(s) {
+    const l = refs().filter((r) => r.data === dia() && r.refeicao !== 'treino').sort((a, b) => a.comido_em < b.comido_em ? -1 : 1);
+    return `<div class="card"><h2>${dia() === hoje() ? 'Hoje' : dataCurta(dia())}</h2><div class="lista">
+      ${l.map((r) => { const m = r.refeicao === 'marca', t = somar(r.itens); return `<button class="item prato-item" data-acao="${m ? 'jejum-apagar' : 'prato-editar'}" data-id="${r.id}"><span class="num prato-hora">${horaDe(r.comido_em)}</span><span class="corpo"><b>${m ? esc(r.texto || 'Horário marcado') : REFEICOES[r.refeicao]}</b><span class="pequeno muted">${m ? 'toque para apagar' : esc(r.itens.map((x) => x.nome).join(', '))}</span></span>${m ? '' : `<b class="num">${n0(t.kcal)}</b>`}</button>`; }).join('')}
+      ${(s?.treinos || []).map((t) => `<div class="item prato-item"><span class="prato-hora">🏃</span><span class="corpo"><b>${esc(t.nome)}</b><span class="pequeno muted">${t.fonte === 'relógio' ? 'calorias do relógio' : t.fonte}</span></span><b class="num" style="color:var(--ok)">+${n0(t.kcal)}</b>${t.id ? `<button class="btn peq" data-acao="prato-apagar" data-id="${t.id}" aria-label="Apagar atividade">✕</button>` : ''}</div>`).join('')}
+      ${!l.length && !s?.treinos.length ? '<div class="vazio">Nada anotado neste dia.</div>' : ''}</div>
+      ${s ? '<div class="acoes"><button class="btn peq" data-acao="prato-atividade">+ Outra atividade física</button></div>' : ''}</div>`;
+  }
+  function cardProjecao(s) {
+    const dias = Array.from({ length: 7 }, (_, i) => ({ dia: somarDias(hoje(), i - 6) })).map((d) => ({ ...d, ...saldo(d.dia) }));
+    const c = costumaDepois(refs(), hoje(), new Date()), t = tendencia(dias.slice(0, 6), refs()), topo = Math.max(...dias.map((d) => Math.max(d.limite, d.comido)), 1);
+    const fim = c.kcal != null ? s.comido + c.kcal : null, dif = fim != null ? s.limite - fim : 0;
+    return `<div class="card"><h2>Projeção</h2>
+      <p style="margin:0 0 6px">${fim == null ? `Com mais ${3 - c.dias} dia(s) bem anotado(s), o Pace passa a prever como o dia deve fechar.` : `No seu costume, o dia fecha perto de <b>${n0(fim)}</b> kcal, ${Math.abs(dif) < 75 ? 'bem no limite' : dif > 0 ? `${n0(dif)} abaixo do limite` : `<b style="color:var(--erro)">${n0(-dif)} acima</b> do limite`}.`}</p>
+      <p class="pequeno muted" style="margin:0">${t.kgSemana == null ? 'A tendência de peso aparece depois de 3 dias completos na semana.' : Math.abs(t.kgSemana) < 0.05 ? `Média dos ${t.dias} dias completos: perto do gasto, peso estável.` : `Média dos ${t.dias} dias completos: ${n0(Math.abs(t.media))} kcal ${t.media < 0 ? 'abaixo' : 'acima'} do gasto por dia. Nesse ritmo, cerca de ${Math.abs(t.kgSemana).toLocaleString('pt-BR')} kg ${t.media < 0 ? 'a menos' : 'a mais'} por semana.`}</p>
+      <h4 class="mes-sub">Comido em 7 dias (o traço é o limite do dia)</h4><div class="mes-barras">${dias.map((d) => `<button class="mes-barra prato-bar" data-acao="prato-dia" data-dia-prato="${d.dia}"><span>${dataCurta(d.dia).replace(/ \w+$/, '')}</span><div><i style="width:${d.comido / topo * 100}%;${d.resta < 0 ? 'background:var(--erro)' : ''}"></i><u style="left:${d.limite / topo * 100}%"></u></div><b class="num">${d.comido ? n0(d.comido) : '—'}</b></button>`).join('')}</div></div>`;
+  }
+  function formDados() {
+    const c = cfg(), op = (o, v) => Object.entries(o).map(([k, [t]]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('');
+    return `<form class="form" id="form-prato"><div class="grade2">
+        <label class="campo">Nascimento<input type="date" name="nasc" required value="${esc(c.nasc || '')}"></label>
+        <label class="campo">Sexo (para a fórmula)<select name="sexo" required><option value="">Escolha</option><option value="m" ${c.sexo === 'm' ? 'selected' : ''}>Masculino</option><option value="f" ${c.sexo === 'f' ? 'selected' : ''}>Feminino</option></select></label>
+        <label class="campo">Peso (kg)<input name="peso" inputmode="decimal" required value="${c.peso ? String(c.peso).replace('.', ',') : ''}"></label>
+        <label class="campo">Altura (cm)<input name="altura" inputmode="numeric" required value="${c.altura || ''}"></label></div>
+      <label class="campo">Seu dia, sem contar o treino<select name="rotina">${op(ROTINAS, c.rotina || 'misto')}</select></label>
+      <label class="campo">Objetivo<select name="objetivo">${op(OBJETIVOS, c.objetivo || 'manter')}</select></label>
+      <button class="btn prim">Salvar</button></form>`;
+  }
+  function tela() {
+    const ok = completo(cfg()), s = ok ? saldo(dia()) : null, h = dia() === hoje();
+    return `<header class="topo"><div><h1>Prato</h1><div class="sub">${h ? 'Hoje' : dataCurta(dia())}</div></div><div class="linha" style="gap:6px">
+        <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${h ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
+    <main class="tela-prato">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
+      ${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}
+      ${cardRegistro()}${h ? cardJejum() : ''}${cardDia(s)}${ok && h ? cardProjecao(s) : ''}
+      <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Por enquanto, só você vê esta aba.</p></main>`;
+  }
+
+  // ---------- conferência ----------
+  function horarioPadrao(ref) {
+    const ult = [...refs()].reverse().find((r) => r.refeicao === ref);
+    return ult ? horaDe(ult.comido_em) : HORA_TIPICA[ref];
+  }
+  function montar(g) {
+    const agora = new Date(), hAgora = horaDe(agora), min = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
+    const refeicao = g.refeicao || refeicaoDaHora(g.hora || (dia() === hoje() ? hAgora : '12:30'));
+    let hora = g.hora || (g.refeicao || dia() !== hoje() ? horarioPadrao(refeicao) : hAgora), data = dia();
+    if (data === hoje() && min(hora) > min(hAgora) + 10) { if (!g.hora && min(hora) - min(hAgora) <= 180) hora = hAgora; else data = somarDias(data, -1); }
+    return { refeicao, data, hora, conferir: !g.hora, itens: g.itens, desconhecidos: g.desconhecidos || [] };
+  }
+  const linhaItem = (x, g, i) => `<div class="pr-item"><div class="pr-nome"><b>${esc(x.nome)}</b>${x.padrao ? '<span class="chip" style="--c:var(--alerta)">porção padrão</span>' : ''}${x.est ? '<span class="chip" style="--c:var(--info)">estimativa</span>' : ''}</div>
+    <label class="pr-g"><input inputmode="decimal" data-pr-g="${g},${i}" value="${String(x.g).replace('.', ',')}" aria-label="Quantidade de ${esc(x.nome)} em gramas ou ml"><span>g/ml</span></label><b class="num" data-pr-k="${g},${i}">${n0(x.kcal)}</b><button type="button" class="btn peq" data-acao="pr-tirar" data-p="${g},${i}" aria-label="Tirar ${esc(x.nome)}">✕</button></div>`;
+  function conferir(topo) {
+    const p = $sheet.querySelector('.painel'), y = topo ? 0 : p?.scrollTop || 0;
+    abrirSheet(`<h3 style="font-size:22px;margin:0">Confira e salve</h3><p class="muted pequeno" style="margin:4px 0 0">Ajuste a quantidade do que não estiver certo.</p>
+      ${rev.grupos.map((g, gi) => `<div class="card pr-grupo"><div class="pr-topo"><label class="campo">Refeição<select data-pr="${gi},refeicao">${REFS.map((k) => `<option value="${k}" ${k === g.refeicao ? 'selected' : ''}>${REFEICOES[k]}</option>`).join('')}</select></label>
+        <label class="campo">Dia<input type="date" data-pr="${gi},data" value="${g.data}" max="${hoje()}"></label><label class="campo">Hora<input type="time" data-pr="${gi},hora" value="${g.hora}"></label></div>
+        ${g.conferir ? '<p class="pequeno" style="margin:6px 0 0;color:var(--alerta)">Você não disse a hora. Confira, porque o jejum conta por ela.</p>' : ''}
+        ${g.itens.map((x, i) => linhaItem(x, gi, i)).join('')}
+        ${g.desconhecidos.map((d, i) => `<div class="pr-desc"><b>Não reconheci “${esc(d.termo)}”</b><div class="pequeno muted">Escolha o alimento mais parecido ou digite as calorias. O Pace lembra na próxima vez.</div><input data-pr-busca="${gi},${i}" placeholder="Buscar alimento" aria-label="Buscar alimento para ${esc(d.termo)}"><div class="pr-res"></div>
+          <div class="linha" style="margin-top:8px"><input inputmode="numeric" data-pr-kcal="${gi},${i}" placeholder="ou total de kcal" aria-label="Calorias de ${esc(d.termo)}"><button type="button" class="btn peq" data-acao="pr-kcal" data-p="${gi},${i}">Usar</button><button type="button" class="btn peq" data-acao="pr-ignorar" data-p="${gi},${i}">Ignorar</button></div></div>`).join('')}
+        <div class="pr-add"><input data-pr-busca="${gi},n" placeholder="+ Adicionar alimento" aria-label="Adicionar alimento"><div class="pr-res"></div></div>
+        <div class="linha entre" style="margin-top:12px"><span class="muted">Total</span><b class="num" style="font-size:20px" data-pr-t="${gi}">${n0(somar(g.itens).kcal)} kcal</b></div></div>`).join('')}
+      <button class="btn prim cheio" style="margin-top:14px" data-acao="pr-salvar">Salvar</button>${rev.id ? `<button class="btn cheio perigo" style="margin-top:8px" data-acao="prato-apagar" data-id="${rev.id}">Apagar refeição</button>` : ''}`);
+    $sheet.querySelector('.painel').scrollTop = y;
+  }
+  const par = (s) => s.split(',').map((x) => (x === 'n' ? x : Number(x)));
+  $sheet.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!rev) return;
+    if (t.dataset.prG) {
+      const [g, i] = par(t.dataset.prG), v = numero(t.value), x = rev.grupos[g].itens[i];
+      if (!(v >= 0 && v <= 5000)) return;
+      const base = x.base ||= { g: x.g || 1, kcal: x.kcal, p: x.p || 0, c: x.c || 0, gord: x.gord || 0 }, f = v / base.g;
+      if (PELO_ID.has(String(x.id))) Object.assign(x, item(x.id, v)); else { x.g = v; for (const k of ['kcal', 'p', 'c', 'gord']) x[k] = Math.round(base[k] * f * 10) / 10; }
+      delete x.padrao; x.base = base;
+      $sheet.querySelector(`[data-pr-k="${g},${i}"]`).textContent = n0(x.kcal); $sheet.querySelector(`[data-pr-t="${g}"]`).textContent = `${n0(somar(rev.grupos[g].itens).kcal)} kcal`;
+    } else if (t.dataset.pr) { const [g, k] = t.dataset.pr.split(','); if (t.value) { rev.grupos[g][k] = t.value; if (k === 'hora') rev.grupos[g].conferir = false; } } else if (t.dataset.prBusca) {
+      t.parentElement.querySelector('.pr-res').innerHTML = buscarAlimento(t.value, 6).map((a) => `<button type="button" class="btn peq" data-acao="pr-usar" data-p="${t.dataset.prBusca}" data-al="${a.id}">${esc(a.nome)} <span class="muted">${n0(a.k)} kcal/100 g</span></button>`).join('') || (t.value.trim() ? '<span class="pequeno muted">Nada parecido na tabela.</span>' : '');
+    }
+  });
+  $sheet.addEventListener('submit', (e) => {
+    if (e.target.id === 'form-prato') enviarDados(e);
+    if (e.target.id === 'form-ativ') {
+      e.preventDefault(); const f = e.target;
+      comCarga(f.querySelector('button'), async () => {
+        const min = numero(f.min.value), rel = numero(f.kcal.value), kcal = rel > 0 ? Math.round(rel) : kcalAtividade(f.tipo.value, min, cfg().peso);
+        if (!(kcal > 0 && kcal <= 8000)) throw new Error('Informe os minutos ou as calorias do relógio.');
+        await gravar(sb.from('corrida_refeicoes').insert({ user_id: S.sessao.user.id, data: dia(), refeicao: 'treino', comido_em: isoDe(dia(), '12:00'), itens: [], kcal, texto: `${ATIVIDADES[f.tipo.value][0]}${min > 0 ? ` · ${n0(min)} min` : ''}` }), `+${n0(kcal)} kcal no limite do dia.`);
+        fecharSheet();
+      });
+    }
+  });
+  function enviarDados(e) {
+    e.preventDefault(); const f = e.target;
+    comCarga(f.querySelector('button.prim'), async () => {
+      const peso = numero(f.peso.value); let altura = numero(f.altura.value); if (altura < 3) altura = Math.round(altura * 100);
+      if (!(peso >= 30 && peso <= 300)) throw new Error('Confira o peso.');
+      if (!(altura >= 120 && altura <= 230)) throw new Error('Confira a altura, em centímetros.');
+      const id = idadeEm(f.nasc.value, hoje()); if (!(id >= 14 && id <= 100)) throw new Error('Confira a data de nascimento.');
+      const novo = { ...cfg(), nasc: f.nasc.value, sexo: f.sexo.value, peso, altura: Math.round(altura), rotina: f.rotina.value, objetivo: f.objetivo.value };
+      await salvarPerfil({ prato: novo }, `Meta base: ${n0(metaBase(novo, hoje()).base)} kcal, mais o que gastar no treino.`); fecharSheet();
+    });
+  }
+
+  // ---------- fala ----------
+  function pararVoz() { if (voz) { const v = voz; voz = null; try { v.rec.stop(); } catch (_) { /* já parou */ } } pintarVoz(''); }
+  function pintarVoz(msg) {
+    const b = document.getElementById('prato-falar'), m = document.getElementById('prato-voz');
+    if (b) { b.textContent = voz ? '■ Parar' : '🎤 Falar'; b.classList.toggle('gravando', !!voz); }
+    if (m) m.textContent = msg;
+  }
+  function escrever(t) { S.pratoTexto = t; const c = document.getElementById('prato-texto'); if (c) { c.value = t; c.scrollTop = c.scrollHeight; } }
+  function falar() {
+    if (voz) return pararVoz();
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition, teclado = (m) => { voz = null; pintarVoz(m); document.getElementById('prato-texto')?.focus(); };
+    if (!Rec) return teclado('Toque no microfone do teclado do celular e fale.');
+    const v = voz = { rec: null, base: (S.pratoTexto || '').trim(), erro: null };
+    const ouvir = () => {
+      const rec = v.rec = new Rec(); rec.lang = 'pt-BR'; rec.interimResults = true; rec.continuous = false; let atual = '';
+      rec.onresult = (e) => { if (voz !== v && !atual) return; atual = [...e.results].map((x) => x[0].transcript).join(' ').trim(); escrever([v.base, atual].filter(Boolean).join(', ')); };
+      rec.onerror = (e) => { v.erro = e.error; };
+      // o navegador para sozinho nas pausas: continua ouvindo até a pessoa tocar em Parar
+      rec.onend = () => {
+        if (atual) v.base = [v.base, atual].filter(Boolean).join(', ');
+        if (voz !== v) return;
+        if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network', 'language-not-supported'].includes(v.erro)) return teclado(v.erro === 'not-allowed' ? 'O microfone está bloqueado para este site. Libere nas configurações ou use o microfone do teclado.' : 'A fala não funcionou aqui. Use o microfone do teclado do celular.');
+        if (!atual) { voz = null; return pintarVoz(v.base ? 'Pronto. Confira o texto e toque em Calcular.' : 'Não ouvi nada. Toque em Falar para tentar de novo.'); }
+        ouvir();
+      };
+      rec.start();
+    };
+    try { ouvir(); pintarVoz('Ouvindo… diga a refeição, a quantidade e a hora.'); } catch (_) { teclado('Use o microfone do teclado do celular.'); }
+  }
+
+  // ---------- ações ----------
+  function acao(nome, el) {
+    if (nome === 'prato-falar') { falar(); return true; }
+    if (nome === 'prato-dia') { pararVoz(); S.pratoDia = el.dataset.diaPrato >= hoje() ? null : el.dataset.diaPrato; render(); return true; }
+    if (nome === 'prato-dados') { abrirSheet(`<h3 style="font-size:22px;margin:0 0 12px">Meus dados</h3>${formDados()}`); return true; }
+    if (nome === 'prato-ler') {
+      pararVoz(); const t = (document.getElementById('prato-texto')?.value || '').trim(); S.pratoTexto = t;
+      if (!t) { toast('Fale ou escreva o que você comeu.', true); return true; }
+      const g = lerRefeicoes(t, { apelidos: cfg().apelidos });
+      if (!g.length) { toast('Não achei nenhum alimento. Diga, por exemplo: 2 ovos e um pão.', true); return true; }
+      rev = { texto: t, grupos: g.map(montar), novos: {} }; conferir(true); return true;
+    }
+    if (nome === 'prato-repetir' || nome === 'prato-editar') {
+      const r = refs().find((x) => String(x.id) === el.dataset.id); if (!r) return true;
+      const itens = r.itens.map((x) => ({ ...x }));
+      rev = nome === 'prato-editar' ? { id: r.id, texto: r.texto, novos: {}, grupos: [{ refeicao: r.refeicao, data: r.data, hora: horaDe(r.comido_em), itens, desconhecidos: [] }] } : { texto: null, novos: {}, grupos: [montar({ refeicao: dia() === hoje() ? null : r.refeicao, hora: null, itens })] };
+      conferir(true); return true;
+    }
+    if (nome === 'pr-tirar') { const [g, i] = par(el.dataset.p); rev.grupos[g].itens.splice(i, 1); conferir(); return true; }
+    if (nome === 'pr-ignorar') { const [g, i] = par(el.dataset.p); rev.grupos[g].desconhecidos.splice(i, 1); conferir(); return true; }
+    if (nome === 'pr-usar') {
+      const [g, i] = par(el.dataset.p), a = PELO_ID.get(el.dataset.al), G = rev.grupos[g], d = i === 'n' ? null : G.desconhecidos[i];
+      G.itens.push(item(a.id, d?.peso || a.porcao * (d?.q || 1), d?.peso ? {} : { padrao: true }));
+      if (d) { rev.novos[d.termo] = { id: a.id }; G.desconhecidos.splice(i, 1); }
+      conferir(); return true;
+    }
+    if (nome === 'pr-kcal') {
+      const [g, i] = par(el.dataset.p), G = rev.grupos[g], d = G.desconhecidos[i], k = Math.round(numero($sheet.querySelector(`[data-pr-kcal="${g},${i}"]`).value));
+      if (!(k >= 0 && k <= 5000)) { toast('Digite as calorias.', true); return true; }
+      const x = { id: 'meu', nome: d.termo.charAt(0).toUpperCase() + d.termo.slice(1), g: d.peso || 100 * (d.q || 1), kcal: k, p: 0, c: 0, gord: 0 };
+      const q = d.peso ? 1 : d.q || 1; rev.novos[d.termo] = { ...x, g: x.g / q, kcal: Math.round(k / q) }; G.itens.push(x); G.desconhecidos.splice(i, 1); conferir(); return true;
+    }
+    if (nome === 'pr-salvar') {
+      comCarga(el, async () => {
+        if (rev.grupos.some((g) => g.desconhecidos.length)) throw new Error('Resolva ou ignore o que não foi reconhecido.');
+        const l = rev.grupos.filter((g) => g.itens.length).map((g) => { const itens = g.itens.map(({ base, padrao, ...x }) => x), em = isoDe(g.data, g.hora); if (Date.parse(em) > Date.now() + 15 * 60000) throw new Error('O horário ainda não chegou. Confira a hora ou o dia.'); return { data: g.data, refeicao: g.refeicao, comido_em: em, itens, kcal: Math.round(somar(itens).kcal), texto: rev.texto }; });
+        if (!l.length) throw new Error('Não sobrou nenhum alimento.');
+        const uid = S.sessao.user.id;
+        const { error } = rev.id ? await sb.from('corrida_refeicoes').update(l[0]).eq('id', rev.id).eq('user_id', uid) : await sb.from('corrida_refeicoes').insert(l.map((x) => ({ ...x, user_id: uid })));
+        if (error) throw error;
+        if (!rev.id && rev.texto) S.pratoTexto = '';
+        const novos = rev.novos; rev = null; await carregar();
+        if (Object.keys(novos).length) { const { data } = await sb.from('corrida_perfil').update({ prato: { ...cfg(), apelidos: { ...cfg().apelidos, ...novos } } }).eq('user_id', uid).select().single(); if (data) S.perfil = data; }
+        fecharSheet(); render(); toast(`Salvo: ${n0(l.reduce((s, x) => s + x.kcal, 0))} kcal.`);
+      }); return true;
+    }
+    if (nome === 'prato-apagar' || nome === 'jejum-apagar') {
+      if (!confirm('Apagar este registro?')) return true;
+      comCarga(el, async () => { await gravar(sb.from('corrida_refeicoes').delete().eq('id', el.dataset.id).eq('user_id', S.sessao.user.id), 'Apagado.'); rev = null; fecharSheet(); }); return true;
+    }
+    if (nome === 'jejum-marcar') { comCarga(el, () => gravar(sb.from('corrida_refeicoes').insert({ user_id: S.sessao.user.id, data: hoje(), refeicao: 'marca', comido_em: new Date().toISOString(), itens: [], kcal: 0, texto: el.dataset.txt }), `${el.dataset.txt} marcado às ${horaDe(new Date())}.`)); return true; }
+    if (nome === 'prato-atividade') {
+      abrirSheet(`<h3 style="font-size:22px;margin:0">Outra atividade física</h3><p class="muted pequeno">As corridas sincronizadas e a força do Pace já entram sozinhas. Anote aqui só o resto.</p>
+        <form class="form" id="form-ativ"><label class="campo">Atividade<select name="tipo">${Object.entries(ATIVIDADES).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+        <div class="grade2"><label class="campo">Minutos<input name="min" inputmode="numeric"></label><label class="campo">Calorias do relógio (se tiver)<input name="kcal" inputmode="numeric"></label></div><button class="btn prim">Somar ao dia</button></form>`); return true;
+    }
+    return false;
+  }
+  function aoRenderizar() {
+    document.getElementById('prato-texto')?.addEventListener('input', (e) => { S.pratoTexto = e.target.value; });
+    document.querySelector('.tela-prato #form-prato')?.addEventListener('submit', enviarDados);
+    document.getElementById('jejum-meta')?.addEventListener('change', (e) => comCarga(null, () => salvarPerfil({ prato: { ...cfg(), jejum: Number(e.target.value) } }, 'Meta de jejum salva.')));
+    if (voz) pintarVoz('Ouvindo…');
+  }
+  setInterval(() => {
+    const h = document.getElementById('jejum-h'); if (!h) return;
+    const j = textoJejum(), b = document.getElementById('jejum-b'); h.textContent = j.h; h.style.color = j.ok ? 'var(--ok)' : ''; document.getElementById('jejum-t').textContent = j.t; if (b) b.style.width = `${j.pc}%`;
+  }, 20000);
+  return { tela, carregar, acao, aoRenderizar, parar: pararVoz };
+}

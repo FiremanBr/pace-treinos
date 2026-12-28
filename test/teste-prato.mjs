@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { ALIMENTOS, PELO_ID } from '../docs/alimentos.js';
+import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum } from '../docs/prato.js';
+const ler = (t, o = {}) => lerRefeicoes(t, { agora: new Date(2027, 0, 10, 14, 0), ...o });
+const curto = (t, o) => ler(t, o).map((g) => [g.refeicao, g.hora, g.itens.map((x) => `${x.nome} ${x.g}`)]);
+
+// tabela
+assert.equal(PELO_ID.size, ALIMENTOS.length);
+for (const a of ALIMENTOS) for (const k of ['k', 'p', 'c', 'g', 'porcao']) assert.ok(Number.isFinite(a[k]) && a[k] >= 0, a.nome);
+assert.equal(PELO_ID.get('3').k, 128); // arroz tipo 1 cozido, TACO
+
+// várias refeições numa fala só
+assert.deepEqual(curto('No café comi dois ovos e um pão francês com manteiga. No almoço, 150 gramas de arroz, uma concha de feijão e um filé de frango.'),
+  [['cafe', null, ['Ovo cozido 90', 'Pão francês 50', 'Manteiga 8']], ['almoco', null, ['Arroz branco 150', 'Feijão 140', 'Peito de frango grelhado 100']]]);
+assert.deepEqual(curto('dois ovos no café da manhã e arroz com feijão no almoço').map((x) => x[0]), ['cafe', 'almoco']);
+assert.deepEqual(curto('às 8 e meia comi 2 ovos e ao meio-dia almocei cento e cinquenta gramas de arroz').map((x) => [x[1], x[2][0]]), [['08:30', 'Ovo cozido 90'], ['12:00', 'Arroz branco 150']]);
+// hora, unidade e quantidade
+assert.equal(ler('jantei às 8 duas fatias de pizza')[0].hora, '20:00');
+assert.equal(ler('comi uma banana há 2 horas')[0].hora, '12:00');
+assert.deepEqual(curto('uma latinha de coca zero')[0][2], ['Refrigerante zero 350']);
+assert.deepEqual(curto('uma xícara de café com 2 colheres de chá de açúcar')[0][2], ['Café sem açúcar 150', 'Açúcar 10']);
+assert.deepEqual(curto('um pão e meio com queijo')[0][2][0], 'Pão francês 75');
+assert.deepEqual(curto('um pão e meia maçã')[0][2], ['Pão francês 50', 'Maçã 75']);
+assert.deepEqual(curto('arroz 200 gramas')[0][2], ['Arroz branco 200']);
+assert.deepEqual(curto('café sem açúcar')[0][2], ['Café sem açúcar 50']);
+assert.deepEqual(ler('não comi nada'), []);
+assert.deepEqual(ler(''), []);
+assert.equal(ler('2 pedaços de xablau')[0].desconhecidos[0].termo, 'xablau');
+assert.equal(ler('xablau', { apelidos: { xablau: { id: '3' } } })[0].itens[0].nome, 'Arroz branco');
+assert.equal(ler('2 xablau', { apelidos: { xablau: { id: 'meu', nome: 'Xablau', g: 100, kcal: 200, p: 0, c: 0, gord: 0 } } })[0].itens[0].kcal, 400);
+assert.equal(buscarAlimento('arroz')[0].nome.startsWith('Arroz'), true);
+
+// gasto: Mifflin-St Jeor conferido à mão: 700 + 1093,75 - 200 + 5 = 1598,75
+const cfg = { sexo: 'm', nasc: '1987-01-01', altura: 175, peso: 70, rotina: 'sentado', objetivo: 'manter' }, D = '2027-01-10';
+assert.equal(idadeEm('1987-01-11', D), 39);
+assert.deepEqual([metaBase(cfg, D).repouso, metaBase(cfg, D).base], [1599, 1919]); // 1598,75 × 1,2 = 1918,5
+assert.equal(metaBase({ ...cfg, objetivo: 'moderado' }, D).base, 1599); // não desce do repouso
+assert.equal(metaBase({ ...cfg, peso: 52, objetivo: 'leve' }, D).motivo, 'imc');
+// treino soma ao limite, o valor do relógio inteiro
+const R = (data, h, refeicao, itens, x = {}) => ({ id: data + h, data, refeicao, comido_em: `${data}T${h}:00-03:00`, itens, ...x });
+const s = saldoDoDia(D, cfg, [R(D, '08:00', 'cafe', [item('3', 100)]), R(D, '12:00', 'treino', [], { kcal: 100, texto: 'Bike' })], { atividades: [{ data: D, nome: 'Longão', distancia_m: 12000, extras: { calorias: 800 } }], forca: [] });
+assert.deepEqual([s.treino, s.limite, s.comido, s.resta], [900, 1919 + 900, 128, 1919 + 900 - 128]);
+assert.equal(treinosDoDia(D, { atividades: [{ data: D, distancia_m: 10000, extras: null }], peso: 70 })[0].kcal, 700);
+
+// projeção e tendência
+const passado = ['07', '08', '09'].flatMap((d) => [R(`2027-01-${d}`, '08:00', 'cafe', [{ id: '3', kcal: 600 }]), R(`2027-01-${d}`, '20:00', 'jantar', [{ id: '3', kcal: 900 }])]);
+assert.equal(costumaDepois(passado, D, new Date(`${D}T14:00:00-03:00`)).kcal, 900);
+assert.equal(costumaDepois(passado.slice(2), D, new Date()).kcal, null);
+const td = tendencia(['07', '08', '09'].map((d) => ({ dia: `2027-01-${d}`, comido: 1500, gastoTotal: 2050 })), passado);
+assert.deepEqual([td.media, td.kgSemana], [-550, -0.5]);
+
+// jejum
+const f = [R('2027-01-09', '20:00', 'jantar', [item('3', 100)]), R(D, '08:00', 'cafe', [item('471', 50)]), R(D, '12:30', 'almoco', [item('3', 100)])];
+assert.equal(quebraJejum(f[1]), false);
+const j = jejumAtual(f.slice(0, 2), new Date(`${D}T11:00:00-03:00`), 16);
+assert.deepEqual([j.horas, j.falta], [15, 1]);
+assert.equal(historicoJejum(f, [D], (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }))[0].horas, 16.5);
+assert.equal(jejumAtual([], new Date(), 16), null);
+assert.equal(jejumAtual(f.slice(0, 1), new Date('2027-01-12T11:00:00-03:00'), 16).semRegistro, true);
+assert.equal(textoHoras(16.5), '16h30');
+console.log('OK: prato e jejum');

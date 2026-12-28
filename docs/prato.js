@@ -1,0 +1,304 @@
+// Prato: lê o que a pessoa contou (fala ou texto), soma as calorias, calcula o saldo do dia e o jejum.
+// Só contas, sem tela e sem rede. Teste: node test/teste-prato.mjs
+import { ALIMENTOS, PELO_ID } from './alimentos.js';
+
+export const REFEICOES = { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Lanche', jantar: 'Jantar', ceia: 'Ceia', marca: 'Marcação de horário' };
+export const HORA_TIPICA = { cafe: '08:00', almoco: '12:30', lanche: '16:00', jantar: '20:00', ceia: '22:30' };
+
+// ---------- leitura do texto ----------
+const semAcento = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const RADICAL = { paes: 'pao', maes: 'mae', gas: 'gas', arroz: 'arroz', mais: 'mais', tres: 'tres', nozes: 'noz', colheres: 'colher', acai: 'acai', pasteis: 'pastel', mes: 'mes', as: 'as', capuccinos: 'capuccino', japones: 'japones' };
+export function radical(t) {
+  if (RADICAL[t]) return RADICAL[t];
+  if (t.length < 4 || !t.endsWith('s')) return t;
+  if (/(oes|aes)$/.test(t)) return t.slice(0, -3) + 'ao';
+  if (/eis$/.test(t)) return t.slice(0, -3) + 'el';
+  if (/[ao]is$/.test(t) && t.length > 4) return t.slice(0, -2) + 'l';
+  if (/[rz]es$/.test(t) && t.length > 4) return t.slice(0, -2);
+  if (/ss$/.test(t)) return t;
+  return t.slice(0, -1);
+}
+const chave = (s) => semAcento(s).replace(/[^a-z0-9%]+/g, ' ').trim().split(' ').map(radical).join(' ');
+const FALADOS = new Map();
+for (const a of ALIMENTOS) for (const n of a.ap) FALADOS.set(chave(n), a.id);
+for (const a of ALIMENTOS) if (!FALADOS.has(chave(a.nome))) FALADOS.set(chave(a.nome), a.id);
+
+const NUM = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
+  vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, duzentos: 200, duzentas: 200, trezentos: 300, trezentas: 300, quatrocentos: 400, quatrocentas: 400, quinhentos: 500, quinhentas: 500, seiscentos: 600, seiscentas: 600, setecentos: 700, oitocentos: 800, novecentos: 900, mil: 1000 };
+function numerosEmDigitos(txt) {
+  const p = txt.split(' '), out = [];
+  for (let i = 0; i < p.length; i++) {
+    if (NUM[p[i]] === undefined) { out.push(p[i]); continue; }
+    let v = NUM[p[i]], ordem = v >= 100 ? 100 : v >= 20 ? 10 : 1;
+    while (p[i + 1] === 'e' && NUM[p[i + 2]] > 0) {
+      const n = NUM[p[i + 2]], o = n >= 100 ? 100 : n >= 20 ? 10 : 1;
+      if (o >= ordem || (ordem === 100 && v % 100)) break;
+      v += n; ordem = o; i += 2;
+    }
+    out.push(String(v));
+  }
+  return out.join(' ');
+}
+const hm = (h, m) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+const minutos = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+
+// devolve o texto com marcas: @refeicao, #HH:MM (|p = a pessoa disse manhã/tarde/noite)
+function preparar(texto, agora) {
+  let s = ' ' + semAcento(texto).replace(/(\d)[.,](\d)/g, '$1_$2').replace(/(\d)\s*\/\s*(\d)/g, (_, a, b) => String(a / b).replace('.', '_')).replace(/[;.!?\n]/g, ' , ').replace(/,/g, ' , ').replace(/[^a-z0-9_:,%]+/g, ' ').replace(/:(?!\d)|(?<!\d):/g, ' , ')
+    .replace(/(\d)(kg|g|gr|ml|l)\b/g, '$1 $2').replace(/\s+/g, ' ').trim() + ' ';
+  s = ' ' + numerosEmDigitos(s.trim()) + ' ';
+  const marca = (h, m, per) => {
+    h = Number(h); m = m === 'meia' ? 30 : Number(m || 0);
+    if (h > 24 || m > 59) return null;
+    if (per && /tarde|noite/.test(per) && h < 12) h += 12;
+    return ` #${hm(h % 24, m)}${per ? '|p' : ''} `;
+  };
+  const atras = (n, min) => { const d = new Date(agora.getTime() - n * (min ? 1 : 60) * 60000); return ` #${hm(d.getHours(), d.getMinutes())}|p `; };
+  const N = (x) => Number(String(x).replace('_', '.'));
+  s = s.replace(/ (?:ha|faz) (\d[\d_]*) (horas?|minutos?)(?: atras)? /g, (_, n, u) => atras(N(n), u[0] === 'm')).replace(/ (\d[\d_]*) (horas?|minutos?) atras /g, (_, n, u) => atras(N(n), u[0] === 'm'))
+    .replace(/ (?:agora ha pouco|agora mesmo|agora pouco|agora) /g, atras(0, true))
+    .replace(/ (?:ao |a |por volta do |perto do )?meio dia( e meia)? /g, (_, m) => ` #12:${m ? '30' : '00'}|p `).replace(/ (?:a )?meia noite( e meia)? /g, (_, m) => ` #00:${m ? '30' : '00'}|p `);
+  const PER = '(?: (?:d[ae]|a) (manha|tarde|noite|madrugada))?', PRE = '(?:as |a |pelas |la pelas |umas |por volta das |perto das )?';
+  s = s.replace(new RegExp(` ${PRE}(\\d{1,2}) ?(?::|h) ?(\\d{2}) ?(?:h|horas|min|minutos)?${PER}(?= )`, 'g'), (t, h, m, p) => marca(h, m, p) ?? t)
+    .replace(new RegExp(` ${PRE}(\\d{1,2}) ?(?:h|horas?)(?: e (\\d{2}|meia))?${PER}(?= )`, 'g'), (t, h, m, p) => marca(h, m, p) ?? t)
+    .replace(new RegExp(` ${PRE}(\\d{1,2})(?: e (\\d{2}|meia))? (?:d[ae]) (manha|tarde|noite|madrugada)(?= )`, 'g'), (t, h, m, p) => marca(h, m, p) ?? t)
+    .replace(/ (?:as|pelas|la pelas|por volta das) (\d{1,2})(?: e (\d{2}|meia))?(?= )(?! (?:gramas?|g|ml|fatias?|colher|colheres|copos?|unidades?) )/g, (t, h, m) => marca(h, m) ?? t);
+  const PREP = '(?:de |do |no |na |pro |pra |para o |para a |depois do |depois da |a )?';
+  const M = (re, id) => { s = s.replace(new RegExp(` ${re}(?= )`, 'g'), ` @${id}`); };
+  M(`${PREP}cafe da manha`, 'cafe'); M(`${PREP}desjejum`, 'cafe'); M(`${PREP}(?:lanche|cafe) da tarde`, 'lanche'); M(`${PREP}lanche da manha`, 'lanche'); M(`${PREP}lanche da noite`, 'ceia');
+  M('(?:no|pro|para o) cafe(?! (?:com|preto|puro) )', 'cafe'); M(`${PREP}(?:almoco|almocei|almocar)`, 'almoco'); M(`${PREP}(?:jantar|janta|jantei)`, 'jantar'); M(`${PREP}ceia`, 'ceia'); M('antes de dormir', 'ceia');
+  M('(?:no|de|pro) lanche', 'lanche'); M('(?:lanchei|lanche)', 'lanche'); M('(?:durante a|pela|a|de|na) tarde(?: toda| inteira)?', 'lanche'); M('(?:pela|de|a|na) noite', 'jantar'); M('(?:pela|de) manha', 'cafe');
+  return s.trim().split(/\s+/).filter(Boolean);
+}
+
+const PESO = { g: 1, gr: 1, grama: 1, kg: 1000, quilo: 1000, kilo: 1000, ml: 1, mililitro: 1, l: 1000, litro: 1000 };
+// unidade falada -> [medida do IBGE, gramas quando o alimento não tem a medida (null = porção padrão)]
+const MEDIDA = { concha: ['concha', 100], escumadeira: ['escumadeira', 80], prato: ['prato_fundo', null, 200], pratinho: ['prato_de_sobremesa', null], copo: ['copo_medio', 200], copinho: ['copo_de_cafezinho', 80], xicara: ['', 150], caneca: ['caneca', 300],
+  fatia: ['fatia', null], pedaco: ['pedaco', null], pedacinho: ['', null, 0, 0.5], porcao: ['', null], unidade: ['unidade', null], file: ['file', null], bife: ['bife', null], posta: ['', null], gomo: ['gomo', null], folha: ['folha', 8], rodela: ['rodela', 10], ramo: ['ramo', 10],
+  lata: ['lata_350ml', null], latinha: ['lata_350ml', null], garrafa: ['garrafa_600ml', 600], garrafinha: ['', 500], taca: ['', 150], dose: ['', 50], scoop: ['', 30], medidor: ['', 30], punhado: ['punhado', 30], mao: ['punhado', 30], pote: ['', 170], potinho: ['', 100], pegador: ['', 110], sache: ['', null], pacote: ['', null],
+  barra: ['', null], barrinha: ['', null], tigela: ['', 300], cuia: ['', 300], bola: ['', 60], fio: ['', 8], cacho: ['cacho', null], espeto: ['', 80], marmita: ['', null, 0, 1] };
+const COLHER = { sopa: ['colher_de_sopa', 15], sobremesa: ['colher_de_sobremesa', 10], cha: ['colher_de_cha', 5], cafe: ['colher_de_cafe', 2], servir: ['colher_de_arroz', 45] };
+const EXTRA = { e8: { unidade: 880, fatia: 110 }, e13: { unidade: 25, fatia: 25 }, 53: { fatia: 15 }, 16: { fatia: 60 }, 17: { fatia: 60 }, 18: { fatia: 60 }, 277: { lata_350ml: 120, unidade: 120 }, 319: { lata_350ml: 84 }, 495: { unidade: 25, barra: 90 }, 498: { barra: 90 }, 8: { unidade: 6 }, 9: { unidade: 13 }, 13: { unidade: 7 }, 45: { lata_350ml: 170 }, 588: { unidade: 2.5 }, 589: { unidade: 4 }, 558: { unidade: 1 }, 587: { unidade: 1.2 }, 521: { unidade: 4 }, 395: { unidade: 10 }, 401: { unidade: 100 }, e34: { unidade: 25 }, e54: { unidade: 0.5 }, e55: { unidade: 8 } };
+const IGNORAR = new Set(('de do da dos das o a os as um uns umas comi comemos comendo comer tomei tomar tomando bebi beber ingeri foi foram era que eu ai dai entao tambem depois mais so apenas no na nos nas ao pro pra para por hoje ontem ali la bem tipo assim ne mesmo minha meu junto dentro cima inteiro inteira toda todo tudo cheia cheio rasa raso '
+  + 'grelhado grelhada assado assada cozido cozida refogado refogada caseiro caseira gostoso gostosa simples normal natural fresco fresca quente gelado gelada magro magra light temperado temperada picado picada fatiado fatiada feito feita passado passada frito frita puro pura branco branca integral pequeno pequena medio media grande caprichado caprichada '
+  + 'meio meia cerca aproximadamente mais ou menos acho comecei terminei teve tinha estava estou fiz peguei pedi acompanhado acompanhada sopa sobremesa cha servir bastante muito muita pouco pouquinho pouca algum alguma alguns algumas outro outra fui quebrei jejum hora horas tarde noite manha durante nao nada ja pos treino pre antes corrida correr refeicao mim dia vez vezes copo').split(' ').map(radical));
+const TAMANHO = { pequeno: 0.75, pequena: 0.75, grande: 1.3, caprichado: 1.4, caprichada: 1.4 };
+const VAGO = { pouco: 0.5, pouquinho: 0.4, pouca: 0.5, bastante: 1.5, muito: 1.5, muita: 1.5 };
+
+export function item(id, g, extra = {}) {
+  const a = PELO_ID.get(String(id)), q = Math.round(g * 10) / 10, f = q / 100, r = (x) => Math.round(x * f * 10) / 10;
+  return { id: a.id, nome: a.nome, g: q, kcal: Math.round(a.k * f), p: r(a.p), c: r(a.c), gord: r(a.g), ...(a.est ? { est: true } : {}), ...extra };
+}
+const pesoDe = (a, med) => a.med[med] ?? EXTRA[a.id]?.[med];
+function gramas(a, q, un, mult) {
+  if (un?.peso) return [q * un.peso, false];
+  const n = q ?? 1;
+  if (!un) {
+    if (q == null) return [a.porcao * mult, true];
+    const u = EXTRA[a.id]?.unidade ?? a.med.unidade ?? a.porcao;
+    return [n * u * mult, false];
+  }
+  const [med, geral, minimo = 0, fator = 1] = un.m;
+  let base = (med && (EXTRA[a.id]?.[un.nome] ?? pesoDe(a, med))) || EXTRA[a.id]?.[un.nome] || geral || Math.max(a.porcao, minimo);
+  return [n * base * fator * mult, false];
+}
+
+function lerItens(tokens, apelidos) {
+  const grupos = [];
+  let g = { hora: null, dito: false, itens: [], desconhecidos: [] }, pend = {}, resto = [], negar = false, ultimo = null, sep = true;
+  const temItem = () => g.itens.length || g.desconhecidos.length;
+  const soltar = () => { if (resto.length) { g.desconhecidos.push({ termo: resto.join(' '), q: pend.q ?? null, peso: pend.un?.peso ? pend.q * pend.un.peso : null }); pend = {}; ultimo = null; } resto = []; };
+  const achar = (i) => {
+    for (let n = Math.min(6, tokens.length - i); n > 0; n--) {
+      const c = tokens.slice(i, i + n).map(radical).join(' ');
+      if (apelidos.has(c)) return { n, ap: apelidos.get(c) };
+      if (FALADOS.has(c)) return { n, id: FALADOS.get(c) };
+    }
+    return null;
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i], r = radical(t);
+    if (t[0] === '#') {
+      soltar();
+      const depois = tokens.slice(i + 1).some((x, k) => achar(i + 1 + k));
+      if (temItem() && (g.hora || depois)) { grupos.push(g); g = { hora: null, dito: false, itens: [], desconhecidos: [] }; }
+      g.hora = t.slice(1, 6); g.dito = t.endsWith('|p'); pend = {}; ultimo = null; sep = true; continue;
+    }
+    if (t === ',' || t === 'e' || t === 'com' || t === 'mais') { 
+      // "um pão e meio" (mas não "um pão e meia maçã")
+      if (t === 'e' && ultimo && !sep && /^mei[ao]$/.test(tokens[i + 1] || '') && !achar(i + 2) && !MEDIDA[radical(tokens[i + 2] || '')] && radical(tokens[i + 2] || '') !== 'duzia') { for (const k of ['g', 'kcal', 'p', 'c', 'gord']) ultimo[k] = Math.round(ultimo[k] * 15) / 10; ultimo.kcal = Math.round(ultimo.kcal); delete ultimo.padrao; i++; continue; }
+      if (t === 'e' && pend.q != null && /^mei[ao]$/.test(tokens[i + 1] || '')) { pend.q += 0.5; i++; continue; }
+      soltar(); if (t === ',' || t === 'com') negar = false; sep = true; continue;
+    }
+    if (t === 'sem') { soltar(); negar = true; continue; }
+    if (/^\d/.test(t)) {
+      const q = Number(t.replace('_', '.')), un = radical(tokens[i + 1] || '');
+      // "arroz 150 gramas": o peso veio depois do alimento
+      if (PESO[un] && ultimo?.padrao && !sep && !resto.length && tokens[i + 2] !== 'de') { const novo = item(ultimo.id, q * PESO[un]); delete ultimo.padrao; Object.assign(ultimo, novo); i++; continue; }
+      soltar(); pend = { q, mult: 1 }; continue;
+    }
+    if (/^mei[ao]$/.test(t)) { if (radical(tokens[i + 1] || '') === 'duzia') { pend = { q: 6 }; i++; } else if (pend.un) pend.q = (pend.q ?? 1) + 0.5; else pend = { q: 0.5 }; continue; }
+    if (t === 'metade') { pend = { q: 0.5 }; continue; }
+    if (r === 'duzia') { pend.q = (pend.q ?? 1) * 12; continue; }
+    const a = achar(i);
+    // unidade: "2 fatias de", "1 bife" (alimento) x "1 bife de fígado" (unidade)
+    if (PESO[r] && pend.q != null) { pend.un = { peso: PESO[r] }; continue; }
+    if (r === 'colher' || r === 'colherada' || r === 'colherzinha') {
+      soltar(); let k = i + 1; while (['cheia', 'rasa', 'de'].includes(radical(tokens[k] || ''))) k++;
+      const tipo = COLHER[tokens[k]] && (tokens[k] !== 'cafe' && tokens[k] !== 'cha' || tokens[k + 1] === 'de') ? tokens[k] : null;
+      pend = { q: pend.q ?? 1, un: { nome: 'colher', m: COLHER[tipo || (r === 'colherzinha' ? 'cha' : 'sopa')] }, mult: 1 }; if (tipo) i = k; continue;
+    }
+    if (MEDIDA[r] && (!a || a.n === 1)) {
+      const prox = tokens[i + 1] === 'de' || TAMANHO[tokens[i + 1]];
+      if (!a || prox) { soltar(); pend = { q: pend.q ?? 1, un: { nome: r, m: MEDIDA[r] }, mult: 1 }; if (TAMANHO[tokens[i + 1]]) { pend.mult = TAMANHO[tokens[i + 1]]; i++; } continue; }
+    }
+    if (a) {
+      soltar(); i += a.n - 1;
+      if (negar) { negar = false; pend = {}; continue; }
+      // "pizza de frango", "bolo de cenoura": o que vem depois do "de" só detalha
+      if (tokens[i + 1] === 'de' && /^[a-z]/.test(tokens[i + 2] || '')) { const d = achar(i + 2); i += 1 + (d ? d.n : 1); }
+      let mult = pend.mult ?? 1; const seg = tokens[i + 1];
+      if (TAMANHO[seg]) { mult *= TAMANHO[seg]; i++; }
+      if (a.ap?.kcal != null) { ultimo = { ...a.ap, ...(pend.q && !pend.un ? { g: a.ap.g * pend.q, kcal: Math.round(a.ap.kcal * pend.q), p: a.ap.p * pend.q || 0, c: a.ap.c * pend.q || 0, gord: a.ap.gord * pend.q || 0 } : {}) }; }
+      else { const al = PELO_ID.get(a.id || a.ap.id), [gr, padrao] = gramas(al, pend.q, pend.un, mult); ultimo = item(al.id, gr, padrao || pend.vago ? { padrao: true } : {}); }
+      if (r === 'churrasco' && !pend.un) ultimo.geral = true;
+      g.itens.push(ultimo); pend = {}; sep = false; continue;
+    }
+    if (VAGO[t] && (tokens[i + 1] === 'de' || tokens[i + 1])) { pend = { mult: VAGO[t], vago: true }; continue; }
+    if (TAMANHO[t]) { pend.mult = (pend.mult ?? 1) * TAMANHO[t]; continue; }
+    if (t === 'nao') { negar = true; continue; }
+    if (IGNORAR.has(r)) { if (resto.length && t === 'de') resto.push(t); continue; }
+    if (negar) { negar = false; continue; }
+    resto.push(t);
+  }
+  soltar(); grupos.push(g);
+  for (const x of grupos) x.desconhecidos = x.desconhecidos.map((d) => ({ ...d, termo: d.termo.replace(/( de)+$/, '') })).filter((d) => d.termo.length > 2);
+  // "churrasco com picanha e linguiça": conta só as carnes ditas
+  for (const x of grupos) { if (x.itens.length > 1) x.itens = x.itens.filter((k) => !k.geral); x.itens.forEach((k) => delete k.geral); }
+  return grupos.filter((x) => x.itens.length || x.desconhecidos.length || x.hora);
+}
+
+const FAIXA = { cafe: [240, 660], almoco: [630, 960], lanche: [540, 1140], jantar: [1020, 1439], ceia: [1200, 1439] };
+export function refeicaoDaHora(h) {
+  const m = minutos(h);
+  return m < 240 ? 'ceia' : m < 630 ? 'cafe' : m < 660 ? 'lanche' : m < 900 ? 'almoco' : m < 1110 ? 'lanche' : m < 1350 ? 'jantar' : 'ceia';
+}
+// "jantei às 8" = 20h
+function ajustarHora(ref, h, dito) {
+  if (!h || dito || !FAIXA[ref]) return h;
+  const m = minutos(h), [a, b] = FAIXA[ref];
+  return m < a && m + 720 >= a && m + 720 <= b ? hm(Math.floor(m / 60) + 12, m % 60) : h;
+}
+
+// texto -> [{ refeicao|null, hora|null, itens, desconhecidos }]; apelidos: o que a pessoa já ensinou { termo: {id} | {nome,g,kcal,...} }
+export function lerRefeicoes(texto, { agora = new Date(), apelidos = {} } = {}) {
+  const ap = new Map(Object.entries(apelidos).map(([k, v]) => [chave(k), v]));
+  const toks = preparar(texto, agora), partes = [{ ref: null, t: [] }];
+  for (const t of toks) { if (t[0] === '@') partes.push({ ref: t.slice(1), t: [] }); else partes.at(-1).t.push(t); }
+  const tem = (p) => lerItens(p.t, ap).some((x) => x.itens.length || x.desconhecidos.length);
+  let segs;
+  if (partes.length > 1 && tem(partes[0]) && !tem(partes.at(-1))) {
+    // "2 ovos no café e arroz no almoço": a refeição vem depois do que comeu
+    segs = partes.slice(1).map((p, i) => ({ ref: p.ref, t: i === partes.length - 2 ? [...partes[i].t, ...p.t] : partes[i].t }));
+  } else {
+    // "... e ao meio-dia almocei": a hora no fim do trecho é da próxima refeição, se combinar mais com ela
+    for (let i = 0; i < partes.length - 1; i++) {
+      const t = partes[i].t, k = t.findLastIndex((x) => x[0] === '#');
+      if (k < 0 || t.slice(k + 1).some((x) => ![',', 'e', 'eu', 'ai', 'depois', 'comi', 'foi', 'o'].includes(x))) continue;
+      const cabe = (ref) => { if (!ref) return false; const m = minutos(ajustarHora(ref, t[k].slice(1, 6), t[k].endsWith('|p'))); return m >= FAIXA[ref][0] && m <= FAIXA[ref][1]; };
+      if (cabe(partes[i + 1].ref) && !cabe(partes[i].ref) || !partes[i].ref && !tem(partes[i])) partes[i + 1].t.unshift(...t.splice(k, 1));
+    }
+    segs = partes;
+  }
+  const out = [];
+  for (const s of segs) for (const g of lerItens(s.t, ap)) {
+    if (!g.itens.length && !g.desconhecidos.length) continue;
+    const hora = ajustarHora(s.ref, g.hora, g.dito), igual = s.ref && out.find((o) => o.refeicao === s.ref && (!hora || !o.hora || o.hora === hora));
+    if (igual) { igual.itens.push(...g.itens); igual.desconhecidos.push(...g.desconhecidos); igual.hora ||= hora; }
+    else out.push({ refeicao: s.ref, hora, itens: g.itens, desconhecidos: g.desconhecidos });
+  }
+  return out;
+}
+
+const NOMES = ALIMENTOS.map((a) => ({ a, t: chave(a.nome), todos: [chave(a.nome), ...a.ap.map(chave)] }));
+export function buscarAlimento(q, n = 8) {
+  const ps = chave(q).split(' ').filter((x) => x && x !== 'de');
+  if (!ps.length) return [];
+  const nota = ({ a, todos }) => Math.max(...todos.map((t) => { const w = t.split(' '); return ps.every((p) => w.some((x) => x.startsWith(p))) ? (t === ps.join(' ') ? 100 : w[0].startsWith(ps[0]) ? 50 : 20) - t.length / 10 + (a.ap.length ? 15 : 0) : -1; }));
+  return NOMES.map((x) => [nota(x), x.a]).filter(([s]) => s > -1).sort((x, y) => y[0] - x[0]).slice(0, n).map(([, a]) => a);
+}
+export const somar = (itens) => itens.reduce((s, x) => ({ kcal: s.kcal + (x.kcal || 0), p: s.p + (x.p || 0), c: s.c + (x.c || 0), gord: s.gord + (x.gord || 0) }), { kcal: 0, p: 0, c: 0, gord: 0 });
+
+// ---------- gasto e limite do dia ----------
+export const ROTINAS = { sentado: ['Quase sempre sentado', 1.2], misto: ['Parte em pé, parte sentado', 1.35], pe: ['Em pé ou andando quase o dia todo', 1.5], pesado: ['Trabalho físico pesado', 1.7] };
+export const OBJETIVOS = { manter: ['Manter o peso', 0], leve: ['Perder devagar (cerca de 0,25 kg por semana)', -275], moderado: ['Perder (cerca de 0,5 kg por semana)', -550], ganhar: ['Ganhar devagar (cerca de 0,25 kg por semana)', 275] };
+export const idadeEm = (nasc, dia) => Number(dia.slice(0, 4)) - Number(nasc.slice(0, 4)) - (dia.slice(5) < nasc.slice(5) ? 1 : 0);
+export const imc = (c) => c.peso / (c.altura / 100) ** 2;
+export const completo = (c) => !!(c && c.peso && c.altura && c.nasc && c.sexo);
+// Mifflin-St Jeor (1990) × rotina + objetivo; nunca abaixo do gasto em repouso
+export function metaBase(c, dia) {
+  const idade = idadeEm(c.nasc, dia), repouso = 10 * c.peso + 6.25 * c.altura - 5 * idade + (c.sexo === 'm' ? 5 : -161);
+  const gasto = repouso * (ROTINAS[c.rotina] || ROTINAS.sentado)[1];
+  let ajuste = (OBJETIVOS[c.objetivo] || OBJETIVOS.manter)[1], motivo = null;
+  if (ajuste < 0 && (imc(c) < 18.5 || idade < 18)) { ajuste = 0; motivo = idade < 18 ? 'idade' : 'imc'; }
+  let base = gasto + ajuste;
+  if (base < repouso) { base = repouso; motivo = 'piso'; }
+  return { idade, repouso: Math.round(repouso), gasto: Math.round(gasto), base: Math.round(base), ajuste: Math.round(base - gasto), motivo };
+}
+export const ATIVIDADES = { caminhada: ['Caminhada', 3.5], bike: ['Bicicleta', 7], musculacao: ['Musculação', 5], natacao: ['Natação', 7], futebol: ['Futebol', 8], funcional: ['Funcional / crossfit', 7], corrida: ['Corrida', 9.5], outra: ['Outra', 5] };
+export const kcalAtividade = (tipo, min, peso) => Math.round(((ATIVIDADES[tipo] || ATIVIDADES.outra)[1] - 1) * peso * min / 60);
+// tudo o que foi treinado no dia: corridas do relógio, força do Pace e o que a pessoa anotou
+export function treinosDoDia(dia, { atividades = [], forca = [], extras = [], peso = 70 }) {
+  const n = (x) => Number(x) || 0;
+  return [...atividades.filter((a) => a.data === dia).map((a) => { const cal = n(a.extras?.calorias); return { nome: a.nome || 'Corrida', kcal: Math.round(cal || n(a.distancia_m) / 1000 * peso), fonte: cal ? 'relógio' : 'estimativa' }; }),
+    ...forca.filter((f) => f.data === dia).map(() => ({ nome: 'Força', kcal: Math.round(2.5 * peso * 35 / 60), fonte: 'estimativa' })),
+    ...extras.filter((x) => x.data === dia && x.refeicao === 'treino').map((x) => ({ id: x.id, nome: x.texto || 'Atividade', kcal: n(x.kcal), fonte: 'anotado' }))];
+}
+const comida = (r) => r.refeicao !== 'treino' && r.refeicao !== 'marca';
+export function saldoDoDia(dia, cfg, refs, dados) {
+  const b = metaBase(cfg, dia), treinos = treinosDoDia(dia, { ...dados, extras: refs, peso: cfg.peso });
+  const treino = treinos.reduce((s, t) => s + t.kcal, 0), l = refs.filter((r) => r.data === dia && comida(r)), t = somar(l.flatMap((r) => r.itens));
+  const limite = b.base + treino;
+  return { ...b, treinos, treino, limite, gastoTotal: b.gasto + treino, ...t, comido: t.kcal, resta: limite - t.kcal, refeicoes: l.length };
+}
+const spHora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+const diaCompleto = (l) => l.length >= 2 && somar(l.flatMap((r) => r.itens)).kcal >= 800;
+// quanto a pessoa costuma comer depois desta hora (média dos últimos dias bem anotados)
+export function costumaDepois(refs, hoje, agora) {
+  const por = {}, h = spHora(agora);
+  for (const r of refs) if (comida(r) && r.data < hoje) (por[r.data] ||= []).push(r);
+  const dias = Object.keys(por).sort().reverse().filter((d) => diaCompleto(por[d])).slice(0, 14);
+  if (dias.length < 3) return { dias: dias.length, kcal: null };
+  const s = dias.reduce((t, d) => t + somar(por[d].filter((r) => spHora(r.comido_em) > h || spHora(r.comido_em) < '04:00').flatMap((r) => r.itens)).kcal, 0);
+  return { dias: dias.length, kcal: Math.round(s / dias.length) };
+}
+// tendência: só dias já fechados e bem anotados (7700 kcal ≈ 1 kg)
+export function tendencia(dias, refs) {
+  const v = dias.filter((d) => diaCompleto(refs.filter((r) => r.data === d.dia && comida(r))));
+  if (v.length < 3) return { dias: v.length };
+  const media = v.reduce((s, d) => s + d.comido - d.gastoTotal, 0) / v.length;
+  return { dias: v.length, media: Math.round(media), kgSemana: Math.round(media * 7 / 77) / 100 };
+}
+
+// ---------- jejum ----------
+// café, chá e chimarrão sem açúcar, água, refrigerante zero e adoçante não quebram o jejum
+const NEUTROS = new Set(['471', '475', '476', 'e27', 'e28', 'e58', 'e59']);
+export const quebraJejum = (r) => r.refeicao === 'marca' || (comida(r) && r.itens.some((x) => !NEUTROS.has(x.id)));
+const H = 3600000;
+const vezes = (refs) => refs.filter(quebraJejum).map((r) => Date.parse(r.comido_em)).sort((a, b) => a - b);
+export function jejumAtual(refs, agora, meta) {
+  const v = vezes(refs).filter((x) => x <= agora.getTime());
+  if (!v.length) return null;
+  const desde = v.at(-1), horas = (agora - desde) / H;
+  return { desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
+}
+// maior intervalo sem comer que terminou em cada dia
+export function historicoJejum(refs, dias, diaDe) {
+  const v = vezes(refs), out = Object.fromEntries(dias.map((d) => [d, null]));
+  for (let i = 1; i < v.length; i++) {
+    const h = (v[i] - v[i - 1]) / H, d = diaDe(new Date(v[i]));
+    if (d in out && h >= 6 && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1]), ate: new Date(v[i]) };
+  }
+  return dias.map((d) => ({ dia: d, ...(out[d] || { horas: null }) }));
+}
+export const textoHoras = (h) => { const m = Math.max(0, Math.floor(h * 60 + 1e-6)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };

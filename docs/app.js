@@ -13,6 +13,7 @@ import { relatorioMes, mesesComRelatorio } from './mes.js';
 import { aplicarCalor, segundosCalor, explicarClima } from './calor.js';
 import { sessoesForca, doseTxt, contagem, faseDe, FASES, EXERCICIOS, SENSACOES } from './forca.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
+import { criarPrato } from './prato-tela.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $app = document.getElementById('app');
@@ -105,6 +106,8 @@ async function carregar() {
   ]);
   S.forca = [];
   if (perfil.forca?.ativo) { const { data: fs } = await sb.from('corrida_forca').select('*').order('data'); S.forca = fs || []; }
+  S.refeicoes = []; S.pratoErro = false;
+  if (S.acesso?.admin) { try { await prato.carregar(); } catch (e) { S.pratoErro = true; console.warn('prato', e); } }
   S.bemestar = bem || [];
   S.checkin = cks?.[0] || null;
   S.carga = cargas?.[0] || null;
@@ -1341,6 +1344,9 @@ function sheetProva(avulso = false) {
   });
 }
 
+// ---------- prato e jejum (por enquanto só o treinador) ----------
+const prato = criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comCarga, abrirSheet, fecharSheet, render, salvarPerfil, $sheet });
+
 // ---------- layout por largura de tela ----------
 const modoLayout = () => (innerWidth >= 1100 ? 2 : 1); // computador: sempre 2 colunas (preferida à de 3)
 let modoAtual = modoLayout();
@@ -1353,11 +1359,13 @@ addEventListener('resize', () => {
 function render() {
   if (!S.sessao) return renderLogin();
   if (S.acesso?.ativo === false) return renderBloqueado();
-  const telas = { hoje: telaHoje, plano: telaPlano, feedbacks: telaFeedbacks, perfil: telaPerfil };
-  $app.innerHTML = telas[S.aba]() + `<nav class="nav">
-    ${[['hoje', '🏠', 'Hoje'], ['plano', '📅', 'Plano'], ['feedbacks', '📈', 'Feedbacks'], ['perfil', '⚙️', 'Perfil']].map(([k, ic, n]) => `<button data-aba="${k}" class="${S.aba === k ? 'ativo' : ''}"><span class="ic">${ic}</span>${n}</button>`).join('')}
+  const telas = { hoje: telaHoje, plano: telaPlano, feedbacks: telaFeedbacks, perfil: telaPerfil, ...(S.acesso?.admin ? { prato: prato.tela } : {}) };
+  if (!telas[S.aba]) S.aba = 'hoje';
+  $app.innerHTML = telas[S.aba]() + `<nav class="nav${S.acesso?.admin ? ' cinco' : ''}">
+    ${[['hoje', '🏠', 'Hoje'], ['plano', '📅', 'Plano'], ...(S.acesso?.admin ? [['prato', '🍽️', 'Prato']] : []), ['feedbacks', '📈', 'Feedbacks'], ['perfil', '⚙️', 'Perfil']].map(([k, ic, n]) => `<button data-aba="${k}" class="${S.aba === k ? 'ativo' : ''}"><span class="ic">${ic}</span>${n}</button>`).join('')}
   </nav>`;
   ligarFormsPerfil();
+  if (S.aba === 'prato') prato.aoRenderizar();
   if (S.aba === 'perfil') { atualizarCardPush().catch((e) => console.warn(e)); if (S.acesso?.admin) atualizarCardAlunos().catch((e) => console.warn(e)); }
   // a análise da última corrida exibida na tela inicial conta como vista
   if (S.aba === 'hoje' && S.atividades[0]?.fb && !S.atividades[0].fb.visto_em) { const a = S.atividades[0]; setTimeout(() => marcarVisto(a), 4000); }
@@ -1573,7 +1581,7 @@ document.addEventListener('click', (e) => {
   if (el.dataset.forca) return sheetForca(el.dataset.forca);
   if (el.dataset.mes) return sheetMes(el.dataset.mes);
   if (el.dataset.z2) return comCarga(el, async () => { await salvarPerfil({ fc_z2_max: Number(el.dataset.z2) }, `Teto da zona 2: ${el.dataset.z2} bpm.`); await carregar(); await adaptarProximos(); render(); });
-  if (el.dataset.aba) { S.aba = el.dataset.aba; fecharSheet(); render(); window.scrollTo(0, 0); return; }
+  if (el.dataset.aba) { prato.parar(); S.pratoDia = null; S.aba = el.dataset.aba; fecharSheet(); render(); window.scrollTo(0, 0); return; }
   if (el.dataset.treino) return sheetTreino(el.dataset.treino);
   if (el.dataset.atividade) return sheetAtividade(el.dataset.atividade);
   if (el.dataset.dia) { const { t } = diaDaSemana(el.dataset.dia); if (t) sheetTreino(t.id); else if (forcaDoDia(el.dataset.dia)) sheetForca(el.dataset.dia); return; }
@@ -1595,6 +1603,7 @@ document.addEventListener('click', (e) => {
   }
   if (el.dataset.vdot) return comCarga(el, async () => { await salvarPerfil({ vdot: Number(el.dataset.vdot) }, `VDOT atualizado para ${br1(el.dataset.vdot)}. Gere o próximo bloco com os novos paces.`); fecharSheet(); });
   const acao = el.dataset.acao;
+  if (S.acesso?.admin && prato.acao(acao, el)) return;
   if (acao === 'novo-bloco') return sheetNovoBloco();
   if (acao === 'carga') return sheetCarga();
   if (acao === 'checkin') return sheetCheckin();
@@ -1636,7 +1645,7 @@ document.addEventListener('click', (e) => {
   if (acao === 'push-ativar') return comCarga(el, async () => { await ativarPush(); await atualizarCardPush(); toast('Notificações ativadas neste aparelho.'); });
   if (acao === 'push-desativar') return comCarga(el, async () => { await desativarPush(); await atualizarCardPush(); toast('Notificações desativadas neste aparelho.'); });
   if (acao === 'push-teste') return comCarga(el, async () => { const r = await api('push_teste'); toast(r.enviados ? 'Notificação enviada. Deve chegar em alguns segundos.' : 'Nenhum aparelho recebeu. Desative e ative de novo.', !r.enviados); });
-  if (acao === 'sair') { S.acesso = null; S.perfil = null; return sb.auth.signOut(); }
+  if (acao === 'sair') { S.acesso = null; S.perfil = null; S.refeicoes = []; S.pratoTexto = ''; return sb.auth.signOut(); }
   if (acao === 'aluno-senha') {
     if (!confirm(`Gerar uma senha provisória para ${el.dataset.email}? A senha atual dele deixa de funcionar.`)) return;
     return comCarga(el, async () => { const r = await api('aluno_senha', { email: el.dataset.email }); prompt(`Senha provisória de ${r.email}. Copie e mande ao aluno (ele troca em Perfil → Trocar senha):`, r.senha); });

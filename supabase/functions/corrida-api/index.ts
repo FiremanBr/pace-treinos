@@ -852,7 +852,7 @@ async function hotmartSalvar(hottok: unknown) {
 // Uma por semana, no balde privado "corrida-copias" (sem regra de acesso: só o servidor lê). Fica 28 dias. Não entram as chaves
 // (corrida_segredos, corrida_sistema), os endereços de notificação nem as imagens dos prints. Depois de gravar, lê o arquivo de
 // volta e confere as linhas, porque cópia que não abre não serve.
-const COPIA_TABELAS = ["corrida_perfil", "corrida_treinos", "corrida_atividades", "corrida_feedbacks", "corrida_carga", "corrida_status", "corrida_zonas", "corrida_checkin", "corrida_bemestar", "corrida_forca", "corrida_alunos"];
+const COPIA_TABELAS = ["corrida_perfil", "corrida_treinos", "corrida_atividades", "corrida_feedbacks", "corrida_carga", "corrida_status", "corrida_zonas", "corrida_checkin", "corrida_bemestar", "corrida_forca", "corrida_refeicoes", "corrida_alunos"];
 const BALDE = "corrida-copias";
 async function fazerCopia() {
   const dados: Record<string, any[]> = {}, linhas: Record<string, number> = {};
