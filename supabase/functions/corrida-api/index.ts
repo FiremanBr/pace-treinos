@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { gerarFeedback, FB_VERSAO } from "./feedback.js";
 import { adaptarSemana, situacaoCarga, cargaEstimada } from "./adaptar.js";
 import { analisarAmplo, textoNotificacao } from "./analise.js";
+import { relatorioMes, avisoDoMes, mesAntes } from "./mes.js";
 import { conferir, CONF_VERSAO } from "./conferencia.js";
 import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
@@ -297,6 +298,8 @@ async function sincronizar(userId: string, dias = 21) {
       enviados = Object.values(r.resultado).filter((v) => v === "ok").length;
     }
   }
+  let relatorio = false;
+  try { relatorio = await avisoRelatorio(userId, perfil); } catch (e) { console.error("relatorio", e); }
   let lembrete = false;
   try { lembrete = await lembreteDomingo(userId, perfil); } catch (e) { console.error("lembrete", e); }
   // a conferência vem antes do aviso, para o resultado dela ir junto na notificação
@@ -308,7 +311,7 @@ async function sincronizar(userId: string, dias = 21) {
   if (paraNotificar.length) { try { claude = await avisarClaude(userId, paraNotificar); } catch (e) { console.error("claude", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
   // claude_chave: só diz se o segredo existe e tem o formato esperado (nunca o valor)
-  return { ok: true, claude_chave: /^sk-ant-/.test(Deno.env.get("CLAUDE_TAREFA_TOKEN")?.trim() || ""), conferidas, claude, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
+  return { ok: true, claude_chave: /^sk-ant-/.test(Deno.env.get("CLAUDE_TAREFA_TOKEN")?.trim() || ""), conferidas, claude, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete, relatorio };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
@@ -350,6 +353,27 @@ async function lembreteDomingo(userId: string, perfil: any) {
   const semPrint = !cg?.[0] || cg[0].data < somarDias(hoje, -6);
   if (!semCheckin) return false; // o print é opcional: sozinho não justifica um aviso
   await enviarPush(userId, { titulo: "☀️ Check-in da semana", corpo: `20 segundos: como estão o cansaço e alguma dor? Os treinos da semana se ajustam.${semPrint ? " Se puder, suba também o print do Foco de carga (opcional)." : ""}`, url: "./", tag: `checkin-${hoje}` });
+  return true;
+}
+
+// Dias 1 a 3, a partir das 9h: um aviso só, com o relatório do mês que fechou (contas em mes.js)
+async function avisoRelatorio(userId: string, perfil: any) {
+  const hoje = hojeBR(), mes = mesAntes(hoje.slice(0, 7));
+  const hora = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }).format(new Date()));
+  if (Number(hoje.slice(8)) > 3 || hora < 9 || hora > 21 || perfil.relatorio_mes === mes) return false;
+  const desde = somarDias(hoje, -120); // a mesma janela do app, para os números baterem
+  const [{ data: treinos, error: e1 }, { data: ats, error: e2 }] = await Promise.all([
+    admin.from("corrida_treinos").select("id, data, tipo, status").eq("user_id", userId).gte("data", desde),
+    admin.from("corrida_atividades").select("id, data, treino_id, distancia_m, tempo_mov_s, intervalos, extras, corrida_feedbacks(nota, detalhes)").eq("user_id", userId).gte("data", desde),
+  ]);
+  if (e1 || e2) throw e1 || e2;
+  const lista = (ats || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks }));
+  const r = relatorioMes({ mes, atividades: lista, treinos: treinos || [], perfil, hoje });
+  const { error } = await admin.from("corrida_perfil").update({ relatorio_mes: mes }).eq("user_id", userId);
+  if (error) throw error;
+  const av = r && r.corridas >= 4 ? avisoDoMes(r) : null;
+  if (!av) return false;
+  await enviarPush(userId, { ...av, url: `./#mes=${mes}`, tag: `mes-${mes}` });
   return true;
 }
 

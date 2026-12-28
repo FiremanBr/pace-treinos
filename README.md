@@ -3,9 +3,9 @@
 Plataforma de treinos por assinatura: gera treinos (VDOT/Daniels), envia ao Garmin via Intervals.icu e devolve feedback após cada corrida.
 
 - `docs/` — site estático (GitHub Pages: branch main, pasta /docs)
-- `supabase/functions/corrida-api/` — função (Supabase Edge) que fala com o Intervals.icu. `vdot.js`, `estrutura.js`, `feedback.js`, `analise.js`, `plano.js`, `adaptar.js`, `limiar.js`, `prova.js`, `blocos.js`, `vdot-auto.js` e `conferencia.js` são cópias dos arquivos de `docs/`: ao mudar o motor, copie e reimplante a função.
+- `supabase/functions/corrida-api/` — função (Supabase Edge) que fala com o Intervals.icu. `vdot.js`, `estrutura.js`, `feedback.js`, `analise.js`, `plano.js`, `adaptar.js`, `limiar.js`, `prova.js`, `blocos.js`, `vdot-auto.js`, `conferencia.js` e `mes.js` são cópias dos arquivos de `docs/`: ao mudar o motor, copie e reimplante a função.
 - Banco: projeto Supabase "meu-financeiro-extras", tabelas `corrida_*`
-- Sincronização automática: pg_cron a cada 30 min
+- Sincronização automática: pg_cron a cada 10 min
 - `test/` — testes do motor de paces/feedback (`node test/teste.mjs`) e da interface (`python3 test/ui.py`)
 - Ao mexer na leitura dos tiros (`feedback.js`), rode `node test/teste-voltas.mjs` e `node test/teste-voltas-simulacao.mjs` (simula todos os formatos de treino com volta automática de 1 km)
 - A função publicada importa este repositório fixado em um commit: depois do push, reimplante trocando o commit no `index.ts` da função
@@ -27,3 +27,4 @@ Plataforma de treinos por assinatura: gera treinos (VDOT/Daniels), envia ao Garm
 - Parte por ritmo do longo: `kmSustentados` (`feedback.js`) mede até que km o ritmo leve foi mantido com a FC no teto; `kmPorRitmo` (`plano.js`) soma ou tira 1 km por longo (mínimo 3, sobram 3+ km pela FC). Teste: `node test/teste-longo.mjs`
 - Conferência (`conferencia.js`, também na função): refaz a conta volta a volta sem usar o código do feedback e grava em `corrida_feedbacks.detalhes.conferencia` { ok, avisos }. Pega corrida sem treino, relógio com outro treino, nota que não bate, blocos contados errado e longo fora da regra. No app aparece em "Conferência", com a tabela volta a volta. Para achar problemas de todos os corredores: `select ... where detalhes->'conferencia'->>'ok' = 'false'`. Teste: `node test/teste-conferencia.mjs`
 - Revisão pelo Claude (instruções em `REVISAO.md`): quando chega corrida nova, `avisarClaude` (`index.ts`) chama uma tarefa do Claude por API, uma vez por corrida. Configuração: `corrida_sistema.claude_user_id` e `claude_tarefa_id`, e o segredo `CLAUDE_TAREFA_TOKEN` da função (gerado em claude.ai/code/routines → Editar → API). Sem o segredo, nada é chamado.
+- Relatório do mês (`mes.js`, também na função): km, notas por tipo, ritmo na mesma FC (voltas do 2º ao 6º km de leves e longos, na faixa de 10 bpm abaixo do topo da zona 2 do corredor) e meta. Fica no topo dos Feedbacks. Nos dias 1 a 3, a partir das 9h, sai um push por corredor (`avisoRelatorio` em `index.ts`; coluna `corrida_perfil.relatorio_mes` evita repetir). Mês com menos de 14 dias de dados não entra na comparação. Teste: `node test/teste-mes.mjs` e `python3 test/ui9.py`

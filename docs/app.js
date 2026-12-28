@@ -8,6 +8,7 @@ import { proximoBloco, testeDoBloco } from './blocos.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 import { conferir } from './conferencia.js';
+import { relatorioMes, mesesComRelatorio } from './mes.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -732,6 +733,58 @@ function itemTreino(t, h) {
   </div>`;
 }
 
+// ---------- relatório do mês ----------
+const desdeCarga = () => somarDias(hoje(), -120); // o app carrega 120 dias; mês cortado nessa ponta não entra
+const relatorio = (mes) => relatorioMes({ mes, atividades: S.atividades, treinos: S.treinos, perfil: S.perfil, hoje: hoje() });
+const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const horasMin = (s) => { const m = Math.round(s / 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
+const diaMes = (iso) => `${dt(iso).getDate()}/${dt(iso).getMonth() + 1}`;
+
+function cardMes() {
+  const meses = mesesComRelatorio(S.atividades, desdeCarga());
+  // nos primeiros dias do mês, o que interessa é o mês que fechou
+  const m = Number(hoje().slice(8)) <= 7 && meses[0] === hoje().slice(0, 7) && meses[1] ? meses[1] : meses[0];
+  const r = m && relatorio(m);
+  if (!r) return '';
+  return `<div class="card"><h2>Relatório do mês</h2>
+    <div class="linha entre"><div><div style="font-weight:800;font-size:18px">${esc(maiuscula(r.titulo))}</div>
+      <div class="muted pequeno">${br1(r.km)} km · ${r.corridas} corridas${r.notas ? ` · nota média ${r.notas.media}` : ''}${r.parcial ? ' · até agora' : ''}</div></div>
+      <button class="btn prim" data-mes="${m}">Ver</button></div></div>`;
+}
+
+function sheetMes(mes) {
+  const r = relatorio(mes);
+  if (!r) return;
+  const meses = mesesComRelatorio(S.atividades, desdeCarga()), i = meses.indexOf(mes);
+  const nav = (m, txt, rot) => `<button class="btn peq" ${m ? `data-mes="${m}"` : 'disabled'} aria-label="${rot}">${txt}</button>`;
+  const maxKm = Math.max(...r.semanas.map((x) => x.km), 1);
+  const barras = r.semanas.map((x) => { const rot = x.de === x.ate ? diaMes(x.de) : `${dt(x.de).getDate()} a ${diaMes(x.ate)}`;
+    return `<div class="mes-barra"><span>${rot}</span><div><i style="width:${(x.km / maxKm) * 100}%"></i></div><b class="num">${br1(x.km)}</b></div>`; }).join('');
+  const num = (rot, val, sub = '') => `<div><div class="muted pequeno">${rot}</div><div class="mes-num">${val}</div>${sub ? `<div class="muted pequeno">${sub}</div>` : ''}</div>`;
+  const f = r.fc;
+  abrirSheet(`<div class="rel-mes">
+    <div class="linha entre">${nav(meses[i + 1], '‹', 'Mês anterior')}<h3 style="text-align:center">${esc(maiuscula(r.titulo))}</h3>${nav(meses[i - 1], '›', 'Mês seguinte')}</div>
+    ${r.parcial ? `<p class="muted pequeno" style="text-align:center;margin:4px 0 0">Até ${diaMes(r.fim)}; fecha no fim do mês.</p>` : ''}${r.desde ? `<p class="muted pequeno" style="text-align:center;margin:4px 0 0">Corridas no Pace desde ${diaMes(r.desde)}.</p>` : ''}
+    ${r.resumo.length ? `<div class="card mes-resumo">${r.resumo.map((t) => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
+    <div class="card"><h2>Volume</h2><div class="grade2">
+      ${num('Distância', `${br1(r.km)} km`, `${br1(r.kmSemana)} km por semana`)}
+      ${num('Corridas', r.corridas, `${horasMin(r.tempo)} correndo · maior: ${br1(r.maior)} km`)}</div>
+      <h4 class="mes-sub">Km por semana</h4><div class="mes-barras">${barras}</div>
+      ${r.ant ? `<p class="ref">${esc(maiuscula(r.ant.nome))}: ${br1(r.ant.km)} km, ${br1(r.ant.kmSemana)} por semana${r.ant.desde ? ` (corridas no Pace desde ${diaMes(r.ant.desde)}; a média conta a partir daí)` : ''}.</p>` : ''}</div>
+    <div class="card"><h2>Ritmo na mesma FC</h2>
+      ${f ? `<div class="grade2">${num('Este mês', `${fmtPace(f.pace)}<small>/km</small>`, `${br1(f.km)} km em ${f.corridas} corridas${f.temp != null ? ` · ${f.temp} °C` : ''}`)}
+        ${f.ant ? num(esc(maiuscula(r.ant.nome)), `${fmtPace(f.ant.pace)}<small>/km</small>`, `${br1(f.ant.km)} km em ${f.ant.corridas} corridas${f.ant.temp != null ? ` · ${f.ant.temp} °C` : ''}`) : num('Mês anterior', '—', 'sem dados suficientes')}</div>
+        <p class="ref">Ritmo entre ${f.de} e ${f.ate} bpm, do 2º ao 6º km das corridas leves e longas. Mais rápido na mesma FC é sinal de base aeróbica melhorando. A temperatura é a do relógio, que marca acima da real por causa do pulso.</p>`
+    : '<p class="muted pequeno" style="margin:0">Ainda sem dados suficientes neste mês: são precisos 4 km na faixa de FC, em pelo menos 2 corridas leves ou longas.</p>'}</div>
+    ${r.notas ? `<div class="card"><h2>Notas</h2><div class="grade2">${num('Nota média', r.notas.media, `${r.notas.cumpridos} de ${r.notas.n} com 85 ou mais`)}
+      ${r.plano ? num('Treinos do plano', `${r.plano.feitos} de ${r.plano.total}`, 'feitos') : ''}</div>
+      <table class="mes-tab"><thead><tr><th>Treino</th><th>Corridas</th><th>Nota média</th></tr></thead><tbody>${r.notas.porTipo.map((t) => `<tr><td>${esc(maiuscula(t.nome))}</td><td class="num">${t.n}</td><td class="num"><b>${t.media}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${r.meta ? `<div class="card"><h2>Rumo à meta · ${esc(r.meta.nome)}</h2><div class="grade2">${num('Previsto hoje', fmtTempo(r.meta.previsto), `VDOT ${br1(S.perfil.vdot)}`)}
+      ${num('Meta', r.meta.alvo ? fmtTempo(r.meta.alvo) : '—', r.meta.alvo ? (r.meta.falta ? `faltam ${fmtDif(r.meta.falta)}` : 'já no alcance') : 'defina no Perfil')}</div></div>` : ''}
+  </div>`);
+  $sheet.querySelector('.painel').scrollTop = 0;
+}
+
 function telaFeedbacks() {
   const itens = S.atividades.map((a) => {
     const t = S.treinos.find((x) => x.id === a.treino_id);
@@ -750,7 +803,7 @@ function telaFeedbacks() {
     </div>` : '';
   return `<header class="topo"><div><h1>Feedbacks</h1><div class="sub">${S.atividades.length} corridas nos últimos 4 meses</div></div>
     ${conectado() ? '<button class="btn peq" data-acao="sync">↻</button>' : ''}</header>
-  <main class="tela-feedbacks">${envio}<div class="lista lista-feedbacks">${itens || '<div class="card vazio">Nenhuma corrida sincronizada ainda.<br>Depois de correr, o relógio sincroniza com o Garmin Connect e o feedback aparece aqui em até 30 minutos (ou toque em ↻).</div>'}</div></main>`;
+  <main class="tela-feedbacks">${cardMes()}${envio}<div class="lista lista-feedbacks">${itens || '<div class="card vazio">Nenhuma corrida sincronizada ainda.<br>Depois de correr, o relógio sincroniza com o Garmin Connect e o feedback aparece aqui em até 30 minutos (ou toque em ↻).</div>'}</div></main>`;
 }
 
 function telaPerfil() {
@@ -1350,13 +1403,14 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-aba],[data-acao],[data-treino],[data-atividade],[data-enviar],[data-excluir],[data-vdot],[data-dia],[data-z2]');
+  const el = e.target.closest('[data-aba],[data-acao],[data-treino],[data-atividade],[data-enviar],[data-excluir],[data-vdot],[data-dia],[data-z2],[data-mes]');
   if (!el) {
     const lbl = e.target.closest('label');
     const inp = lbl?.querySelector('input[data-mover]');
     if (inp && e.target !== inp) { e.preventDefault(); try { inp.showPicker(); } catch (_) { inp.focus(); } }
     return;
   }
+  if (el.dataset.mes) return sheetMes(el.dataset.mes);
   if (el.dataset.z2) return comCarga(el, async () => { await salvarPerfil({ fc_z2_max: Number(el.dataset.z2) }, `Teto da zona 2: ${el.dataset.z2} bpm.`); await carregar(); await adaptarProximos(); render(); });
   if (el.dataset.aba) { S.aba = el.dataset.aba; fecharSheet(); render(); window.scrollTo(0, 0); return; }
   if (el.dataset.treino) return sheetTreino(el.dataset.treino);
@@ -1421,6 +1475,8 @@ document.addEventListener('click', (e) => {
 // ---------- link da notificação (#atividade=<id>) ----------
 function abrirDoHash() {
   if (location.hash === '#plano' && S.perfil) { history.replaceState(null, '', location.pathname + location.search); S.aba = 'plano'; render(); return; }
+  const mm = location.hash.match(/mes=(\d{4}-\d{2})/);
+  if (mm && S.perfil) { history.replaceState(null, '', location.pathname + location.search); S.aba = 'feedbacks'; render(); return sheetMes(mm[1]); }
   const m = location.hash.match(/atividade=([\w-]+)/);
   if (!m || !S.perfil) return;
   history.replaceState(null, '', location.pathname + location.search);
