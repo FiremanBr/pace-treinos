@@ -307,7 +307,8 @@ async function sincronizar(userId: string, dias = 21) {
   let claude = 0;
   if (paraNotificar.length) { try { claude = await avisarClaude(userId, paraNotificar); } catch (e) { console.error("claude", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
-  return { ok: true, conferidas, claude, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
+  // claude_chave: só diz se o segredo existe e tem o formato esperado (nunca o valor)
+  return { ok: true, claude_chave: /^sk-ant-/.test(Deno.env.get("CLAUDE_TAREFA_TOKEN")?.trim() || ""), conferidas, claude, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
