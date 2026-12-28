@@ -8,8 +8,9 @@ import { proximoBloco, testeDoBloco } from './blocos.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 import { conferir } from './conferencia.js';
+import { textoEsforco, OBSERVACAO } from './esforco.js';
 import { relatorioMes, mesesComRelatorio } from './mes.js';
-import { aplicarCalor, segundosCalor } from './calor.js';
+import { aplicarCalor, segundosCalor, explicarClima } from './calor.js';
 import { sessoesForca, doseTxt, contagem, faseDe, FASES, EXERCICIOS, SENSACOES } from './forca.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
 
@@ -749,9 +750,12 @@ function calorHtml(t) {
   const seg = segundosCalor(t.estrutura, Number(c.pct) || 0); // sobre o treino atual: o plano pode ter mudado depois da previsão
   const horas = Array.from({ length: 18 }, (_, i) => i + 5);
   const nq = t.estrutura?.some((s) => s.passos.some((p) => ['R', 'I', 'T', 'E', 'P'].includes(p.zona)));
-  return `<div class="calor${c.forte ? ' forte' : ''}"><div class="linha entre"><span>${c.forte ? '🥵' : c.pct ? '☀️' : '🌤️'} <b>${c.temp} °C às ${c.hora}h</b> · umidade ${c.ur}%</span>
+  const ex = explicarClima({ temp: c.temp, ur: c.ur, ritmo: zonasDePace(Number(S.perfil.vdot)).E.max, porFc: !nq });
+  return `<div class="calor ${ex.nivel}"><div class="linha entre"><span>${ex.icone} <b>${c.temp} °C às ${c.hora}h</b> · umidade ${c.ur}%</span>
       <label class="pequeno">Vou às <select data-hora="${t.id}" aria-label="Hora em que vai correr">${horas.map((h) => `<option value="${h}" ${h === c.hora ? 'selected' : ''}>${h}h</option>`).join('')}</select></label></div>
-    <div class="pequeno" style="margin-top:6px">${seg ? `Alvo ajustado: <b>+${seg} s/km</b> pelo calor.${conectado() && t.status === 'enviado' ? ' Sincronize o relógio antes de sair.' : ''}` : nq ? 'Sem ajuste no ritmo.' : 'Treino pela FC: o ritmo se ajusta sozinho.'}${c.forte ? ' <b>Calor forte:</b> se puder, troque o horário; leve água e pare se tiver tontura ou enjoo.' : ''}</div>
+    <div style="margin-top:6px;font-weight:700">${ex.titulo}</div>
+    <div class="pequeno" style="margin-top:2px">${seg ? `Alvo ajustado: <b>+${seg} s/km</b> pelo calor.${conectado() && t.status === 'enviado' ? ' Sincronize o relógio antes de sair.' : ''}` : nq ? 'Sem ajuste no ritmo.' : 'Treino pela FC: o ritmo se ajusta sozinho.'}${c.forte ? ' <b>Se puder, troque o horário.</b> Leve água e pare se tiver tontura ou enjoo.' : ''}</div>
+    <details class="entenda"><summary class="pequeno">Entenda o clima deste treino</summary><dl>${ex.itens.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>
     ${c.melhor ? `<div class="pequeno muted" style="margin-top:4px">💡 Se puder mudar: o horário mais fresco do dia é às ${c.melhor.hora}h, com ${c.melhor.temp} °C.</div>` : ''}
     <div class="ref" style="margin-top:4px">Previsão: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</div></div>`;
 }
@@ -776,6 +780,18 @@ async function atualizarCardCalor() {
   if (r.aceito) el.innerHTML = r.erro ? '⚠️ A previsão não respondeu agora. O Pace tenta de novo sozinho.' : r.previsao ? '✅ Previsão funcionando.' : '';
   else el.innerHTML = S.acesso?.admin ? `<div class="ajuste">Falta um passo seu: a previsão vem do Instituto Meteorológico da Noruega, grátis também para uso comercial, mas os termos precisam ser lidos e aceitos por uma pessoa.
       <div class="acoes"><a class="btn peq" href="https://docs.api.met.no/doc/TermsOfService" target="_blank" rel="noopener">Ler os termos</a><button class="btn peq prim" data-acao="clima-aceitar">Li e aceito</button></div></div>` : 'A previsão ainda não foi ligada pelo treinador.';
+}
+
+// ---------- cópia de segurança (só o treinador) ----------
+async function atualizarCardCopia(r) {
+  r ||= await api('copia_situacao');
+  const el = document.getElementById('copia-situacao');
+  if (!el) return;
+  const quando = r.em ? new Date(r.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null;
+  const n = r.info?.linhas || {};
+  el.innerHTML = `${r.info?.erro ? '⚠️ A última tentativa falhou. O Pace tenta de novo sozinho.<br>' : ''}${quando ? `✅ Última cópia: <b>${quando}</b>, conferida: ${n.corrida_atividades ?? 0} corridas, ${n.corrida_treinos ?? 0} treinos e ${n.corrida_feedbacks ?? 0} feedbacks.` : 'Nenhuma cópia ainda.'}
+    <p class="ref">Uma por semana, guardada em lugar privado por 4 semanas. Uma vez por mês, baixe uma para o seu computador: ela protege se o servidor inteiro tiver problema. O arquivo tem dados de saúde; não compartilhe.</p>
+    <div class="acoes"><button class="btn peq" data-acao="copia-agora">Fazer agora</button>${quando ? '<button class="btn peq" data-acao="copia-baixar">⬇ Baixar</button>' : ''}</div>`;
 }
 
 // ---------- força ----------
@@ -980,6 +996,8 @@ function telaPerfil() {
       </form>
     </div>
 
+    ${S.acesso?.admin ? '<div class="card"><h2>Cópia de segurança</h2><div id="copia-situacao" class="pequeno muted">Carregando…</div></div>' : ''}
+
     ${S.acesso?.admin ? '<div class="card" id="card-alunos"><h2>Alunos</h2><p class="muted pequeno" style="margin:0">Carregando…</p></div>' : ''}
 
     <p class="ref" style="text-align:center"><a href="privacidade.html">Política de privacidade</a></p>
@@ -1103,7 +1121,6 @@ function extrasHtml(a) {
     it('Passada', x.passada_m ? `${br1(x.passada_m).replace(',0', '')} m` : null),
     it('Ritmo ajustado ao relevo', x.gap_pace ? `${fmtPace(x.gap_pace)}/km` : null),
     it('Carga (Intervals)', x.carga ?? null),
-    it('Esforço percebido', x.rpe ? `${x.rpe}/10` : null),
     it('Recuperação da FC', x.recuperacao_fc ? `−${x.recuperacao_fc} bpm em 1 min` : null),
     it('Calorias', x.calorias ? `${x.calorias} kcal` : null),
   ].join('');
@@ -1193,6 +1210,16 @@ function sheetTreino(id) {
     </div>`);
 }
 
+// esforço medido pelos dados (FC, ritmo, quebra), contra o normal do próprio corredor
+function esforcoHtml(fb) {
+  const e = fb?.detalhes?.esforco;
+  if (!e) return '';
+  const cor = { muito_acima: 'var(--erro)', acima: 'var(--alerta)', normal: 'var(--ok)', abaixo: 'var(--info)' }[e.nivel];
+  return `<h4 class="titulo-sec">Esforço medido</h4>${e.nota != null ? `<div class="esf" role="img" aria-label="Esforço ${br1(e.nota)} de 10; 5 é o seu normal"><i style="left:${e.nota * 10}%;background:${cor}"></i></div><div class="linha entre pequeno muted"><span>mais leve</span><span>seu normal</span><span>mais pesado</span></div>` : ''}
+    <p class="pequeno" style="margin:8px 0 0">${esc(textoEsforco(e, 'treinos como este'))}</p>
+    <p class="ref">Calculado pela FC, pelo ritmo e pela quebra; a nota marcada no relógio não entra. ${OBSERVACAO ? 'Em observação: ainda não muda os treinos. ' : ''}Com FC do pulso, os tiros têm mais erro; a cinta peitoral melhora.</p>`;
+}
+
 // conferência km a km: o que o treino pedia, o que foi feito e se a nota bate (conta independente da do feedback)
 function conferenciaHtml(a) {
   const t = S.treinos.find((x) => x.id === a.treino_id) || null;
@@ -1228,6 +1255,7 @@ function sheetAtividade(id) {
     ${reps.length ? `<table class="reps"><thead><tr><th>#</th><th>Dist.</th><th>Tempo</th><th>Pace</th><th>FC</th><th></th></tr></thead><tbody>
       ${reps.map((r) => `<tr><td>${r.n}</td><td>${r.dist_m} m</td><td>${fmtTempo(r.tempo_s)}</td><td>${fmtPace(r.pace)}</td><td>${r.fc ?? '—'}</td><td class="s-${r.status}">${stTxt[r.status]}</td></tr>`).join('')}
       </tbody></table><div class="ref">Faixa-alvo: ${fmtPace(fb.detalhes.alvo.min)}–${fmtPace(fb.detalhes.alvo.max)}/km${fb.detalhes.alvo.max_calor ? ` · com o calor, até ${fmtPace(fb.detalhes.alvo.max_calor)}/km` : ''}</div>` : ''}
+    ${esforcoHtml(fb)}
     ${conferenciaHtml(a)}
     ${a.desacoplamento != null ? `<div class="zona" style="margin-top:8px"><span>Desacoplamento (ritmo × FC)</span><b style="color:${a.desacoplamento < 5 ? 'var(--ok)' : a.desacoplamento <= 10 ? 'var(--alerta)' : 'var(--erro)'}">${br1(a.desacoplamento)}%</b></div>` : ''}
     ${extrasHtml(a)}
@@ -1391,6 +1419,7 @@ async function salvarPerfil(campos, msg = 'Salvo.') {
 
 function ligarFormsPerfil() {
   if (S.aba === 'perfil') atualizarCardCalor().catch((e) => console.warn(e));
+  if (S.aba === 'perfil' && S.acesso?.admin) atualizarCardCopia().catch((e) => console.warn(e));
   document.getElementById('clima_auto')?.addEventListener('change', (e) => comCarga(null, async () => { await salvarPerfil({ clima_auto: e.target.checked }, e.target.checked ? 'Ajuste pelo calor ligado.' : 'Ajuste pelo calor desligado.'); await api('calor'); await carregar(); render(); }));
   const ff = document.getElementById('form-forca');
   ff?.addEventListener('submit', (e) => {
@@ -1594,6 +1623,8 @@ document.addEventListener('click', (e) => {
     if (!confirm('Desconectar do Intervals.icu? Os treinos e feedbacks ficam salvos.')) return;
     return comCarga(el, async () => { await api('desconectar'); await carregar(); render(); toast('Desconectado.'); });
   }
+  if (acao === 'copia-agora') return comCarga(el, async () => { await atualizarCardCopia(await api('copia_agora')); toast('Cópia feita e conferida.'); });
+  if (acao === 'copia-baixar') return comCarga(el, async () => { const r = await api('copia_baixar'); location.href = r.url; });
   if (acao === 'clima-aceitar') return comCarga(el, async () => { const r = await api('clima_aceitar'); await carregar(); render(); toast(r.erro || !r.previsao ? 'Aceite salvo. A previsão ainda não respondeu; o Pace tenta de novo sozinho.' : 'Previsão ligada.', !!r.erro); });
   if (acao === 'clima-local') return comCarga(el, async () => {
     const pos = await new Promise((ok, erro) => { if (!navigator.geolocation) return erro(new Error('Este aparelho não informa o local.')); navigator.geolocation.getCurrentPosition(ok, () => erro(new Error('Não consegui o local. Libere a localização para o Pace no navegador.')), { timeout: 15000, maximumAge: 600000 }); });

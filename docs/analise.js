@@ -2,6 +2,7 @@
 // tendência aeróbica, condições, recuperação e o que muda no plano.
 // Mesma cópia usada no servidor (supabase/functions/corrida-api/analise.js).
 import { fmtPace } from './vdot.js';
+import { textoEsforco } from './esforco.js';
 
 const TIPOS = { leve: 'Leve', longo: 'Longo', tiros: 'Tiros', limiar: 'Limiar', prova: 'Teste', livre: 'Corrida' };
 const ICONES = { leve: '🟢', longo: '🛣️', tiros: '⚡', limiar: '🔥', prova: '🏁', livre: '🏃' };
@@ -86,6 +87,9 @@ export function analisarAmplo({ atividade: a, fb, treino, perfil, anteriores = [
     if (situacao?.anaer === 'deficit' && dist.anaer >= 5) t += ' O tempo na zona 5 também soma no anaeróbico, que está abaixo do ideal.';
     add('🎯', 'Intensidade', t);
   }
+
+  // 2b) esforço medido (esforco.js): em observação, ainda não muda o plano
+  add('💓', 'Esforço medido', textoEsforco(fb?.detalhes?.esforco, nome.toLowerCase()));
 
   // 3) comparação com o último do mesmo tipo
   const ant = anteriores.find((x) => x.tipo === tipo && x.id !== a.id);

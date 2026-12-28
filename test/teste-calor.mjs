@@ -51,4 +51,10 @@ assert.equal(C.planoDoCalor({ estrutura: est, hora: 11, clima: dia, horaAgora: 2
 assert.equal(C.mudouCalor(null, { pct: 0 }), false); assert.equal(C.mudouCalor({ pct: 3, hora: 11 }, { pct: 3.5, hora: 11 }), false); assert.equal(C.mudouCalor({ pct: 0 }, { pct: 2 }), true);
 const j = { properties: { timeseries: [{ time: '2026-12-28T14:00:00Z', data: { instant: { details: { air_temperature: 30.1, relative_humidity: 61 } } } }, { time: 'x', data: {} }] } };
 assert.deepEqual(C.lerPrevisao(j), [{ hora: '2026-12-28T14:00:00Z', temp: 30.1, ur: 61 }]); assert.deepEqual(C.lerPrevisao(null), []);
+// explicação: 22 °C com 96% é a umidade; 34 °C seco é a temperatura; 15 °C é bom
+const x = (temp, ur, o = {}) => C.explicarClima({ temp, ur, ritmo: 391, ...o }), txt = (e) => e.itens.map((i) => i.join(' ')).join(' | ');
+assert.match(x(22, 96).titulo, /umidade|abafado/i); assert.match(txt(x(22, 96, { porFc: true })), /com o ar seco \(40%\), seria zero.*Na mesma FC, espere/); assert.equal(x(22, 96).icone, '💧');
+assert.equal(x(36, 30).nivel, 'forte'); assert.match(txt(x(36, 30)), /sangue para a pele/); assert.equal(x(31, 40).icone, '🌡️');
+assert.equal(x(15, 60).nivel, 'bom'); assert.ok(!/No seu treino/.test(txt(x(15, 60)))); assert.equal(x(3, 80).nivel, 'frio');
+for (let t = -5; t <= 42; t += 1) for (let u = 5; u <= 100; u += 5) { const e = x(t, u); assert.ok(e.titulo && e.icone && !/undefined|NaN/.test(txt(e)), `${t} ${u}`); }
 console.log('OK: calor');

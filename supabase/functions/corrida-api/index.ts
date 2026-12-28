@@ -7,6 +7,7 @@ import { relatorioMes, avisoDoMes, mesAntes } from "./mes.js";
 import { conferir, CONF_VERSAO } from "./conferencia.js";
 import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
+import { medirEsforco, ESF_VERSAO } from "./esforco.js";
 import { aplicarCalor, segundosCalor, planoDoCalor, mudouCalor, horaDeCostume, lerPrevisao } from "./calor.js";
 import { estimarLimiar, camposLimiarAuto } from "./limiar.js";
 import { gerarBloco } from "./plano.js";
@@ -313,6 +314,7 @@ async function sincronizar(userId: string, dias = 21) {
   // a conferência vem antes do aviso, para o resultado dela ir junto na notificação
   let conferidas = 0;
   try { conferidas = await conferirCorridas(userId); } catch (e) { console.error("conferencia", e); }
+  try { await esforcoDasCorridas(userId, perfil); } catch (e) { console.error("esforco", e); }
   let notificados = 0;
   if (paraNotificar.length) { try { notificados = await analisarENotificar(userId, perfil, paraNotificar); } catch (e) { console.error("notificar", e); } }
   let claude = 0;
@@ -500,6 +502,26 @@ async function conferirCorridas(userId: string) {
     await admin.from("corrida_feedbacks").update({ detalhes: { ...(a.fb.detalhes || {}), conferencia: { v: c.v, ok: c.ok, avisos: c.avisos } } }).eq("id", a.fb.id);
   }
   return pend.length;
+}
+
+// Esforço medido (esforco.js) das corridas dos últimos 120 dias que ainda não têm: grava em corrida_feedbacks.detalhes.esforco.
+// Só informa: nenhum treino muda por ele enquanto estiver em observação.
+async function esforcoDasCorridas(userId: string, perfil: any) {
+  const { data } = await admin.from("corrida_atividades").select("id, data, inicio, treino_id, desacoplamento, intervalos, extras, corrida_feedbacks(id, detalhes)").eq("user_id", userId).gte("data", somarDias(hojeBR(), -120));
+  const lista = (data || []).map((a: any) => ({ ...a, fb: Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks })).filter((a: any) => a.fb)
+    .sort((p: any, q: any) => q.data.localeCompare(p.data) || String(q.inicio).localeCompare(String(p.inicio)));
+  const falta = lista.filter((a: any) => Number(a.fb.detalhes?.esforco_v || 0) < ESF_VERSAO);
+  if (!falta.length) return 0;
+  const ids = [...new Set(lista.map((a: any) => a.treino_id).filter(Boolean))];
+  const { data: ts } = ids.length ? await admin.from("corrida_treinos").select("id, tipo").in("id", ids) : { data: [] };
+  for (const a of lista) a.tipo = (ts || []).find((t: any) => t.id === a.treino_id)?.tipo || a.fb.detalhes?.tipo_inferido || "livre";
+  for (const a of falta) {
+    const esforco = medirEsforco({ atividade: a, tipo: a.tipo, detalhes: a.fb.detalhes, anteriores: lista.slice(lista.indexOf(a) + 1), perfil });
+    // lê de novo antes de gravar: a conferência também escreve em detalhes
+    const { data: f } = await admin.from("corrida_feedbacks").select("detalhes").eq("id", a.fb.id).single();
+    await admin.from("corrida_feedbacks").update({ detalhes: { ...(f?.detalhes || {}), esforco, esforco_v: ESF_VERSAO } }).eq("id", a.fb.id);
+  }
+  return falta.length;
 }
 
 // Corrida nova: chama a tarefa do Claude que revisa a avaliação. Só roda quando chega corrida, uma vez por corrida, e só
@@ -808,6 +830,68 @@ async function hotmartSalvar(hottok: unknown) {
   return alunosListar();
 }
 
+// ---------------- cópia de segurança ----------------
+// Uma por semana, no balde privado "corrida-copias" (sem regra de acesso: só o servidor lê). Fica 28 dias. Não entram as chaves
+// (corrida_segredos, corrida_sistema), os endereços de notificação nem as imagens dos prints. Depois de gravar, lê o arquivo de
+// volta e confere as linhas, porque cópia que não abre não serve.
+const COPIA_TABELAS = ["corrida_perfil", "corrida_treinos", "corrida_atividades", "corrida_feedbacks", "corrida_carga", "corrida_status", "corrida_zonas", "corrida_checkin", "corrida_bemestar", "corrida_forca", "corrida_alunos"];
+const BALDE = "corrida-copias";
+async function fazerCopia() {
+  const dados: Record<string, any[]> = {}, linhas: Record<string, number> = {};
+  for (const t of COPIA_TABELAS) {
+    dados[t] = [];
+    const chave = t === "corrida_alunos" ? "email" : t === "corrida_bemestar" ? "data" : t === "corrida_perfil" ? "user_id" : "id";
+    for (let i = 0; ; i += 500) {
+      let q = admin.from(t).select("*").order(chave);
+      if (t === "corrida_bemestar") q = q.order("user_id");
+      const { data, error } = await q.range(i, i + 499);
+      if (error) throw new Error(`${t}: ${error.message}`);
+      dados[t].push(...(data || []));
+      if ((data || []).length < 500) break;
+    }
+    linhas[t] = dados[t].length;
+  }
+  const contas: any[] = [];
+  for (const p of dados.corrida_perfil) { const { data: u } = await admin.auth.admin.getUserById(p.user_id); contas.push({ user_id: p.user_id, email: u?.user?.email ?? null }); }
+  const em = new Date().toISOString(), nome = `pace-${em.slice(0, 16).replace(":", "h")}.json.gz`;
+  const texto = JSON.stringify({ formato: 1, em, linhas, contas, dados });
+  const arq = await new Response(new Blob([texto]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  const { error } = await admin.storage.from(BALDE).upload(nome, arq, { contentType: "application/gzip", upsert: true });
+  if (error) throw new Error(`gravar: ${error.message}`);
+  const { data: lido, error: e2 } = await admin.storage.from(BALDE).download(nome);
+  if (e2 || !lido) throw new Error(`ler de volta: ${e2?.message}`);
+  const v = JSON.parse(await new Response(lido.stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  for (const t of COPIA_TABELAS) if (v.dados[t]?.length !== linhas[t]) throw new Error(`conferência: ${t}`);
+  const { error: e3 } = await admin.from("corrida_sistema").update({ copia_em: em, copia_info: { nome, linhas, bytes: arq.size } }).eq("id", 1);
+  if (e3) throw e3;
+  // só depois da cópia nova conferida é que as de mais de 28 dias saem
+  const { data: lista } = await admin.storage.from(BALDE).list("", { limit: 100 });
+  const velhas = (lista || []).filter((f: any) => f.name.startsWith("pace-") && f.name.slice(5, 15) < somarDias(em.slice(0, 10), -28)).map((f: any) => f.name);
+  if (velhas.length) await admin.storage.from(BALDE).remove(velhas);
+  return { em, linhas, bytes: arq.size };
+}
+async function copiaSemanal() {
+  const { data: s } = await admin.from("corrida_sistema").select("copia_em, copia_info, copia_tentativa").eq("id", 1).single();
+  const dias = (x: any) => (x ? (Date.now() - +new Date(x)) / 864e5 : 999);
+  if (dias(s?.copia_em) < 7 || dias(s?.copia_tentativa) < 0.25) return null; // se falhar, tenta de novo em 6 horas
+  await admin.from("corrida_sistema").update({ copia_tentativa: new Date().toISOString() }).eq("id", 1);
+  try { return await fazerCopia(); } catch (e) {
+    await admin.from("corrida_sistema").update({ copia_info: { ...(s?.copia_info || {}), erro: String((e as Error).message).slice(0, 200) } }).eq("id", 1);
+    return { erro: (e as Error).message };
+  }
+}
+async function acaoCopia(acao: string) {
+  if (acao === "copia_agora") await fazerCopia();
+  const { data: s } = await admin.from("corrida_sistema").select("copia_em, copia_info").eq("id", 1).single();
+  if (acao === "copia_baixar") {
+    if (!s?.copia_info?.nome) throw new Error("Ainda não há cópia para baixar.");
+    const { data, error } = await admin.storage.from(BALDE).createSignedUrl(s.copia_info.nome, 60, { download: s.copia_info.nome });
+    if (error) throw error;
+    return { ok: true, url: data.signedUrl };
+  }
+  return { ok: true, em: s?.copia_em ?? null, info: s?.copia_info ?? null };
+}
+
 async function rotinaCron() {
   const { data } = await admin.from("corrida_segredos").select("user_id");
   const saida: Record<string, unknown> = {};
@@ -830,7 +914,9 @@ Deno.serve(async (req) => {
       if (cronHdr !== (CRON_SECRET || sis?.cron_secret)) return resposta({ erro: "não autorizado" }, 401);
       const corpo = await req.json().catch(() => ({}));
       if (corpo.teste_push) return resposta(await enviarPush("", { titulo: "teste", corpo: "teste" }, [corpo.teste_push]));
-      return resposta(await rotinaCron());
+      const r: any = await rotinaCron();
+      const copia = await copiaSemanal().catch((e) => ({ erro: String(e.message) }));
+      return resposta(copia ? { ...r, copia } : r);
     }
 
     if (req.headers.get("x-hotmart-hottok") !== null) return await webhookHotmart(req);
@@ -851,6 +937,10 @@ Deno.serve(async (req) => {
       const fd = await req.formData();
       const arquivos = fd.getAll("file").filter((x): x is File => x instanceof File);
       return resposta(await enviarArquivos(uid, arquivos));
+    }
+    if (["copia_situacao", "copia_agora", "copia_baixar"].includes(body.action)) {
+      if (!acesso.admin) return resposta({ erro: "Só o treinador pode fazer isso." }, 403);
+      return resposta(await acaoCopia(body.action));
     }
     if (body.action === "clima_aceitar") {
       if (!acesso.admin) return resposta({ erro: "Só o treinador pode fazer isso." }, 403);

@@ -273,8 +273,13 @@ body.sheet-aberto { overflow: hidden; }
 
 /* calor e força */
 .calor { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg2); border-left: 3px solid var(--alerta); font-size: 14px; }
-.calor.forte { border-left-color: var(--erro); }
+.calor.forte { border-left-color: var(--erro); } .calor.bom { border-left-color: var(--ok); } .calor.frio { border-left-color: var(--info); }
+.entenda { margin-top: 8px; } .entenda summary { cursor: pointer; color: var(--acento2); font-weight: 600; } .entenda dl { margin: 8px 0 0; font-size: 13px; line-height: 1.45; } .entenda dt { font-weight: 700; } .entenda dd { margin: 0 0 8px; color: var(--tx2); }
 .calor select { background: var(--card); border: 1px solid var(--linha); border-radius: 8px; padding: 4px 6px; font-size: 16px; }
 .card.ex { margin-bottom: 10px; box-shadow: none; } .card.ex details { margin-top: 6px; } .card.ex summary { cursor: pointer; color: var(--acento2); font-weight: 600; } .card.ex ol { margin: 8px 0; padding-left: 18px; }
 .ex-dose { font-weight: 700; white-space: nowrap; }
 .dia-fz { display: block; font-size: 11px; line-height: 1; margin-top: 4px; }
+
+/* esforço medido */
+.esf { position: relative; height: 10px; border-radius: 6px; margin: 10px 8px 8px; background: linear-gradient(to right, var(--linha) calc(50% - 1px), var(--tx2) calc(50% - 1px), var(--tx2) calc(50% + 1px), var(--linha) calc(50% + 1px)); }
+.esf i { position: absolute; top: -4px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; border: 3px solid var(--bg); }

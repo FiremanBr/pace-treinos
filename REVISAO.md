@@ -21,6 +21,7 @@ O aviso vem no bloco `routine-fire-payload` e traz o identificador da corrida (`
    - Os textos do feedback dizem algo que os dados desmentem?
    - O próximo treino do mesmo tipo combina com a nota (85 ou mais avança, 65 a 84 repete, abaixo de 65 diminui)?
    - Há algo em `detalhes.conferencia.avisos`?
+   - `detalhes.esforco` (esforço medido) é só informação e está em observação: não entra na nota nem muda o plano. A nota de esforço marcada no relógio (`extras.rpe`) não é confiável; não use.
 4. Termine com uma mensagem ao usuário:
    - Se tudo bate: uma ou duas linhas, com a nota e a confirmação de que foi conferida.
    - Se achar erro: diga qual é, mostre os km ou tiros que provam, a nota atual, a nota que seria correta e a causa provável, e peça que ele responda "corrige" em uma conversa. Não corrija sozinho.

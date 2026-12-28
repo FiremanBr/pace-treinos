@@ -86,3 +86,22 @@ export function lerPrevisao(json, limite = 60) {
   return (json?.properties?.timeseries || []).slice(0, limite).map((x) => ({ hora: x.time, temp: x.data?.instant?.details?.air_temperature, ur: x.data?.instant?.details?.relative_humidity }))
     .filter((x) => x.hora && Number.isFinite(x.temp) && Number.isFinite(x.ur));
 }
+
+// Explicação do clima para a tela: o que pesa mais (temperatura ou umidade), por quê e o que esperar.
+// ritmo: limite lento do ritmo leve do corredor (s/km), para dizer quanto o calor custa num treino guiado pela FC.
+export function explicarClima({ temp, ur, ritmo = null, porFc = false }) {
+  const pct = pctCalor(temp, ur), forte = calorForte(temp, ur), po = orvalho(temp, ur), seco = pctCalor(temp, 40);
+  const daUmidade = pct - seco; // quanto do ajuste some se o ar estivesse seco (40%)
+  const abafado = pct > 0 && daUmidade >= pct / 2;
+  const nivel = forte ? 'forte' : pct >= 2.5 ? 'pesado' : pct > 0 ? 'atencao' : temp <= 5 ? 'frio' : 'bom';
+  const titulo = { forte: 'Calor forte: risco de verdade', pesado: abafado ? 'Abafado: a umidade vai pesar' : 'Quente: vai pesar', atencao: abafado ? 'Um pouco abafado' : 'Um pouco quente', frio: 'Frio: capriche no aquecimento', bom: 'Clima bom para correr' }[nivel];
+  const n = (x) => String(x).replace('.', ',');
+  const itens = [
+    ['Umidade', `Mais alta é pior no calor. O corpo se resfria quando o suor evapora; com o ar úmido, ele escorre sem evaporar, e o coração bate mais rápido no mesmo ritmo. ${po >= 21 ? `Com ${ur}% a ${temp} °C, evapora muito pouco.` : po >= 16 ? `Com ${ur}% a ${temp} °C, evapora mais devagar.` : ur < 30 ? `Com ${ur}%, o suor seca tão rápido que você nem percebe quanto perde: beba água.` : `Com ${ur}% a ${temp} °C, evapora bem.`}`],
+    ['Temperatura', `${temp >= 28 ? 'Alta: o corpo manda mais sangue para a pele, para se resfriar, e sobra menos para as pernas.' : temp >= 20 ? 'Moderada: sozinha, pesa pouco. O que decide é a umidade junto com ela.' : temp > 5 ? 'Boa para correr: o corpo perde calor com facilidade.' : 'Baixa: o músculo demora a aquecer.'}`],
+    ['Juntas', pct ? `Ponto de orvalho de ${n(Math.round(po))} °C (${po >= 21 ? 'muito abafado' : po >= 18 ? 'abafado' : po >= 13 ? 'começa a pesar' : 'ar leve'}). A ${temp} °C, o ajuste é de ${n(pct)}% no ritmo contínuo; ${seco >= pct ? 'mesmo com o ar seco (40%) seria igual: aqui quem manda é a temperatura' : `com o ar seco (40%), seria ${seco ? `de ${n(seco)}%` : 'zero'}`}.` : `Ponto de orvalho de ${n(Math.round(po))} °C. Hoje as duas somadas não pedem ajuste.`],
+  ];
+  if (pct && ritmo) { const s = Math.round((ritmo * pct) / 100); itens.push(['No seu treino', porFc ? `Na mesma FC, espere correr até uns ${s} s/km mais devagar. É normal: não force para compensar.` : 'O alvo do relógio já vem mais lento. Quem segura o ritmo de sempre faz mais esforço do que o treino pede.']); }
+  itens.push(['O que fazer', nivel === 'forte' ? 'Se puder, troque o horário ou faça só o leve. Beba água antes e durante. Tontura, enjoo, arrepio ou confusão: pare, vá para a sombra e peça ajuda.' : pct ? 'Beba água antes de sair, use roupa clara e leve e comece mais devagar que o normal.' : temp <= 5 ? 'Aqueça por mais tempo e comece com uma camada que dê para tirar.' : 'Nada especial. Beba água normalmente.']);
+  return { nivel, titulo, icone: { forte: '🥵', pesado: abafado ? '💧' : '🌡️', atencao: abafado ? '💧' : '🌡️', frio: '🥶', bom: '✅' }[nivel], itens };
+}
