@@ -50,7 +50,7 @@ export function estimarLimiar({ atividades, perfil, hoje }) {
     const p = mediana(reps.map((r) => r.pace)), h = Math.max(...reps.map((r) => r.fc));
     const corr = h < fc - 8 ? -5 : h > fc + 3 ? 5 : 0;
     // cumprir o ritmo pedido com FC normal só repete o alvo de volta: não diz se o limiar mudou
-    if (!corr && d.alvo.min && p >= d.alvo.min - 3 && p <= d.alvo.max + 3) continue;
+    if (!corr && d.alvo.min && p >= d.alvo.min - 3 && p <= (d.alvo.max_calor ?? d.alvo.max) + 3) continue;
     blocos.push({ data: a.data, pace: p, fc: h, amostra: p + corr });
   }
   blocos.sort((x, y) => String(y.data).localeCompare(String(x.data)));

@@ -7,6 +7,7 @@ import { relatorioMes, avisoDoMes, mesAntes } from "./mes.js";
 import { conferir, CONF_VERSAO } from "./conferencia.js";
 import webpush from "npm:web-push@3.6.7";
 import { textoIntervals } from "./estrutura.js";
+import { aplicarCalor, segundosCalor, planoDoCalor, mudouCalor, horaDeCostume, lerPrevisao } from "./calor.js";
 import { estimarLimiar, camposLimiarAuto } from "./limiar.js";
 import { gerarBloco } from "./plano.js";
 import { provaDoPerfil } from "./prova.js";
@@ -81,12 +82,14 @@ async function enviarTreinos(userId: string, ids: string[]) {
   const { data: treinos } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).in("id", ids);
   const resultado: Record<string, string> = {};
   for (const t of treinos || []) {
+    const pct = Number(t.calor?.pct) || 0, seg = segundosCalor(t.estrutura, pct);
     const evento = {
       category: "WORKOUT",
       type: "Run",
       start_date_local: `${t.data}T00:00:00`,
       name: t.titulo,
-      description: textoIntervals(t.estrutura || [], t.porque),
+      // o plano guarda o ritmo sem calor; o ajuste entra só no que vai para o relógio
+      description: textoIntervals(aplicarCalor(t.estrutura, pct), `${seg ? `Calor: ${t.calor.temp} °C às ${t.calor.hora}h, alvo +${seg} s/km. ` : ""}${t.porque || ""}`),
     };
     try {
       let ev;
@@ -245,6 +248,7 @@ async function sincronizar(userId: string, dias = 21) {
       rpe: det.icu_rpe ?? null, sensacao: det.feel ?? null, recuperacao_fc: det.icu_hrr?.hrr ?? null,
       fc_max_atleta: det.athlete_max_hr ?? null, dispositivo: det.device_name ?? null,
       zonas: an.zonas ?? null, metades: an.metades ?? null,
+      clima: a.start_date ? await climaNaCorrida(perfil, a.start_date, Number(a.elapsed_time ?? a.moving_time)) : null,
     };
     const atividade = {
       user_id: userId, intervals_activity_id: String(a.id), treino_id: treino?.id ?? null, data,
@@ -288,6 +292,10 @@ async function sincronizar(userId: string, dias = 21) {
   let adaptados = 0;
   try { adaptados = await adaptarServidor(userId, perfil); } catch (e) { console.error("adaptar", e); }
 
+  // calor: ajusta o alvo dos treinos de hoje e amanhã pela previsão
+  let calor = 0;
+  try { calor = await ajustarCalor(userId, perfil); } catch (e) { console.error("calor", e); }
+
   // envio automático dos próximos 7 dias
   let enviados = 0;
   if (perfil.envio_auto) {
@@ -311,7 +319,7 @@ async function sincronizar(userId: string, dias = 21) {
   if (paraNotificar.length) { try { claude = await avisarClaude(userId, paraNotificar); } catch (e) { console.error("claude", e); } }
   await admin.from("corrida_perfil").update({ ultima_sync: new Date().toISOString() }).eq("user_id", userId);
   // claude_chave: só diz se o segredo existe e tem o formato esperado (nunca o valor)
-  return { ok: true, claude_chave: /^sk-ant-/.test(Deno.env.get("CLAUDE_TAREFA_TOKEN")?.trim() || ""), conferidas, claude, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete, relatorio };
+  return { ok: true, claude_chave: /^sk-ant-/.test(Deno.env.get("CLAUDE_TAREFA_TOKEN")?.trim() || ""), conferidas, claude, novas: novos.length, atividades: novos, enviados, refeitos, adaptados, notificados, bemestar, bloco_novo: blocoNovo, vdot_novo: vdotNovo, lembrete, relatorio, calor };
 }
 
 async function sincronizarBemestar(userId: string, chave: string, atleta: string, dias: number) {
@@ -514,6 +522,94 @@ async function avisarClaude(userId: string, ids: string[]) {
     if (r.ok) ok++; else console.error("claude", r.status, (await r.text()).slice(0, 200));
   }
   return ok;
+}
+
+// ---------------- calor ----------------
+// Previsão do MET Norway (api.met.no, CC BY 4.0, uso comercial permitido). Os termos exigem que uma pessoa leia e aceite:
+// nada é buscado enquanto corrida_sistema.clima_aceito_em estiver vazio (botão do treinador no Perfil). Regras seguidas:
+// identificação no User-Agent, cabeçalhos Expires e If-Modified-Since, coordenadas curtas e um pedido por lugar, para todos
+// os corredores dele. Cada hora fica em corrida_clima com a última previsão feita antes dela: é o "clima da hora da corrida".
+const LUGAR = (p: any) => (p?.clima_lat != null && p?.clima_lon != null ? `${Number(p.clima_lat).toFixed(2)},${Number(p.clima_lon).toFixed(2)}` : null);
+async function atualizarClima(lugar: string) {
+  const { data: sis } = await admin.from("corrida_sistema").select("clima_aceito_em").eq("id", 1).single();
+  if (!sis?.clima_aceito_em) return false;
+  const { data: l } = await admin.from("corrida_clima_lugar").select("*").eq("lugar", lugar).maybeSingle();
+  if (l?.expira && new Date(l.expira) > new Date()) return true;
+  const [lat, lon] = lugar.split(",");
+  const r = await fetch(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`, {
+    headers: { "User-Agent": "PaceTreinos/1.0 https://firemanbr.github.io/pace-treinos/", ...(l?.modificado ? { "If-Modified-Since": l.modificado } : {}) },
+  });
+  // sem Expires ou com erro, espera 30 min antes de tentar de novo
+  const exp = new Date(r.headers.get("expires") || ""), minimo = Date.now() + 30 * 60000;
+  const expira = new Date(isNaN(+exp) || +exp < minimo ? minimo : +exp).toISOString();
+  if (r.status === 304) { await admin.from("corrida_clima_lugar").update({ expira, erro: null }).eq("lugar", lugar); return true; }
+  if (!r.ok) { await r.body?.cancel(); await admin.from("corrida_clima_lugar").upsert({ lugar, expira, erro: `HTTP ${r.status}` }); return false; }
+  const linhas = lerPrevisao(await r.json()).map((x: any) => ({ lugar, ...x }));
+  if (linhas.length) { const { error } = await admin.from("corrida_clima").upsert(linhas, { onConflict: "lugar,hora" }); if (error) throw error; }
+  await admin.from("corrida_clima_lugar").upsert({ lugar, expira, modificado: r.headers.get("last-modified"), erro: linhas.length ? null : "previsão vazia" });
+  await admin.from("corrida_clima").delete().lt("hora", new Date(Date.now() - 30 * 864e5).toISOString());
+  return linhas.length > 0;
+}
+
+// média das horas em que a corrida aconteceu
+async function climaNaCorrida(perfil: any, inicio: string, dur: number) {
+  const lugar = LUGAR(perfil);
+  if (!lugar) return null;
+  const ini = new Date(inicio), de = new Date(Math.floor(+ini / 36e5) * 36e5), ate = new Date(+ini + (dur || 0) * 1000);
+  const { data } = await admin.from("corrida_clima").select("temp, ur").eq("lugar", lugar).gte("hora", de.toISOString()).lte("hora", ate.toISOString());
+  if (!data?.length) return null;
+  const m = (k: "temp" | "ur") => Math.round((data.reduce((s: number, x: any) => s + Number(x[k]), 0) / data.length) * 10) / 10;
+  return { temp: m("temp"), ur: m("ur") };
+}
+
+const diaHoraBR = (d: Date) => { const [data, h] = d.toLocaleString("sv-SE", { timeZone: "America/Sao_Paulo" }).split(" "); return { data, hora: Number(h.slice(0, 2)) }; };
+// Hoje e amanhã: a previsão mais longe que isso erra demais. Teste e prova não mudam de alvo.
+async function ajustarCalor(userId: string, perfil: any) {
+  const lugar = LUGAR(perfil), agora = diaHoraBR(new Date()), hoje = agora.data, amanha = somarDias(hoje, 1);
+  const ligado = perfil.clima_auto !== false && !!lugar && await atualizarClima(lugar);
+  const { data: ts } = await admin.from("corrida_treinos").select("*").eq("user_id", userId).in("status", ["planejado", "enviado"]).gte("data", hoje).lte("data", somarDias(hoje, 8));
+  const alvo = (t: any) => ligado && t.data <= amanha && t.tipo !== "prova";
+  if (!(ts || []).some((t: any) => t.calor || alvo(t))) return 0;
+  const [{ data: cl }, { data: ats }] = await Promise.all([
+    admin.from("corrida_clima").select("hora, temp, ur").eq("lugar", lugar || "").gte("hora", `${hoje}T03:00:00Z`),
+    admin.from("corrida_atividades").select("inicio, treino_id, corrida_feedbacks(detalhes)").eq("user_id", userId).gte("data", somarDias(hoje, -60)),
+  ]);
+  const idsT = [...new Set((ats || []).map((a: any) => a.treino_id).filter(Boolean))];
+  const { data: tipos } = idsT.length ? await admin.from("corrida_treinos").select("id, tipo").in("id", idsT) : { data: [] };
+  const corridas = (ats || []).map((a: any) => { const f = Array.isArray(a.corrida_feedbacks) ? a.corrida_feedbacks[0] : a.corrida_feedbacks; return { inicio: a.inicio, tipo: (tipos || []).find((t: any) => t.id === a.treino_id)?.tipo || f?.detalhes?.tipo_inferido }; });
+  const clima = (cl || []).map((c: any) => ({ ...diaHoraBR(new Date(c.hora)), temp: Number(c.temp), ur: Number(c.ur) }));
+  const reenviar: string[] = [];
+  let n = 0;
+  for (const t of ts || []) {
+    const hora = t.hora ?? horaDeCostume(t.tipo, corridas);
+    let novo: any = alvo(t) ? planoDoCalor({ estrutura: t.estrutura, hora, clima: clima.filter((c: any) => c.data === t.data), horaAgora: t.data === hoje ? agora.hora : null }) : null;
+    if (alvo(t) && !novo && t.calor) continue; // sem previsão para a hora: mantém o que já foi mandado
+    const mudou = mudouCalor(t.calor, novo);
+    if (novo && t.calor && !mudou) novo = { ...novo, pct: t.calor.pct, seg: t.calor.seg };
+    if (JSON.stringify(novo) === JSON.stringify(t.calor && Object.fromEntries(Object.keys(novo || t.calor).map((k) => [k, t.calor[k]])))) continue;
+    await admin.from("corrida_treinos").update({ calor: novo }).eq("id", t.id);
+    if (mudou) { n++; if (t.intervals_event_id) reenviar.push(t.id); }
+  }
+  if (reenviar.length) await enviarTreinos(userId, reenviar);
+  return n;
+}
+
+// tela: situação da previsão; com id e hora, grava a hora em que o corredor vai sair e refaz a conta
+async function acaoCalor(userId: string, body: any) {
+  const { perfil } = await contexto(userId);
+  if (body.id) {
+    const h = body.hora === null || body.hora === "" ? null : Number(body.hora);
+    if (h !== null && !(Number.isInteger(h) && h >= 0 && h <= 23)) throw new Error("Hora inválida.");
+    const { error } = await admin.from("corrida_treinos").update({ hora: h }).eq("id", body.id).eq("user_id", userId);
+    if (error) throw error;
+  }
+  const mudou = perfil ? await ajustarCalor(userId, perfil) : 0;
+  const lugar = LUGAR(perfil);
+  const [{ data: sis }, { data: l }] = await Promise.all([
+    admin.from("corrida_sistema").select("clima_aceito_em").eq("id", 1).single(),
+    admin.from("corrida_clima_lugar").select("expira, erro").eq("lugar", lugar || "").maybeSingle(),
+  ]);
+  return { ok: true, aceito: !!sis?.clima_aceito_em, lugar, erro: l?.erro || null, previsao: !!l && !l.erro, mudou };
 }
 
 // ---------------- notificações (Web Push) ----------------
@@ -755,6 +851,12 @@ Deno.serve(async (req) => {
       const arquivos = fd.getAll("file").filter((x): x is File => x instanceof File);
       return resposta(await enviarArquivos(uid, arquivos));
     }
+    if (body.action === "clima_aceitar") {
+      if (!acesso.admin) return resposta({ erro: "Só o treinador pode fazer isso." }, 403);
+      const { error } = await admin.from("corrida_sistema").update({ clima_aceito_em: new Date().toISOString() }).eq("id", 1);
+      if (error) throw error;
+      return resposta(await acaoCalor(uid, {}));
+    }
     if (String(body.action || "").startsWith("aluno") || body.action === "hotmart_salvar") {
       if (!acesso.admin) return resposta({ erro: "Só o treinador pode fazer isso." }, 403);
       if (body.action === "aluno_senha") return resposta(await alunoSenhaProvisoria(body.email));
@@ -769,6 +871,7 @@ Deno.serve(async (req) => {
       case "enviar": return resposta(await enviarTreinos(uid, body.ids || []));
       case "excluir": return resposta(await excluirTreinos(uid, body.ids || []));
       case "sincronizar": return resposta(await sincronizar(uid, Number(body.dias) || 21));
+      case "calor": return resposta(await acaoCalor(uid, body));
       case "push_teste": return resposta(await pushTeste(uid));
       default: return resposta({ erro: "Ação desconhecida." }, 400);
     }

@@ -2,6 +2,7 @@
 // Mesma cópia usada no servidor (supabase/functions/corrida-api/feedback.js).
 import { zonasDePace, fmtPace, calcularVdot, vdotPorPace } from './vdot.js';
 import { passoPrincipal } from './estrutura.js';
+import { calorDaNota, folgaCalor } from './calor.js';
 
 const TOL = 3; // tolerância em s/km fora da faixa
 const media = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
@@ -260,8 +261,11 @@ function pontosExtras(atividade, add, detalhes) {
 }
 
 export function gerarFeedback(args) {
-  const fb = avaliar(args);
-  fb.detalhes = { ...(fb.detalhes || {}), v: FB_VERSAO };
+  // calor: a faixa que vale na nota abre no limite lento (o rápido fica igual)
+  const c = calorDaNota(args.treino, args.atividade);
+  const fb = avaliar(c ? { ...args, treino: { ...args.treino, estrutura: folgaCalor(args.treino.estrutura, c.pct) } } : args);
+  fb.detalhes = { ...(fb.detalhes || {}), v: FB_VERSAO, ...(c ? { calor: c } : {}) };
+  if (c?.seg) fb.pontos.push({ tipo: 'info', texto: `Calor de ${Math.round(c.temp)} °C com umidade de ${Math.round(c.ur)}% (${c.fonte}): a nota aceitou até ${c.seg} s/km mais lento no ritmo pedido. Quem segurou o ritmo original também fica com a nota cheia.` });
   return fb;
 }
 
@@ -364,7 +368,7 @@ function avaliar({ treino, atividade, perfil }) {
       fc: w.fc_media || null, status: classificar(Math.round(w.pace_s_km), alvo.min, alvo.max, tolTiro(alvo)),
     }));
     detalhes.reps = reps;
-    detalhes.alvo = { min: alvo.min, max: alvo.max, zona: alvo.zona, reps: alvo.reps };
+    detalhes.alvo = { min: alvo.min, max: alvo.max_base ?? alvo.max, zona: alvo.zona, reps: alvo.reps, ...(alvo.max_base ? { max_calor: alvo.max } : {}) };
 
     if (!reps.length) {
       add('alerta', 'Não identifiquei os tiros nos dados, então não dei nota. Rode o treino estruturado no relógio (ele separa cada etapa em uma volta) para eu conseguir avaliar tiro a tiro.');

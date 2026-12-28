@@ -11,6 +11,7 @@ O aviso vem no bloco `routine-fire-payload` e traz o identificador da corrida (`
    - Zona E: ritmo entre `min` e `max` (s/km), margem de 3 s. No treino do tipo leve, ir mais devagar não é erro.
    - Zona Z2: vale a FC média até `fc_max`; o ritmo não conta.
    - Zonas R, I e T: cada tiro ou bloco contra `min` e `max`, margem de 6 s até 400 m, 4 s até 800 m e 3 s acima disso. Zona rec é recuperação.
+   - Calor: se `detalhes.calor` existir, o limite lento (`max`) das etapas por ritmo abre `pct` % nas zonas E e T, 70% disso na I e 50% na R (`detalhes.alvo.max_calor`). O limite rápido não muda, e o plano (`estrutura`) guarda o ritmo sem calor. O dado vem de `extras.clima` (hora da corrida) ou de `corrida_treinos.calor` (o que foi mandado ao relógio): vale o maior.
    - Voltas com menos de 100 m são sobra e não contam.
 3. Verifique:
    - A corrida está ligada ao treino certo? O treino pode ser feito em outro dia; o nome gravado no relógio traz o título.

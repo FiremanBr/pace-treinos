@@ -9,6 +9,8 @@ import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
 import { conferir } from './conferencia.js';
 import { relatorioMes, mesesComRelatorio } from './mes.js';
+import { aplicarCalor, segundosCalor } from './calor.js';
+import { sessoesForca, doseTxt, contagem, faseDe, FASES, EXERCICIOS, SENSACOES } from './forca.js';
 import { estimarLimiar, camposLimiarAuto } from './limiar.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -18,7 +20,7 @@ const $toast = document.getElementById('toast');
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch((e) => console.warn('sw', e));
 
-const S = { sessao: null, acesso: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], bemestar: [], checkin: null, adaptado: false, ocupado: false };
+const S = { sessao: null, acesso: null, aba: 'hoje', perfil: null, treinos: [], atividades: [], carga: null, status: null, zonas: [], bemestar: [], checkin: null, forca: [], adaptado: false, ocupado: false };
 
 const TIPOS = {
   leve: { nome: 'Leve', ic: '🟢' }, tiros: { nome: 'Tiros', ic: '⚡' }, limiar: { nome: 'Limiar', ic: '🔥' },
@@ -100,6 +102,8 @@ async function carregar() {
     sb.from('corrida_bemestar').select('*').gte('data', somarDias(hoje(), -35)).order('data'),
     sb.from('corrida_checkin').select('*').order('data', { ascending: false }).limit(1),
   ]);
+  S.forca = [];
+  if (perfil.forca?.ativo) { const { data: fs } = await sb.from('corrida_forca').select('*').order('data'); S.forca = fs || []; }
   S.bemestar = bem || [];
   S.checkin = cks?.[0] || null;
   S.carga = cargas?.[0] || null;
@@ -628,9 +632,10 @@ function telaHoje() {
   const semana = Array.from({ length: 7 }, (_, i) => {
     const d = somarDias(seg, i);
     const { t, feito } = diaDaSemana(d);
+    const fz = forcaDoDia(d);
     return `<div class="dia ${d === h ? 'hoje' : ''} ${feito ? 'feito' : ''} ${t ? 't-' + t.tipo : ''}" data-dia="${d}">
       ${DIAS[dt(d).getDay()]}<b>${dt(d).getDate()}</b><div class="ponto" style="${t ? '' : 'background:transparent'}"></div>
-      <small class="dia-tit">${t ? esc(t.titulo) : 'Descanso'}</small></div>`;
+      ${fz ? '<span class="dia-fz">💪</span>' : ''}<small class="dia-tit">${t ? esc(t.titulo) : fz ? 'Força' : 'Descanso'}</small></div>`;
   }).join('');
 
   let heroHtml;
@@ -640,7 +645,8 @@ function telaHoje() {
       <div class="linha entre">${chipTipo(proximo.tipo)}<span class="st st-${proximo.status}">${STATUS[proximo.status]}</span></div>
       <div class="muted pequeno" style="margin-top:10px">${ehHoje ? 'Hoje' : dataCurta(proximo.data)}${proximo.distancia_m ? ` · ~${km(proximo.distancia_m)} km` : ''}</div>
       <div class="grande">${esc(proximo.titulo)}</div>
-      ${passosHtml(proximo.estrutura, proximo.tipo)}
+      ${calorHtml(proximo)}
+      ${passosHtml(estruturaTela(proximo), proximo.tipo)}
       <div class="porque">${esc(proximo.porque || '')}</div>
       <div class="acoes">
         ${conectado() ? `<button class="btn prim" data-enviar="${proximo.id}">${proximo.status === 'enviado' ? '↻ Reenviar ao Garmin' : '⌚ Enviar ao Garmin'}</button>` : ''}
@@ -671,11 +677,11 @@ function telaHoje() {
   const metaHtml = cardMeta(z);
 
   // celular: uma coluna na ordem de sempre · computador (≥1100 px): 2 colunas
-  const bl = { conexao: conexaoHtml, semana: `<div class="semana">${semana}</div>`, relogio: cardRelogio(), hero: heroHtml, analise: fbHtml, checkin: cardCheckin(), garmin: cardGarmin(), meta: metaHtml };
+  const bl = { conexao: conexaoHtml, semana: `<div class="semana">${semana}</div>`, relogio: cardRelogio(), hero: heroHtml, forca: cardForca(), analise: fbHtml, checkin: cardCheckin(), garmin: cardGarmin(), meta: metaHtml };
   const modo = modoLayout();
   const col = (cls, ks) => `<div class="col ${cls}">${ks.map((k) => bl[k]).join('')}</div>`;
-  const corpo = modo === 2 ? col('col-a', ['hero', 'analise']) + col('col-c', ['relogio', 'meta', 'checkin', 'garmin'])
-    : ['relogio', 'hero', 'analise', 'checkin', 'garmin', 'meta'].map((k) => bl[k]).join('');
+  const corpo = modo === 2 ? col('col-a', ['hero', 'forca', 'analise']) + col('col-c', ['relogio', 'meta', 'checkin', 'garmin'])
+    : ['relogio', 'hero', 'forca', 'analise', 'checkin', 'garmin', 'meta'].map((k) => bl[k]).join('');
   return `<header class="topo"><div><h1>Olá${S.perfil.nome ? ', ' + esc(S.perfil.nome.split(' ')[0]) : ''} 👋</h1><div class="sub">${dataCurta(h)}</div></div>${modo > 1 ? `<div class="topo-dir">${conexaoHtml}</div>` : ''}</header>
   <main class="tela-hoje modo-${modo}">
     ${modo > 1 ? '' : conexaoHtml}
@@ -688,12 +694,13 @@ function telaPlano() {
   const h = hoje();
   const futuros = S.treinos.filter((t) => t.data >= somarDias(segundaDe(h), -7));
   const porSemana = {};
+  const fz = sessoesF().filter((s) => s.estado !== 'atrasada');
   for (const t of futuros) (porSemana[segundaDe(t.data)] ||= []).push(t);
   const blocos = Object.entries(porSemana).map(([seg, ts]) => {
     const tot = ts.reduce((s, t) => s + (t.distancia_m || 0), 0);
     const sem = ts[0]?.semana ? `Bloco ${ts[0].bloco} · semana ${ts[0].semana}${ts[0].semana === 4 ? ' (descarga)' : ''}` : '';
     return `<section class="semana-bloco${seg === segundaDe(h) ? ' atual' : ''}"><div class="semana-tit"><span>${dataCurta(seg)} – ${dataCurta(somarDias(seg, 6))}</span><span>${sem ? sem + ' · ' : ''}~${km(tot)} km</span></div>
-      ${ts.map((t) => itemTreino(t, h)).join('')}</section>`;
+      ${[...ts.map((t) => [t.data, itemTreino(t, h)]), ...fz.filter((s) => segundaDe(s.data) === seg).map((s) => [s.data, itemForca(s)])].sort((a, b) => a[0].localeCompare(b[0])).map((x) => x[1]).join('')}</section>`;
   }).join('');
   return `<header class="topo"><div><h1>Plano</h1><div class="sub">Paces pelo VDOT ${br1(S.perfil.vdot)}</div></div>
     <button class="btn peq prim" data-acao="novo-bloco">＋ Bloco</button></header>
@@ -731,6 +738,112 @@ function itemTreino(t, h) {
       <div class="linha pequeno" style="margin-top:4px">${chipTipo(t.tipo)}<span class="st st-${t.status}">${statusTxt(t)}</span></div></div>
     ${at?.fb ? notaBadge(at.fb.nota, true) : ''}
   </div>`;
+}
+
+// ---------- calor ----------
+const estruturaTela = (t) => aplicarCalor(t.estrutura, Number(t.calor?.pct) || 0);
+function calorHtml(t) {
+  const c = t.calor;
+  if (!c || t.status === 'realizado') return '';
+  const seg = segundosCalor(t.estrutura, Number(c.pct) || 0); // sobre o treino atual: o plano pode ter mudado depois da previsão
+  const horas = Array.from({ length: 18 }, (_, i) => i + 5);
+  const nq = t.estrutura?.some((s) => s.passos.some((p) => ['R', 'I', 'T', 'E', 'P'].includes(p.zona)));
+  return `<div class="calor${c.forte ? ' forte' : ''}"><div class="linha entre"><span>${c.forte ? '🥵' : c.pct ? '☀️' : '🌤️'} <b>${c.temp} °C</b> · umidade ${c.ur}%</span>
+      <label class="pequeno">Vou às <select data-hora="${t.id}" aria-label="Hora em que vai correr">${horas.map((h) => `<option value="${h}" ${h === c.hora ? 'selected' : ''}>${h}h</option>`).join('')}</select></label></div>
+    <div class="pequeno" style="margin-top:6px">${seg ? `Alvo ajustado: <b>+${seg} s/km</b> pelo calor.${conectado() && t.status === 'enviado' ? ' Sincronize o relógio antes de sair.' : ''}` : nq ? 'Sem ajuste no ritmo.' : 'Treino pela FC: o ritmo se ajusta sozinho.'}${c.melhor ? ` Às ${c.melhor.hora}h a previsão é de ${c.melhor.temp} °C.` : ''}${c.forte ? ' <b>Calor forte:</b> se puder, troque o horário; leve água e pare se tiver tontura ou enjoo.' : ''}</div>
+    <div class="ref" style="margin-top:4px">Previsão: <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</div></div>`;
+}
+document.addEventListener('change', (e) => {
+  const s = e.target.closest('[data-hora]');
+  if (!s) return;
+  comCarga(null, async () => { const naFolha = !$sheet.hidden; await api('calor', { id: s.dataset.hora, hora: Number(s.value) }); await carregar(); render(); if (naFolha) sheetTreino(s.dataset.hora); toast('Horário salvo.'); });
+});
+function cardCalor(p) {
+  const tem = p.clima_lat != null && p.clima_lon != null;
+  return `<div class="card"><h2>Ajuste pelo calor</h2>
+    <p class="muted pequeno" style="margin:0 0 10px">O Pace olha a previsão para a hora em que você costuma correr e afrouxa o ritmo dos treinos de hoje e amanhã, até 4%. A nota usa o calor da hora em que você correu. Treinos pela FC e testes não mudam.</p>
+    <div id="calor-situacao" class="pequeno"></div>
+    <div class="linha entre pequeno" style="margin:10px 0">${tem ? `<span>📍 ${esc(p.clima_cidade || 'Local salvo')}</span>` : '<span>📍 Sem local: o ajuste fica desligado.</span>'}<button class="btn peq" data-acao="clima-local">Usar onde estou</button></div>
+    <label class="toggle"><span>Ajustar os treinos pelo calor</span><input type="checkbox" id="clima_auto" ${p.clima_auto === false ? '' : 'checked'}></label>
+    <p class="ref">O local fica arredondado para cerca de 1 km. O quanto afrouxar vem de uma tabela prática de treinadores; a parcela dos tiros é estimativa do Pace.</p></div>`;
+}
+async function atualizarCardCalor() {
+  const el = document.getElementById('calor-situacao');
+  if (!el || !conectado()) return;
+  const r = await api('calor');
+  if (r.aceito) el.innerHTML = r.erro ? '⚠️ A previsão não respondeu agora. O Pace tenta de novo sozinho.' : r.previsao ? '✅ Previsão funcionando.' : '';
+  else el.innerHTML = S.acesso?.admin ? `<div class="ajuste">Falta um passo seu: a previsão vem do Instituto Meteorológico da Noruega, grátis também para uso comercial, mas os termos precisam ser lidos e aceitos por uma pessoa.
+      <div class="acoes"><a class="btn peq" href="https://docs.api.met.no/doc/TermsOfService" target="_blank" rel="noopener">Ler os termos</a><button class="btn peq prim" data-acao="clima-aceitar">Li e aceito</button></div></div>` : 'A previsão ainda não foi ligada pelo treinador.';
+}
+
+// ---------- força ----------
+const sessoesF = (dias = 27) => sessoesForca({ cfg: S.perfil?.forca && { ...S.perfil.forca, meta_data: S.perfil.meta_data }, treinos: S.treinos, feitas: S.forca, hoje: hoje(), dias });
+const forcaDoDia = (d) => sessoesF(8).find((s) => s.data === d && ['prevista', 'feita'].includes(s.estado)) || (S.forca.find((s) => s.data === d) ? { data: d, estado: 'feita' } : null);
+function itemForca(s) {
+  const d = dt(s.data), pul = s.estado === 'pulada';
+  return `<div class="item forca${pul ? ' passado' : ''}" ${pul ? '' : `data-forca="${s.data}"`}><div class="data"><span>${DIAS[d.getDay()]}</span><b>${d.getDate()}</b></div>
+    <div class="corpo"><div class="tit">💪 ${pul ? 'Força: folga' : `Força · ${esc(s.fase.nome)}`}</div><div class="muted pequeno" style="margin-top:4px">${pul ? esc(maiuscula(s.motivo)) : s.estado === 'feita' ? 'Feita ✓' : s.descarga ? 'Semana de descarga: 2 séries' : `${s.itens.filter((x) => !x.suspenso).length} exercícios · 30 a 40 min`}</div></div></div>`;
+}
+function cardForca() {
+  const l = sessoesF(), h = hoje();
+  const s = l.find((x) => x.data === h && x.estado === 'feita') || l.find((x) => ['atrasada', 'prevista'].includes(x.estado));
+  if (!s) return '';
+  const quando = s.data === h ? 'hoje' : s.estado === 'atrasada' ? `era ${dataCurta(s.data)}` : dataCurta(s.data);
+  return `<div class="card"><h2>Força</h2><div class="linha entre"><div><div style="font-weight:800;font-size:18px">💪 ${esc(s.fase.nome)}</div>
+    <div class="muted pequeno">${maiuscula(quando)}${s.estado === 'feita' ? ' · feita ✓' : ` · sessão ${s.numero}${s.descarga ? ' · descarga' : ''}`}</div></div><button class="btn${s.data === h && s.estado !== 'feita' ? ' prim' : ''}" data-forca="${s.data}">Abrir</button></div></div>`;
+}
+function sheetForca(data) {
+  const s = sessoesF().find((x) => x.data === data);
+  const feita = S.forca.find((x) => x.data === data);
+  if (feita) {
+    const fase = FASES.find((f) => f.id === feita.fase);
+    abrirSheet(`<h3 style="font-size:24px;margin:0 0 2px">💪 ${esc(fase?.nome || 'Força')}</h3><div class="muted pequeno">${dataCurta(data)} · feita ✓</div>
+      <table class="mes-tab"><thead><tr><th>Exercício</th><th>Carga</th><th>Como foi</th></tr></thead><tbody>${EXERCICIOS.filter((e) => feita.itens?.[e.id]).map((e) => { const i = feita.itens[e.id]; return `<tr><td>${esc(e.nome)}</td><td class="num">${i.kg != null ? `${String(i.kg).replace('.', ',')} kg` : '—'}</td><td>${esc(SENSACOES[i.sens] || '—')}</td></tr>`; }).join('')}</tbody></table>
+      <button class="btn peq perigo" style="margin-top:14px" data-acao="forca-apagar" data-data="${data}">Apagar este registro</button>`);
+    return;
+  }
+  if (!s || !s.itens) return;
+  abrirSheet(`<h3 style="font-size:24px;margin:0 0 2px">💪 ${esc(s.fase.nome)}</h3>
+    <div class="muted pequeno">${dataCurta(data)} · sessão ${s.numero}${s.descarga ? ' · semana de descarga' : ''}</div>
+    <div class="porque">${esc(s.fase.esforco)}</div>
+    <p class="pequeno" style="margin:10px 0">Aqueça 5 minutos (bicicleta ou caminhada) e faça uma série leve de cada exercício. Se correu hoje, deixe algumas horas entre os dois.</p>
+    <form id="form-sessao">${s.itens.map((it) => it.suspenso ? `<div class="card ex"><b>${esc(it.nome)}</b><p class="pequeno" style="margin:6px 0">⚠️ Fora do treino desde ${dataCurta(it.desde)}, quando você marcou dor. Volte depois de avaliar com quem cuida de você.</p><button type="button" class="btn peq" data-acao="forca-liberar" data-ex="${it.id}" data-data="${data}">Já avaliei, liberar</button></div>`
+    : `<div class="card ex"><div class="linha entre"><b>${esc(it.nome)}</b><span class="num ex-dose">${doseTxt(it)}</span></div>
+      ${it.kg != null ? `<div class="pequeno muted">Sugestão: ${String(it.kg).replace('.', ',')} ${it.carga} (${esc(it.motivo)})</div>` : ''}
+      <details><summary class="pequeno">Como fazer</summary><ol class="pequeno">${it.como.map((c) => `<li>${esc(c)}</li>`).join('')}</ol>${it.video ? `<a class="pequeno" href="${it.video}" target="_blank" rel="noopener">▶ Ver vídeo no YouTube</a>` : ''}</details>
+      <div class="grade2" style="margin-top:8px">${it.passo ? `<label class="campo">${esc(maiuscula(it.carga))}<input name="kg_${it.id}" inputmode="decimal" value="${it.kg != null ? String(it.kg).replace('.', ',') : ''}" placeholder="0"></label>` : '<span></span>'}
+        <label class="campo">Como foi<select name="s_${it.id}"><option value="">—</option>${Object.entries(SENSACOES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label></div></div>`).join('')}
+    <p class="ref">Dor durante o exercício é sinal para parar: marque "Senti dor" e ele sai das próximas sessões até você liberar.</p>
+    <button class="btn prim cheio">Concluir sessão</button></form>`);
+  const f = document.getElementById('form-sessao');
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    comCarga(f.querySelector('button.prim'), async () => {
+      const itens = {};
+      for (const it of s.itens) {
+        if (it.suspenso) continue;
+        const txt = String(f[`kg_${it.id}`]?.value || '').trim().replace(',', '.'), kg = txt === '' ? null : Number(txt), sens = f[`s_${it.id}`].value || null;
+        if (kg != null && !(kg >= 0 && kg <= 500)) throw new Error(`Carga inválida em ${it.nome}.`);
+        if (sens || kg != null) itens[it.id] = { ...(kg != null ? { kg } : {}), ...(sens ? { sens } : {}), dose: doseTxt(it) };
+      }
+      if (!Object.keys(itens).length) throw new Error('Marque como foi pelo menos um exercício.');
+      const { error } = await sb.from('corrida_forca').upsert({ user_id: S.sessao.user.id, data: data > hoje() ? hoje() : data, fase: s.fase.id, itens }, { onConflict: 'user_id,data' });
+      if (error) throw error;
+      await carregar(); fecharSheet(); render(); toast('Sessão de força salva. 💪');
+    });
+  });
+}
+// por enquanto só o treinador vê esta opção; para o aluno, só depois da triagem de lesões
+function cardForcaPerfil(p) {
+  if (!S.acesso?.admin && !p.forca) return '';
+  const f = p.forca || {}, dias = f.dias || [0, 4], n = contagem(S.forca, hoje());
+  const sel = (nome, v) => `<label class="campo">Dia<select name="${nome}">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${d === v ? 'selected' : ''}>${DIAS_LONGOS[d]}</option>`).join('')}</select></label>`;
+  return `<div class="card"><h2>Força</h2><form class="form" id="form-forca">
+      <label class="toggle"><span>Musculação junto com a corrida</span><input type="checkbox" name="ativo" ${f.ativo ? 'checked' : ''}></label>
+      <div class="grade2">${sel('d1', dias[0])}${sel('d2', dias[1])}</div>
+      <label class="campo">Começar em<input type="date" name="inicio" value="${f.inicio || hoje()}"></label>
+      <button class="btn prim">Salvar força</button></form>
+    <p class="ref">${f.ativo ? `Fase atual: ${faseDe(n).nome}. ` : ''}Domingo e quinta deixam cerca de dois dias até os tiros e o longo. O Pace pula os 3 dias antes de prova ou teste e reduz na semana de descarga. Só você vê esta parte.</p></div>`;
 }
 
 // ---------- relatório do mês ----------
@@ -840,6 +953,10 @@ function telaPerfil() {
     ${cardProvaAlvo(p)}
 
     ${cardFc(p)}
+
+    ${cardCalor(p)}
+
+    ${cardForcaPerfil(p)}
 
     <div class="card"><h2>Semana de treino</h2>
       <form class="form" id="form-semana">
@@ -1060,7 +1177,8 @@ function sheetTreino(id) {
   abrirSheet(`<div class="linha entre">${chipTipo(t.tipo)}<span class="st st-${t.status}">${statusTxt(t)}</span></div>
     <h3 style="margin:10px 0 2px;font-size:24px">${esc(t.titulo)}</h3>
     <div class="muted pequeno">${dataCurta(t.data)}${t.distancia_m ? ` · ~${km(t.distancia_m)} km` : ''}${t.descricao ? ` · ${esc(t.descricao)}` : ''}</div>
-    ${passosHtml(t.estrutura, t.tipo)}
+    ${calorHtml(t)}
+    ${passosHtml(estruturaTela(t), t.tipo)}
     ${t.ajuste ? `<div class="ajuste">🔁 <b>Ajuste desta semana:</b> ${esc(t.ajuste)}</div>` : ''}
     ${t.porque ? `<div class="porque"><b>Por quê:</b> ${esc(t.porque)}</div>` : ''}
     ${t.referencia ? `<div class="ref">📚 ${esc(t.referencia)}</div>` : ''}
@@ -1107,7 +1225,7 @@ function sheetAtividade(id) {
     <div class="pontos">${(fb.pontos || []).map((p) => `<div class="ponto-fb"><span class="ic">${ic[p.tipo] || '•'}</span><span>${esc(p.texto)}</span></div>`).join('')}</div>
     ${reps.length ? `<table class="reps"><thead><tr><th>#</th><th>Dist.</th><th>Tempo</th><th>Pace</th><th>FC</th><th></th></tr></thead><tbody>
       ${reps.map((r) => `<tr><td>${r.n}</td><td>${r.dist_m} m</td><td>${fmtTempo(r.tempo_s)}</td><td>${fmtPace(r.pace)}</td><td>${r.fc ?? '—'}</td><td class="s-${r.status}">${stTxt[r.status]}</td></tr>`).join('')}
-      </tbody></table><div class="ref">Faixa-alvo: ${fmtPace(fb.detalhes.alvo.min)}–${fmtPace(fb.detalhes.alvo.max)}/km</div>` : ''}
+      </tbody></table><div class="ref">Faixa-alvo: ${fmtPace(fb.detalhes.alvo.min)}–${fmtPace(fb.detalhes.alvo.max)}/km${fb.detalhes.alvo.max_calor ? ` · com o calor, até ${fmtPace(fb.detalhes.alvo.max_calor)}/km` : ''}</div>` : ''}
     ${conferenciaHtml(a)}
     ${a.desacoplamento != null ? `<div class="zona" style="margin-top:8px"><span>Desacoplamento (ritmo × FC)</span><b style="color:${a.desacoplamento < 5 ? 'var(--ok)' : a.desacoplamento <= 10 ? 'var(--alerta)' : 'var(--erro)'}">${br1(a.desacoplamento)}%</b></div>` : ''}
     ${extrasHtml(a)}
@@ -1270,6 +1388,18 @@ async function salvarPerfil(campos, msg = 'Salvo.') {
 }
 
 function ligarFormsPerfil() {
+  if (S.aba === 'perfil') atualizarCardCalor().catch((e) => console.warn(e));
+  document.getElementById('clima_auto')?.addEventListener('change', (e) => comCarga(null, async () => { await salvarPerfil({ clima_auto: e.target.checked }, e.target.checked ? 'Ajuste pelo calor ligado.' : 'Ajuste pelo calor desligado.'); await api('calor'); await carregar(); render(); }));
+  const ff = document.getElementById('form-forca');
+  ff?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    comCarga(ff.querySelector('button'), async () => {
+      const dias = [Number(ff.d1.value), Number(ff.d2.value)];
+      if (dias[0] === dias[1]) throw new Error('Escolha dois dias diferentes.');
+      await salvarPerfil({ forca: { ...(S.perfil.forca || {}), ativo: ff.ativo.checked, inicio: ff.inicio.value || hoje(), dias } }, ff.ativo.checked ? 'Força salva no plano.' : 'Força desligada. O histórico fica guardado.');
+      await carregar(); render();
+    });
+  });
   const fsn = document.getElementById('form-senha');
   fsn?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1394,7 +1524,7 @@ document.addEventListener('change', (e) => {
   if (!m) return;
   comCarga(null, async () => {
     const id = m.dataset.mover;
-    const { error } = await sb.from('corrida_treinos').update({ data: m.value, status: 'planejado' }).eq('id', id);
+    const { error } = await sb.from('corrida_treinos').update({ data: m.value, status: 'planejado', calor: null, hora: null }).eq('id', id);
     if (error) throw error;
     const t = S.treinos.find((x) => x.id === id);
     if (conectado() && t?.intervals_event_id) await api('enviar', { ids: [id] });
@@ -1403,19 +1533,20 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-aba],[data-acao],[data-treino],[data-atividade],[data-enviar],[data-excluir],[data-vdot],[data-dia],[data-z2],[data-mes]');
+  const el = e.target.closest('[data-aba],[data-acao],[data-treino],[data-atividade],[data-enviar],[data-excluir],[data-vdot],[data-dia],[data-z2],[data-mes],[data-forca]');
   if (!el) {
     const lbl = e.target.closest('label');
     const inp = lbl?.querySelector('input[data-mover]');
     if (inp && e.target !== inp) { e.preventDefault(); try { inp.showPicker(); } catch (_) { inp.focus(); } }
     return;
   }
+  if (el.dataset.forca) return sheetForca(el.dataset.forca);
   if (el.dataset.mes) return sheetMes(el.dataset.mes);
   if (el.dataset.z2) return comCarga(el, async () => { await salvarPerfil({ fc_z2_max: Number(el.dataset.z2) }, `Teto da zona 2: ${el.dataset.z2} bpm.`); await carregar(); await adaptarProximos(); render(); });
   if (el.dataset.aba) { S.aba = el.dataset.aba; fecharSheet(); render(); window.scrollTo(0, 0); return; }
   if (el.dataset.treino) return sheetTreino(el.dataset.treino);
   if (el.dataset.atividade) return sheetAtividade(el.dataset.atividade);
-  if (el.dataset.dia) { const { t } = diaDaSemana(el.dataset.dia); if (t) sheetTreino(t.id); return; }
+  if (el.dataset.dia) { const { t } = diaDaSemana(el.dataset.dia); if (t) sheetTreino(t.id); else if (forcaDoDia(el.dataset.dia)) sheetForca(el.dataset.dia); return; }
   if (el.dataset.enviar) {
     return comCarga(el, async () => {
       const r = await api('enviar', { ids: [el.dataset.enviar] });
@@ -1461,6 +1592,15 @@ document.addEventListener('click', (e) => {
     if (!confirm('Desconectar do Intervals.icu? Os treinos e feedbacks ficam salvos.')) return;
     return comCarga(el, async () => { await api('desconectar'); await carregar(); render(); toast('Desconectado.'); });
   }
+  if (acao === 'clima-aceitar') return comCarga(el, async () => { const r = await api('clima_aceitar'); await carregar(); render(); toast(r.erro || !r.previsao ? 'Aceite salvo. A previsão ainda não respondeu; o Pace tenta de novo sozinho.' : 'Previsão ligada.', !!r.erro); });
+  if (acao === 'clima-local') return comCarga(el, async () => {
+    const pos = await new Promise((ok, erro) => { if (!navigator.geolocation) return erro(new Error('Este aparelho não informa o local.')); navigator.geolocation.getCurrentPosition(ok, () => erro(new Error('Não consegui o local. Libere a localização para o Pace no navegador.')), { timeout: 15000, maximumAge: 600000 }); });
+    const c = (x) => Math.round(x * 100) / 100;
+    await salvarPerfil({ clima_lat: c(pos.coords.latitude), clima_lon: c(pos.coords.longitude), clima_cidade: 'Seu local atual' }, 'Local salvo.');
+    await api('calor'); await carregar(); render();
+  });
+  if (acao === 'forca-liberar') return comCarga(el, async () => { await salvarPerfil({ forca: { ...S.perfil.forca, liberados: { ...(S.perfil.forca.liberados || {}), [el.dataset.ex]: hoje() } } }, 'Exercício liberado, com metade da carga.'); await carregar(); render(); sheetForca(el.dataset.data); });
+  if (acao === 'forca-apagar') { if (!confirm('Apagar o registro desta sessão?')) return; return comCarga(el, async () => { const { error } = await sb.from('corrida_forca').delete().eq('data', el.dataset.data).eq('user_id', S.sessao.user.id); if (error) throw error; await carregar(); fecharSheet(); render(); toast('Registro apagado.'); }); }
   if (acao === 'push-ativar') return comCarga(el, async () => { await ativarPush(); await atualizarCardPush(); toast('Notificações ativadas neste aparelho.'); });
   if (acao === 'push-desativar') return comCarga(el, async () => { await desativarPush(); await atualizarCardPush(); toast('Notificações desativadas neste aparelho.'); });
   if (acao === 'push-teste') return comCarga(el, async () => { const r = await api('push_teste'); toast(r.enviados ? 'Notificação enviada. Deve chegar em alguns segundos.' : 'Nenhum aparelho recebeu. Desative e ative de novo.', !r.enviados); });

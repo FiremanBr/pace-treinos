@@ -270,3 +270,11 @@ body.sheet-aberto { overflow: hidden; }
 .mes-tab th { text-align: left; font-size: 12px; color: var(--tx2); font-weight: 600; padding: 6px 0; }
 .mes-tab td { border-top: 1px solid var(--linha); padding: 8px 0; }
 .mes-tab th:not(:first-child), .mes-tab td:not(:first-child) { text-align: right; }
+
+/* calor e força */
+.calor { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg2); border-left: 3px solid var(--alerta); font-size: 14px; }
+.calor.forte { border-left-color: var(--erro); }
+.calor select { background: var(--card); border: 1px solid var(--linha); border-radius: 8px; padding: 4px 6px; font-size: 16px; }
+.card.ex { margin-bottom: 10px; box-shadow: none; } .card.ex details { margin-top: 6px; } .card.ex summary { cursor: pointer; color: var(--acento2); font-weight: 600; } .card.ex ol { margin: 8px 0; padding-left: 18px; }
+.ex-dose { font-weight: 700; white-space: nowrap; }
+.dia-fz { display: block; font-size: 11px; line-height: 1; margin-top: 4px; }

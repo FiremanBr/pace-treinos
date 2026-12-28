@@ -2,6 +2,7 @@
 // o que foi pedido, o que foi feito e a nota não batem. Serve para achar erro do Pace antes do corredor achar.
 // Mesma cópia usada no servidor (supabase/functions/corrida-api/conferencia.js).
 import { fmtPace } from './vdot.js';
+import { folgaCalor } from './calor.js';
 
 export const CONF_VERSAO = 1;
 const TOL = 3;
@@ -57,7 +58,8 @@ export function conferir({ atividade: a, treino = null, fb = null, treinos = [],
   if (fcLim && a.fc_max > fcLim + 8) avisos.push(`FC máxima de ${a.fc_max} bpm, acima do seu máximo conhecido (${fcLim}): pode ser leitura errada do sensor.`);
 
   // ---------- o que o treino pedia, volta a volta ----------
-  const etapas = (treino?.estrutura || []).flatMap((s) => Array.from({ length: s.reps || 1 }, () => s.passos || []).flat()).filter((p) => p.dist_m || p.tempo_s);
+  // no calor, a nota aceita um limite mais lento (calor.js); a conferência usa a mesma folga
+  const etapas = folgaCalor(treino?.estrutura, Number(det.calor?.pct) || 0).flatMap((s) => Array.from({ length: s.reps || 1 }, () => s.passos || []).flat()).filter((p) => p.dist_m || p.tempo_s);
   const jun = {}; // soma por etapa
   if (etapas.length && voltas.length) {
     let km = 0;
