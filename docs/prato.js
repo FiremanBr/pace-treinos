@@ -324,8 +324,15 @@ export function historicoJejum(refs, dias, diaDe, cancelados = []) {
     if (ehMarca(v[i - 1].r, INICIO) && ehMarca(v[i].r, FIM)) continue; // do início ao fim da refeição não é jejum
     if (cancelados.some((c) => Date.parse(c) > v[i - 1].t && Date.parse(c) < v[i].t)) continue;
     const h = (v[i].t - v[i - 1].t) / H, d = diaDe(new Date(v[i].t));
-    if (d in out && h >= 6 && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1].t), ate: new Date(v[i].t), regDe: v[i - 1].r, regAte: v[i].r };
+    // intervalo comum entre refeições (almoço e jantar) não é jejum; se a pessoa marcou o início e o término, vale o que ela marcou
+    const minimo = ehMarca(v[i - 1].r, FIM) && ehMarca(v[i].r, INICIO) ? 1 : 8;
+    if (d in out && h >= minimo && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1].t), ate: new Date(v[i].t), regDe: v[i - 1].r, regAte: v[i].r };
   }
   return dias.map((d) => ({ dia: d, ...(out[d] || { horas: null }) }));
+}
+// h = historicoJejum; sem meta escolhida, conta como cumprido o jejum de 12 h ou mais
+export function resumoJejum(h, meta) {
+  const v = h.filter((x) => x.horas), alvo = meta || 12;
+  return { alvo, dias: v.length, cumpridos: v.filter((x) => x.horas >= alvo).length, media: v.length ? v.reduce((s, x) => s + x.horas, 0) / v.length : null, maior: v.length ? Math.max(...v.map((x) => x.horas)) : null };
 }
 export const textoHoras = (h) => { const m = Math.max(0, Math.floor(h * 60 + 1e-6)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };

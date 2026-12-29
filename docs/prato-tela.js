@@ -1,5 +1,5 @@
 // Aba Prato: registro por fala ou texto, saldo do dia e jejum. As contas ficam em prato.js.
-import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, idadeEm, INICIO, FIM, fechamento } from './prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, resumoJejum, textoHoras, idadeEm, INICIO, FIM, fechamento } from './prato.js';
 import { PELO_ID } from './alimentos.js';
 
 const REFS = ['cafe', 'almoco', 'lanche', 'jantar', 'ceia'];
@@ -120,7 +120,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     return { h: textoHoras(j.horas), t: `Sem comer desde ${quando}.${meta ? (j.falta > 0 ? ` Faltam ${textoHoras(j.falta)}.` : ' Meta cumprida.') : ''}`, pc: meta ? Math.min(100, j.horas / meta * 100) : 0, reg: j.reg, fim: j.fim, ok: meta && !j.falta };
   }
   function cardJejum() {
-    const j = textoJejum(), meta = cfg().jejum ?? 0, dias = Array.from({ length: 7 }, (_, i) => somarDias(hoje(), i - 6)), h = historicoJejum(refs(), dias, diaDe, cancelados()), com = h.filter((x) => x.horas), topo = Math.max(16, meta, ...com.map((x) => x.horas));
+    const j = textoJejum(), meta = cfg().jejum ?? 0;
     const forte = [hoje(), somarDias(hoje(), 1)].map((d) => [d, treinoPrevisto(d)]).find(([, t]) => t && ['tiros', 'limiar', 'longo', 'prova'].includes(t.tipo));
     return `<div class="card"><h2>Jejum</h2><div class="linha entre"><div class="jejum-num num" id="jejum-h" ${j.ok ? 'style="color:var(--ok)"' : ''}>${j.h}</div>
         <label class="campo jejum-meta">Meta<select id="jejum-meta">${METAS_JEJUM.map((m) => `<option value="${m}" ${m === meta ? 'selected' : ''}>${m ? `${m} horas` : 'Sem meta'}</option>`).join('')}</select></label></div>
@@ -129,9 +129,21 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <div class="prato-botoes"><button class="btn" data-acao="jejum-marcar" data-txt="${FIM}">Iniciar jejum</button><button class="btn" data-acao="jejum-marcar" data-txt="${INICIO}">Terminar jejum</button></div>
       ${j.reg ? `<div class="lista" style="margin-top:10px">${linhaReg(j.comendo ? 'Término do jejum' : 'Início do jejum', j.reg)}</div>${j.comendo ? '' : '<button class="btn cheio perigo" style="margin-top:8px" data-acao="jejum-cancelar">Cancelar jejum</button>'}` : ''}
       ${j.cancelado ? '<button class="btn cheio" style="margin-top:8px" data-acao="jejum-retomar">Desfazer cancelamento</button>' : ''}
-      ${com.length ? `<h4 class="mes-sub">Últimos 7 dias${com.length > 1 ? ` · média ${textoHoras(com.reduce((s, x) => s + x.horas, 0) / com.length)}` : ''}</h4><div class="mes-barras">${h.map((x) => `<button class="mes-barra prato-bar" data-acao="jejum-dia" data-dia-jejum="${x.dia}" ${x.horas ? '' : 'disabled'}><span>${dataCurta(x.dia).replace(/ \w+$/, '')}</span><div><i style="width:${(x.horas || 0) / topo * 100}%;${meta && x.horas >= meta ? 'background:var(--ok)' : ''}"></i></div><b class="num">${x.horas ? textoHoras(x.horas) : '—'}</b></button>`).join('')}</div><p class="pequeno muted" style="margin:6px 0 0">Toque em um dia para corrigir o início ou o término.</p>` : ''}
       ${meta >= 14 && forte ? `<div class="ajuste">${forte[0] === hoje() ? 'Hoje' : 'Amanhã'} tem treino forte (${esc(forte[1].titulo)}). Nesses dias, vale encurtar o jejum e comer antes ou logo depois.</div>` : ''}
       <p class="ref">O horário das refeições já conta sozinho; os botões marcam a hora de agora, sem anotar a comida. Para mudar, toque no horário. Café, chá e chimarrão sem açúcar e água não quebram o jejum. Tontura, tremor ou fraqueza: coma. Quem usa remédio para diabetes deve falar com o médico antes de jejuar.</p></div>`;
+  }
+  function cardControleJejum() {
+    const meta = cfg().jejum ?? 0, curta = (d) => dataCurta(d).replace(/^[^,]+, /, '');
+    const sem = [0, 1, 2, 3].map((k) => { const dias = Array.from({ length: 7 }, (_, i) => somarDias(hoje(), i - 6 - 7 * k)), h = historicoJejum(refs(), dias, diaDe, cancelados()); return { h, nome: k ? `${curta(dias[0])} a ${curta(dias[6])}` : 'Últimos 7 dias', ...resumoJejum(h, meta) }; });
+    if (!sem.some((x) => x.dias)) return '<div class="card"><h2>Controle do jejum</h2><p class="muted" style="margin:0">Quando você terminar o primeiro jejum, ele aparece aqui.</p></div>';
+    const a = sem[0], topo = Math.max(16, meta, a.maior || 0), antes = sem.slice(1).filter((x) => x.dias), dif = a.cumpridos - sem[1].cumpridos;
+    return `<div class="card"><h2>Controle do jejum</h2>
+      <p style="margin:0 0 4px"><b class="jejum-dias num">${a.cumpridos}</b> de 7 dias com ${a.alvo} horas ou mais</p>
+      <p class="pequeno muted" style="margin:0">${sem[1].dias ? (dif ? `${Math.abs(dif)} ${Math.abs(dif) > 1 ? 'dias' : 'dia'} ${dif > 0 ? 'a mais' : 'a menos'} que nos 7 dias anteriores.` : 'Igual aos 7 dias anteriores.') : 'Nos últimos 7 dias.'}${meta ? '' : ' Escolha uma meta no cartão do jejum para contar por ela.'}</p>
+      <div class="prato-macros">${[['Média', a.media], ['Mais longo', a.maior]].map(([r, v]) => `<div><span>${r}</span><b class="num">${v ? textoHoras(v) : '—'}</b></div>`).join('')}<div><span>Jejuns</span><b class="num">${a.dias}</b></div></div>
+      <h4 class="mes-sub">Cada jejum (o traço é ${meta ? 'a meta' : 'a marca de 12 horas'})</h4><div class="mes-barras">${a.h.map((x) => `<button class="mes-barra prato-bar" data-acao="jejum-dia" data-dia-jejum="${x.dia}" ${x.horas ? '' : 'disabled'}><span>${dataCurta(x.dia).replace(/ \w+$/, '')}</span><div><i style="width:${(x.horas || 0) / topo * 100}%;${x.horas >= a.alvo ? 'background:var(--ok)' : ''}"></i><u style="left:${a.alvo / topo * 100}%"></u></div><b class="num">${x.horas ? textoHoras(x.horas) : '—'}</b>${x.horas ? `<small class="num">das ${horaDe(x.de)} às ${horaDe(x.ate)}</small>` : ''}</button>`).join('')}</div>
+      ${antes.length ? `<h4 class="mes-sub">Semanas anteriores</h4>${antes.map((x) => `<div class="conta-l"><span><b>${x.nome}</b><span class="pequeno muted">média ${textoHoras(x.media)} · mais longo ${textoHoras(x.maior)}</span></span><b class="num">${x.cumpridos} de 7</b></div>`).join('')}` : ''}
+      <p class="pequeno muted" style="margin:10px 0 0">O jejum conta no dia em que termina; o que está em andamento entra quando você voltar a comer. Toque em um dia para corrigir.</p></div>`;
   }
   function cardDia(s) {
     const l = refs().filter((r) => r.data === dia() && r.refeicao !== 'treino').sort((a, b) => a.comido_em < b.comido_em ? -1 : 1);
@@ -184,7 +196,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
         <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${h ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
     <main class="tela-prato">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
       ${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}
-      ${cardRegistro()}${h ? cardJejum() : ''}${cardDia(s)}${ok ? cardFechar(s) : ''}${ok && h ? cardProjecao(s) : ''}
+      ${cardRegistro()}${h ? cardJejum() : ''}${cardDia(s)}${ok ? cardFechar(s) : ''}${ok && h ? cardProjecao(s) : ''}${h ? cardControleJejum() : ''}
       <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Por enquanto, só você vê esta aba.</p></main>`;
   }
 

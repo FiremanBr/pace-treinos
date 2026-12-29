@@ -44,6 +44,7 @@ with sync_playwright() as p:
     pg.select_option('#jejum-meta', '16'); pg.wait_for_timeout(400); t = pg.inner_text('.tela-prato'); assert 'Vai fechar 16 horas' in t and 'amanhã às 04:30' in t and 'Amanhã tem treino forte' in t and 'o dia fecha perto de' in t, t
     cabe(pg); pg.screenshot(path=f'{OUT}/p-tela.png', full_page=True)
     pg.click('.prato-como summary'); t = pg.inner_text('.conta-meta'); assert 'Corpo parado' in t and 'Meta base' in t, t; pg.locator('.conta-meta').screenshot(path=f'{OUT}/p-conta.png')
+    c = pg.locator('.card:has(.jejum-dias)'); t = c.inner_text(); assert '3 de 7 dias com 16 horas ou mais' in t and 'das 20:00 às 12:30' in t and '15h22' in t and '16h30' in t, t
     # jejum: marcar mais cedo, editar, cancelar
     nm = lambda: sorted(((r['texto'], r['comido_em']) for r in pg.evaluate('window.__DB.corrida_refeicoes') if r['refeicao'] == 'marca'), key=lambda x: x[1])
     ed = '#jejum-t ~ .lista [data-acao="jejum-editar"]'
@@ -66,6 +67,7 @@ with sync_playwright() as p:
     pg.locator('[data-acao="jejum-dia"]:not([disabled])').last.click(); assert 'Término' in pg.inner_text('.painel'); pg.wait_for_timeout(500); pg.screenshot(path=f'{OUT}/p-dia.png'); pg.locator('.painel [data-acao="prato-editar"]').first.click(); assert pg.locator('.pr-grupo').count() == 1; pg.evaluate("document.querySelector('.sheet').click()"); pg.wait_for_timeout(300)
     if pg.locator('.pr-grupo').count(): pg.reload(); pg.wait_for_timeout(900); pg.click('[data-aba="prato"]')
     pg.click('[data-acao="jejum-marcar"]'); pg.wait_for_timeout(300); assert '0h00' in pg.inner_text('#jejum-h')
+    pg.add_style_tag(content='.nav, #toast { display: none !important }'); pg.locator('.card:has(.jejum-dias)').screenshot(path=f'{OUT}/p-ctrl.png'); pg.evaluate("document.head.lastElementChild.remove()")
     # fechamento: 995 kcal num dia com 800 de treino é pouco demais; reabrir; dia anterior
     pg.click('[data-acao="dia-fechar"]'); pg.wait_for_timeout(3500); t = pg.inner_text('.painel'); assert 'Comeu pouco demais' in t and 'equivale' not in t and 'Proteína' in t, t; pg.screenshot(path=f'{OUT}/p-fecha.png')
     pg.click('.painel .btn[data-fechar]'); pg.wait_for_timeout(400); assert 'Dia fechado com' in pg.inner_text('.tela-prato'); cabe(pg); pg.click('[data-acao="dia-reabrir"]'); pg.wait_for_timeout(400); assert pg.locator('[data-acao="dia-fechar"]').count() == 1
