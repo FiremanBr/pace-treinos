@@ -161,7 +161,7 @@ function lerItens(tokens, apelidos) {
       let mult = pend.mult ?? 1; const seg = tokens[i + 1];
       if (TAMANHO[seg]) { mult *= TAMANHO[seg]; i++; }
       if (a.ap?.kcal != null) { const f = pend.un?.peso ? (pend.q ?? 1) * pend.un.peso / (a.ap.g || 1) : (pend.q ?? 1) * mult; ultimo = { ...a.ap, g: r1(a.ap.g * f), kcal: Math.round(a.ap.kcal * f), p: r1((a.ap.p || 0) * f), c: r1((a.ap.c || 0) * f), gord: r1((a.ap.gord || 0) * f) }; }
-      else { const al = PELO_ID.get(a.id || a.ap.id), [gr, padrao] = gramas(al, pend.q, pend.un, mult); ultimo = item(al.id, gr, padrao || pend.vago ? { padrao: true } : {}); }
+      else { const al = PELO_ID.get(a.id || a.ap.id), [gr, padrao] = gramas(al, pend.q, pend.un, mult); ultimo = item(al.id, gr, padrao || pend.vago ? { padrao: true } : {}); if (!pend.un) ultimo.vezes = (pend.q ?? 1) * mult; }
       if (r === 'churrasco' && !pend.un) ultimo.geral = true;
       g.itens.push(ultimo); pend = {}; sep = false; continue;
     }
@@ -228,13 +228,31 @@ const NOMES = ALIMENTOS.map((a) => ({ a, t: chave(a.nome), todos: [chave(a.nome)
 export function buscarAlimento(q, n = 8) {
   const ps = chave(q).split(' ').filter((x) => x && x !== 'de');
   if (!ps.length) return [];
-  const nota = ({ a, todos }) => Math.max(...todos.map((t) => { const w = t.split(' '); return ps.every((p) => w.some((x) => x.startsWith(p))) ? (t === ps.join(' ') ? 100 : w[0].startsWith(ps[0]) ? 50 : 20) - t.length / 10 + (a.ap.length ? 15 : 0) : -1; }));
+  const nota = ({ a, todos }) => Math.max(...todos.map((t) => { const w = t.split(' '); return ps.every((p) => w.some((x) => x.startsWith(p))) ? (t === ps.join(' ') ? 100 : w[0].startsWith(ps[0]) ? 50 : 20) + (ps.every((p) => w.includes(p)) ? 20 : 0) - t.length / 10 + (a.ap.length ? 15 : 0) : -1; }));
   return NOMES.map((x) => [nota(x), x.a]).filter(([s]) => s > -1).sort((x, y) => y[0] - x[0]).slice(0, n).map(([, a]) => a);
 }
 // nome falado que casou com a busca quando ele não aparece no nome da tabela ("caturra" -> Banana nanica)
 export function outroNome(a, q) {
   const ps = chave(q).split(' ').filter((x) => x && x !== 'de'), casa = (t) => { const w = chave(t).split(' '); return ps.every((p) => w.some((x) => x.startsWith(p))); };
   return casa(a.nome) ? null : a.ap.find(casa) || null;
+}
+
+// jeito de escrever um alimento que o leitor entende de volta como ele mesmo (null se não houver)
+export function falaDe(a, q = '') {
+  const volta = (t) => { const g = lerRefeicoes(t); return g.length === 1 && g[0].itens.length === 1 && !g[0].desconhecidos.length && g[0].itens[0].id === a.id; };
+  return [outroNome(a, q), a.nome.toLowerCase().replace(/[(),]/g, ' ').replace(/\s+/g, ' ').trim(), ...a.ap].find((t) => t && volta(t)) || null;
+}
+// o alimento que está sendo digitado no fim do texto: { q, ini } ou null
+export function trechoFinal(texto, temResultado) {
+  const m = [...String(texto).matchAll(/[\p{L}%]+/gu)], fim = m.at(-1); if (!fim || String(texto).slice(fim.index + fim[0].length).trim()) return null;
+  const corta = new Set(['e', 'com', 'mais', 'sem', 'comi', 'tomei']), vazias = new Set(['de', 'do', 'da', 'um', 'uma', 'o', 'a', 'no', 'na', 'g', 'gr', 'ml', 'kg', 'gramas', 'grama']);
+  let k = m.length; while (k > 0 && m.length - k < 4 && !corta.has(m[k - 1][0].toLowerCase()) && (k === m.length || /^\s+$/.test(texto.slice(m[k - 1].index + m[k - 1][0].length, m[k].index)))) k--;
+  for (; k < m.length; k++) {
+    if (vazias.has(m[k][0].toLowerCase())) continue;
+    if (/^(caf[eé]|almo[cç]o|jantar?|lanche|ceia)$/i.test(m[k][0]) && /^(no|do|pro|na)$/i.test(m[k - 1]?.[0] || '')) return null;
+    const q = texto.slice(m[k].index).trim(); if (q.length >= 3 && temResultado(q)) return { q, ini: m[k].index };
+  }
+  return null;
 }
 
 // ---------- produtos da pessoa e da internet ----------

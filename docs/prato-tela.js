@@ -1,5 +1,5 @@
 // Aba Prato: registro por fala ou texto, saldo do dia e jejum. As contas ficam em prato.js.
-import { outroNome, itemProduto, buscarProdutos, apelidosCom, conferirProduto, lerOFF, lerRefeicoes, diasAdiante, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento, aguaDoDia, aguaIdeal, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, AGUA_MIN, AGUA_MAX } from './prato.js';
+import { outroNome, falaDe, trechoFinal, itemProduto, buscarProdutos, apelidosCom, conferirProduto, lerOFF, lerRefeicoes, diasAdiante, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento, aguaDoDia, aguaIdeal, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, AGUA_MIN, AGUA_MAX } from './prato.js';
 import { PELO_ID } from './alimentos.js';
 
 const REFS = ['cafe', 'almoco', 'lanche', 'jantar', 'ceia'];
@@ -81,6 +81,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     for (const r of [...refs()].reverse()) { if (!REFS.includes(r.refeicao) || !r.itens.length) continue; const k = r.itens.map((x) => x.nome).join(', '); if (!vistos.has(k)) { vistos.add(k); rep.push([r.id, k]); } if (rep.length === 4) break; }
     return `<div class="card"><h2>${dia() > hoje() ? 'O que você vai comer?' : 'O que você comeu?'}</h2>
       <textarea id="prato-texto" rows="3" placeholder="Fale ou escreva: no café comi 2 ovos e um pão com manteiga; meio-dia, 150 gramas de arroz, uma concha de feijão e um bife">${esc(S.pratoTexto || '')}</textarea>
+      <div id="prato-sug" class="prato-sug"></div>
       <div id="prato-voz" class="pequeno muted" role="status"></div>
       <div class="prato-botoes"><button class="btn" id="prato-falar" data-acao="prato-falar">🎤 Falar</button><button class="btn prim" data-acao="prato-ler">Calcular</button></div>
       ${rep.length ? `<div class="pequeno muted" style="margin:14px 0 6px">Repetir</div><div class="prato-rep">${rep.map(([id, k]) => `<button class="btn peq" data-acao="prato-repetir" data-id="${id}">${esc(k)}</button>`).join('')}</div>` : ''}
@@ -337,8 +338,8 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (data === hoje() && !plano && min(hora) > min(hAgora) + 10) { if (!g.hora && min(hora) - min(hAgora) <= 180) hora = hAgora; else data = somarDias(data, -1); }
     return { refeicao, data, hora, conferir: !g.hora, itens: g.itens, desconhecidos: g.desconhecidos || [] };
   }
-  const linhaItem = (x, g, i) => `<div class="pr-item"><div class="pr-nome"><b>${esc(x.nome)}</b>${x.padrao ? '<span class="chip" style="--c:var(--alerta)">porção padrão</span>' : ''}${x.est ? '<span class="chip" style="--c:var(--info)">estimativa</span>' : ''}</div>
-    <label class="pr-g"><input inputmode="decimal" data-pr-g="${g},${i}" value="${String(x.g).replace('.', ',')}" aria-label="Quantidade de ${esc(x.nome)} em gramas ou ml"><span>g/ml</span></label><b class="num" data-pr-k="${g},${i}">${n0(x.kcal)}</b><button type="button" class="btn peq" data-acao="pr-tirar" data-p="${g},${i}" aria-label="Tirar ${esc(x.nome)}">✕</button></div>`;
+  const linhaItem = (x, g, i) => `<div class="pr-item"><div class="pr-nome"><button type="button" class="pr-troca" data-acao="pr-trocar" data-p="${g},${i}" aria-label="Trocar ${esc(x.nome)}"><b>${esc(x.nome)}</b><span>trocar</span></button>${x.padrao ? '<span class="chip" style="--c:var(--alerta)">porção padrão</span>' : ''}${x.est ? '<span class="chip" style="--c:var(--info)">estimativa</span>' : ''}</div>
+    <label class="pr-g"><input inputmode="decimal" data-pr-g="${g},${i}" value="${String(x.g).replace('.', ',')}" aria-label="Quantidade de ${esc(x.nome)} em gramas ou ml"><span>g/ml</span></label><b class="num" data-pr-k="${g},${i}">${n0(x.kcal)}</b><button type="button" class="btn peq" data-acao="pr-tirar" data-p="${g},${i}" aria-label="Tirar ${esc(x.nome)}">✕</button></div><div class="pr-troca-cx" data-troca="${g},${i}" hidden></div>`;
   function conferir(topo) {
     const p = $sheet.querySelector('.painel'), y = topo ? 0 : p?.scrollTop || 0;
     abrirSheet(`<h3 style="font-size:22px;margin:0">Confira e salve</h3><p class="muted pequeno" style="margin:4px 0 0">Ajuste a quantidade do que não estiver certo.</p>
@@ -347,12 +348,12 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
         <p class="plano-aviso" data-pr-plano="${gi}" hidden>Esse horário ainda não chegou: vai ficar como <b>planejado</b>. Quando comer, toque em “Comi agora”.</p>
         ${g.conferir ? '<p class="pequeno pr-semhora" style="margin:6px 0 0;color:var(--alerta)">Você não disse a hora. Confira, porque o jejum conta por ela.</p>' : ''}
         ${g.itens.map((x, i) => linhaItem(x, gi, i)).join('')}
-        ${g.desconhecidos.map((d, i) => `<div class="pr-desc"><b>Não reconheci “${esc(d.termo)}”</b><div class="pequeno muted">Escolha o mais parecido, busque na internet ou cadastre pelo rótulo. O Pace lembra na próxima vez.</div><input data-pr-busca="${gi},${i}" value="${esc(d.termo)}" placeholder="Buscar alimento" aria-label="Buscar alimento para ${esc(d.termo)}"><div class="pr-res">${opcoes(d.termo, `${gi},${i}`)}</div>
+        ${g.desconhecidos.map((d, i) => `<div class="pr-desc"><b>Não reconheci “${esc(d.termo)}”</b><div class="pequeno muted">Escolha uma opção ou cadastre pelo rótulo. O Pace lembra na próxima vez.</div><input data-pr-busca="${gi},${i}" value="${esc(d.termo)}" placeholder="Buscar alimento" aria-label="Buscar alimento para ${esc(d.termo)}"><div class="pr-res">${opcoes(d.termo, `${gi},${i}`)}</div>
           <div class="linha" style="margin-top:8px"><input inputmode="numeric" data-pr-kcal="${gi},${i}" placeholder="ou total de kcal" aria-label="Calorias de ${esc(d.termo)}"><button type="button" class="btn peq" data-acao="pr-kcal" data-p="${gi},${i}">Usar</button><button type="button" class="btn peq" data-acao="pr-ignorar" data-p="${gi},${i}">Ignorar</button></div></div>`).join('')}
         <div class="pr-add"><input data-pr-busca="${gi},n" placeholder="+ Adicionar alimento" aria-label="Adicionar alimento"><div class="pr-res"></div></div>
         <div class="linha entre" style="margin-top:12px"><span class="muted">Total</span><b class="num" style="font-size:20px" data-pr-t="${gi}">${n0(somar(g.itens).kcal)} kcal</b></div></div>`).join('')}
       <button class="btn prim cheio" style="margin-top:14px" data-acao="pr-salvar">Salvar</button>${rev.id ? `<button class="btn cheio perigo" style="margin-top:8px" data-acao="prato-apagar" data-id="${rev.id}">Apagar refeição</button>` : ''}`);
-    $sheet.querySelector('.painel').scrollTop = y; pintarPlano();
+    $sheet.querySelector('.painel').scrollTop = y; pintarPlano(); webSozinho();
   }
   function pintarPlano() {
     const f = rev.grupos.map((g) => !chegou(isoDe(g.data, g.hora))), b = $sheet.querySelector('[data-acao="pr-salvar"]');
@@ -365,11 +366,11 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     const meus = buscarProdutos(produtos(), q).slice(0, 4), tab = buscarAlimento(q, 6);
     return meus.map((x) => `<button type="button" class="btn peq" data-acao="pr-meu" data-p="${p}" data-prod="${x.id}">${esc(x.nome)} <span class="muted">seu · ${n0(x.kcal)} kcal em ${n1(x.porcao)} g/ml</span></button>`).join('')
       + tab.map((a) => { const o = outroNome(a, q); return `<button type="button" class="btn peq" data-acao="pr-usar" data-p="${p}" data-al="${a.id}"><span>${esc(a.nome)}${o ? ` <span class="muted">(${esc(o)})</span>` : ''}</span> <span class="muted">${n0(a.k)} kcal/100 g</span></button>`; }).join('')
-      + (meus.length || tab.length ? '' : '<span class="pequeno muted">Não está na tabela.</span>')
+      + (meus.length || tab.length ? '' : '<span class="pequeno muted" data-sem-tabela>Não está na tabela.</span>')
       + `<div class="pr-fora"><button type="button" class="btn peq" data-acao="pr-web" data-p="${p}">🔎 Buscar na internet</button><button type="button" class="btn peq" data-acao="pr-novo" data-p="${p}">+ Cadastrar pelo rótulo</button></div>`;
   }
   // Open Food Facts: base aberta de rótulos, consultada direto do aparelho. A busca antiga (cgi/search.pl) e os filtros por país recusam quem não tem conta lá.
-  let web = [];
+  const web = {}, webCache = new Map(); let relogioWeb = 0; // web[para] = resultados na tela; o que já respondeu não é pedido de novo
   async function buscarNaInternet(q) {
     const campos = 'fields=code,product_name,product_name_pt,brands,serving_quantity,nutriments&app_name=PaceTreinos', cod = q.replace(/\s/g, '');
     const pega = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(15000) }); if (r.status === 404) return []; if (!r.ok) throw new Error(`HTTP ${r.status}`); return lerOFF(await r.json()); };
@@ -378,15 +379,22 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     const busca = (t) => pega(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(t.replace(/[^\p{L}\p{N} ]+/gu, ' ').trim())}&page_size=30&${campos}`), ps = q.trim().split(/\s+/), l = await busca(q);
     return l.length || ps.length < 3 ? l : busca(ps.slice(0, -1).join(' '));
   }
-  function abrirWeb(el) {
-    const caixa = el.closest('.pr-res'), p = el.dataset.p, q = caixa.parentElement.querySelector('[data-pr-busca]').value.trim();
-    comCarga(el, async () => {
-      let msg = ''; try { web = (await buscarNaInternet(q)).slice(0, 8); } catch (e) { console.warn('off', e); web = []; msg = 'A busca não respondeu agora. Tente de novo em um minuto ou cadastre pelo rótulo.'; }
-      if (!caixa.isConnected) return;
-      caixa.innerHTML = web.map((x, k) => `<button type="button" class="btn peq" data-acao="pr-web-usar" data-p="${p}" data-k="${k}"><span>${esc(x.nome)}</span> <span class="muted">${n0(x.kcal)} kcal em ${n1(x.porcao)} g/ml</span></button>`).join('')
-        + `<span class="pequeno muted">${msg || (web.length ? 'Fonte: Open Food Facts, preenchido por voluntários. Confira com o rótulo.' : 'Não achei. Tente a marca, o código de barras ou cadastre pelo rótulo.')}</span><div class="pr-fora"><button type="button" class="btn peq" data-acao="pr-web" data-p="${p}">🔎 Buscar de novo</button><button type="button" class="btn peq" data-acao="pr-novo" data-p="${p}">+ Cadastrar pelo rótulo</button></div>`;
-    });
+  async function abrirWeb(caixa) {
+    const campo = caixa.parentElement.querySelector('[data-pr-busca]'), p = campo.dataset.prBusca, q = campo.value.trim(), c = q.toLowerCase();
+    const fora = `<div class="pr-fora"><button type="button" class="btn peq" data-acao="pr-web" data-p="${p}">🔎 Buscar de novo</button><button type="button" class="btn peq" data-acao="pr-novo" data-p="${p}">+ Cadastrar pelo rótulo</button></div>`;
+    let msg = '', l = webCache.get(c);
+    if (!l) {
+      caixa.innerHTML = `<span class="pequeno muted">Procurando “${esc(q)}” na internet…</span>`;
+      try { l = (await buscarNaInternet(q)).slice(0, 8); webCache.set(c, l); } catch (e) { console.warn('off', e); l = []; msg = 'A busca na internet não respondeu agora. Tente de novo em um minuto ou cadastre pelo rótulo.'; }
+    }
+    if (!caixa.isConnected || campo.value.trim() !== q) return; // a pessoa já mudou o texto
+    web[p] = l;
+    caixa.innerHTML = l.map((x, k) => `<button type="button" class="btn peq" data-acao="pr-web-usar" data-p="${p}" data-k="${k}"><span>${esc(x.nome)}</span> <span class="muted">${n0(x.kcal)} kcal em ${n1(x.porcao)} g/ml</span></button>`).join('')
+      + `<span class="pequeno muted">${msg || (l.length ? 'Da internet: Open Food Facts, preenchido por voluntários. Confira com o rótulo.' : 'Não achei na tabela nem na internet. Tente a marca, o código de barras ou cadastre pelo rótulo.')}</span>${fora}`;
   }
+  // sem nada na tabela, procura sozinho: depois de uma pausa na digitação ou ao abrir a conferência (um por vez, no máximo 3)
+  const semTabela = (caixa) => !!caixa.querySelector('[data-sem-tabela]') && caixa.parentElement.querySelector('[data-pr-busca]').value.trim().length >= 4;
+  async function webSozinho() { for (const c of [...$sheet.querySelectorAll('.pr-desc .pr-res')].filter(semTabela).slice(0, 3)) if (c.isConnected) await abrirWeb(c); }
   function sheetProduto(d = {}, para = null, id = null) {
     prod = { id, para, cod: d.cod || null }; const v = (x) => (x == null || x === '' ? '' : String(x).replace('.', ','));
     abrirSheet(`<h3 style="font-size:22px;margin:0">${id ? 'Editar produto' : 'Cadastrar produto'}</h3><p class="muted pequeno" style="margin:4px 0 12px">${d.cod ? 'Veio da internet. Confira com o rótulo e ajuste o que precisar.' : 'Copie do rótulo os valores de uma porção.'}</p>
@@ -402,12 +410,17 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <div class="lista">${[...produtos()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((x) => `<button class="item prato-item" data-acao="produto-editar" data-prod="${x.id}"><span class="corpo"><b>${esc(x.nome)}</b><span class="pequeno muted">${n0(x.kcal)} kcal em ${n1(x.porcao)} g/ml</span></span><span class="jejum-ed">Editar</span></button>`).join('') || '<div class="vazio">Nenhum produto ainda.</div>'}</div>
       <button class="btn prim cheio" style="margin-top:12px" data-acao="produto-novo">+ Cadastrar produto</button>`);
   }
+  // para = "grupo,n" (acrescentar), "grupo,3" (o 3º não reconhecido) ou "grupo,t3" (trocar o item 3, mantendo o peso ou o número de unidades dito)
+  function colocar(para, ensina, criar) {
+    const [g, i] = par(para), G = rev.grupos[g];
+    if (i === 'n') G.itens.push(criar(null, 1));
+    else if (String(i)[0] === 't') { const k = Number(i.slice(1)), v = G.itens[k]; G.itens[k] = v.vezes ? criar(null, v.vezes) : criar(v.g, 1); }
+    else { const d = G.desconhecidos[i]; G.itens.push(criar(d.peso, d.q || 1)); rev.novos[d.termo] = ensina; G.desconhecidos.splice(i, 1); }
+    conferir();
+  }
   // põe o produto na refeição que está sendo conferida, na quantidade dita
   function usarProduto(x, para) {
-    const [g, i] = par(para), G = rev.grupos[g], d = i === 'n' ? null : G.desconhecidos[i];
-    G.itens.push(itemProduto(x, d?.peso || x.porcao * (d?.q || 1)));
-    if (d) { rev.novos[d.termo] = { produto: x.id }; G.desconhecidos.splice(i, 1); }
-    conferir();
+    colocar(para, { produto: x.id }, (peso, q) => ({ ...itemProduto(x, peso || x.porcao * q), ...(peso ? {} : { vezes: q }) }));
   }
   function salvarProduto(e) {
     e.preventDefault(); const f = e.target, { id, para, cod } = prod;
@@ -419,7 +432,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       if (para && rev) { prod = null; usarProduto(x, para); } else listaProdutos();
     });
   }
-  const par = (s) => s.split(',').map((x) => (x === 'n' ? x : Number(x)));
+  const par = (s) => s.split(',').map((x) => (/^[nt]/.test(x) ? x : Number(x)));
   $sheet.addEventListener('input', (e) => {
     const t = e.target;
     if (!rev) return;
@@ -428,10 +441,11 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       if (!(v >= 0 && v <= 5000)) return;
       const base = x.base ||= { g: x.g || 1, kcal: x.kcal, p: x.p || 0, c: x.c || 0, gord: x.gord || 0 }, f = v / base.g;
       if (PELO_ID.has(String(x.id))) Object.assign(x, item(x.id, v)); else { x.g = v; for (const k of ['kcal', 'p', 'c', 'gord']) x[k] = Math.round(base[k] * f * 10) / 10; }
-      delete x.padrao; x.base = base;
+      delete x.padrao; delete x.vezes; x.base = base;
       $sheet.querySelector(`[data-pr-k="${g},${i}"]`).textContent = n0(x.kcal); $sheet.querySelector(`[data-pr-t="${g}"]`).textContent = `${n0(somar(rev.grupos[g].itens).kcal)} kcal`;
     } else if (t.dataset.pr) { const [g, k] = t.dataset.pr.split(','); if (t.value) { rev.grupos[g][k] = t.value; if (k === 'hora') { rev.grupos[g].conferir = false; t.closest('.pr-grupo').querySelector('.pr-semhora')?.remove(); } pintarPlano(); } } else if (t.dataset.prBusca) {
-      t.parentElement.querySelector('.pr-res').innerHTML = opcoes(t.value, t.dataset.prBusca);
+      const cx = t.parentElement.querySelector('.pr-res'); cx.innerHTML = opcoes(t.value, t.dataset.prBusca);
+      clearTimeout(relogioWeb); if (semTabela(cx)) relogioWeb = setTimeout(() => { if (cx.isConnected && semTabela(cx)) abrirWeb(cx); }, 900);
     }
   });
   $sheet.addEventListener('submit', (e) => {
@@ -468,6 +482,14 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     const b = document.getElementById('prato-falar'), m = document.getElementById('prato-voz');
     if (b) { b.textContent = voz ? '■ Parar' : '🎤 Falar'; b.classList.toggle('gravando', !!voz); }
     if (m) m.textContent = msg;
+  }
+  // enquanto digita: os tipos do alimento do fim do texto; tocar completa o nome
+  function sugerir() {
+    const cx = document.getElementById('prato-sug'), c = document.getElementById('prato-texto'); if (!cx || !c) return;
+    const t = c.value, f = c.selectionEnd === t.length ? trechoFinal(t, (q) => buscarProdutos(produtos(), q).length || buscarAlimento(q, 1).length) : null;
+    if (!f) { cx.innerHTML = ''; return; }
+    const l = [...buscarProdutos(produtos(), f.q).slice(0, 3).map((x) => ({ nome: x.nome, fala: x.nome })), ...buscarAlimento(f.q, 12).map((a) => { const o = outroNome(a, f.q); return { nome: o ? `${a.nome} (${o})` : a.nome, fala: falaDe(a, f.q) }; }).filter((x) => x.fala)].slice(0, 6);
+    cx.innerHTML = l.map((x) => `<button type="button" class="btn peq" data-acao="prato-sug" data-ini="${f.ini}" data-fala="${esc(x.fala)}">${esc(x.nome)}</button>`).join('');
   }
   function escrever(t) { S.pratoTexto = t; const c = document.getElementById('prato-texto'); if (c) { c.value = t; c.scrollTop = c.scrollHeight; } }
   function falar() {
@@ -513,15 +535,21 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     }
     if (nome === 'pr-tirar') { const [g, i] = par(el.dataset.p); rev.grupos[g].itens.splice(i, 1); conferir(); return true; }
     if (nome === 'pr-ignorar') { const [g, i] = par(el.dataset.p); rev.grupos[g].desconhecidos.splice(i, 1); conferir(); return true; }
+    if (nome === 'prato-sug') {
+      const c = document.getElementById('prato-texto'); escrever(`${c.value.slice(0, Number(el.dataset.ini))}${el.dataset.fala}`); document.getElementById('prato-sug').innerHTML = ''; c.focus(); return true;
+    }
+    if (nome === 'pr-trocar') {
+      const cx = $sheet.querySelector(`[data-troca="${el.dataset.p}"]`), abrir = cx.hidden; $sheet.querySelectorAll('[data-troca]').forEach((x) => { x.hidden = true; x.innerHTML = ''; }); if (!abrir) return true;
+      const [g, i] = par(el.dataset.p), q = rev.grupos[g].itens[i].nome.split(/[ ,(]/)[0], p = `${g},t${i}`; cx.hidden = false;
+      cx.innerHTML = `<input data-pr-busca="${p}" value="${esc(q)}" aria-label="Buscar outro alimento"><div class="pr-res">${opcoes(q, p)}</div>`; return true;
+    }
     if (nome === 'pr-usar') {
-      const [g, i] = par(el.dataset.p), a = PELO_ID.get(el.dataset.al), G = rev.grupos[g], d = i === 'n' ? null : G.desconhecidos[i];
-      G.itens.push(item(a.id, d?.peso || a.porcao * (d?.q || 1), d?.peso ? {} : { padrao: true }));
-      if (d) { rev.novos[d.termo] = { id: a.id }; G.desconhecidos.splice(i, 1); }
-      conferir(); return true;
+      const a = PELO_ID.get(el.dataset.al);
+      colocar(el.dataset.p, { id: a.id }, (peso, q) => (peso ? item(a.id, peso) : { ...item(a.id, a.porcao * q, { padrao: true }), vezes: q })); return true;
     }
     if (nome === 'pr-meu') { const x = produtos().find((y) => y.id === el.dataset.prod); if (x) usarProduto(x, el.dataset.p); return true; }
-    if (nome === 'pr-web') { abrirWeb(el); return true; }
-    if (nome === 'pr-web-usar') { sheetProduto(web[Number(el.dataset.k)], el.dataset.p); return true; }
+    if (nome === 'pr-web') { abrirWeb(el.closest('.pr-res')); return true; }
+    if (nome === 'pr-web-usar') { sheetProduto(web[el.dataset.p][Number(el.dataset.k)], el.dataset.p); return true; }
     if (nome === 'pr-novo') { const q = el.closest('.pr-res').parentElement.querySelector('[data-pr-busca]').value.trim(); sheetProduto({ nome: /^\d+$/.test(q) ? '' : q.charAt(0).toUpperCase() + q.slice(1) }, el.dataset.p); return true; }
     if (nome === 'produtos') { listaProdutos(); return true; }
     if (nome === 'produto-novo') { sheetProduto(); return true; }
@@ -540,7 +568,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (nome === 'pr-salvar') {
       comCarga(el, async () => {
         if (rev.grupos.some((g) => g.desconhecidos.length)) throw new Error('Resolva ou ignore o que não foi reconhecido.');
-        const l = rev.grupos.filter((g) => g.itens.length).map((g) => { const itens = g.itens.map(({ base, padrao, ...x }) => x), em = isoDe(g.data, g.hora); if (g.data > somarDias(hoje(), DIAS_FRENTE)) throw new Error(`Dá para planejar até ${DIAS_FRENTE} dias à frente. Confira o dia.`); return { planejada: !chegou(em), data: g.data, refeicao: g.refeicao, comido_em: em, itens, kcal: Math.round(somar(itens).kcal), texto: rev.texto }; });
+        const l = rev.grupos.filter((g) => g.itens.length).map((g) => { const itens = g.itens.map(({ base, padrao, vezes, ...x }) => x), em = isoDe(g.data, g.hora); if (g.data > somarDias(hoje(), DIAS_FRENTE)) throw new Error(`Dá para planejar até ${DIAS_FRENTE} dias à frente. Confira o dia.`); return { planejada: !chegou(em), data: g.data, refeicao: g.refeicao, comido_em: em, itens, kcal: Math.round(somar(itens).kcal), texto: rev.texto }; });
         if (!l.length) throw new Error('Não sobrou nenhum alimento.');
         const uid = S.sessao.user.id;
         const { error } = rev.id ? await sb.from('corrida_refeicoes').update(l[0]).eq('id', rev.id).eq('user_id', uid) : await sb.from('corrida_refeicoes').insert(l.map((x) => ({ ...x, user_id: uid })));
@@ -606,7 +634,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     return false;
   }
   function aoRenderizar() {
-    document.getElementById('prato-texto')?.addEventListener('input', (e) => { S.pratoTexto = e.target.value; });
+    document.getElementById('prato-texto')?.addEventListener('input', (e) => { S.pratoTexto = e.target.value; sugerir(); });
     document.querySelector('.tela-prato #form-prato')?.addEventListener('submit', enviarDados);
     document.getElementById('jejum-meta')?.addEventListener('change', (e) => comCarga(null, () => salvarPerfil({ prato: { ...cfg(), jejum: Number(e.target.value), jejumAte: null } }, 'Meta de jejum salva.')));
     document.getElementById('jejum-ate')?.addEventListener('input', mostrarSimulacao); mostrarSimulacao();

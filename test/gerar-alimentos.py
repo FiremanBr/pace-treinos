@@ -68,7 +68,10 @@ FALADOS = """
 172|Ameixa|ameixa|40
 176|Bananada|bananada|40
 179|Banana caturra (nanica)|banana nanica,banana caturra,banana d agua|86
-182|Banana|banana,banana prata,banana branca,banana catarina|75
+180|Banana ouro|banana ouro|40
+175|Banana da terra|banana da terra|100
+181|Banana pacova|banana pacova|100
+182|Banana prata|banana,banana prata,banana branca,banana catarina|75
 189|Caqui|caqui|110
 194|Figo|figo|50
 198|Goiabada|goiabada|40
