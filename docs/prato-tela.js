@@ -1,5 +1,5 @@
 // Aba Prato: registro por fala ou texto, saldo do dia e jejum. As contas ficam em prato.js.
-import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento } from './prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento, aguaDoDia, aguaIdeal, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, AGUA_MIN, AGUA_MAX } from './prato.js';
 import { PELO_ID } from './alimentos.js';
 
 const REFS = ['cafe', 'almoco', 'lanche', 'jantar', 'ceia'];
@@ -22,9 +22,9 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   let rev = null, voz = null;
 
   async function carregar() {
-    const { data, error } = await sb.from('corrida_refeicoes').select('*').gte('data', somarDias(hoje(), -35)).order('comido_em');
+    const { data, error } = await sb.from('corrida_refeicoes').select('*').gte('data', somarDias(hoje(), -35)).order('comido_em', { ascending: false }); // o corte de 1000 linhas do banco cai nas antigas
     if (error) throw error;
-    S.refeicoes = (data || []).map((r) => ({ ...r, itens: r.itens || [] }));
+    S.refeicoes = (data || []).map((r) => ({ ...r, itens: r.itens || [] })).sort((a, b) => Date.parse(a.comido_em) - Date.parse(b.comido_em));
   }
   async function gravar(fn, msg) { const { error } = await fn; if (error) throw error; await carregar(); render(); if (msg) toast(msg); }
 
@@ -165,12 +165,85 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <p class="pequeno muted" style="margin:10px 0 0">O jejum conta no dia em que termina; o que está em andamento entra quando você voltar a comer. Toque em um dia para corrigir.</p></div>`;
   }
   function cardDia(s) {
-    const l = refs().filter((r) => r.data === dia() && r.refeicao !== 'treino').sort((a, b) => a.comido_em < b.comido_em ? -1 : 1);
+    const l = refs().filter((r) => r.data === dia() && !['treino', 'agua'].includes(r.refeicao)).sort((a, b) => a.comido_em < b.comido_em ? -1 : 1);
     return `<div class="card"><h2>${dia() === hoje() ? 'Hoje' : dataCurta(dia())}</h2><div class="lista">
       ${l.map((r) => { const m = r.refeicao === 'marca', t = somar(r.itens); return `<button class="item prato-item" data-acao="${m ? 'jejum-editar' : 'prato-editar'}" data-id="${r.id}"><span class="num prato-hora">${horaDe(r.comido_em)}</span><span class="corpo"><b>${m ? esc(nomeMarca(r.texto)) : REFEICOES[r.refeicao]}</b><span class="pequeno muted">${m ? 'toque para editar ou apagar' : esc(r.itens.map((x) => x.nome).join(', '))}</span></span>${m ? '' : `<b class="num">${n0(t.kcal)}</b>`}</button>`; }).join('')}
       ${(s?.treinos || []).map((t) => `<div class="item prato-item"><span class="prato-hora">🏃</span><span class="corpo"><b>${esc(t.nome)}</b><span class="pequeno muted">${t.fonte === 'relógio' ? 'calorias do relógio' : t.fonte}</span></span><b class="num" style="color:var(--ok)">+${n0(t.kcal)}</b>${t.id ? `<button class="btn peq" data-acao="prato-apagar" data-id="${t.id}" aria-label="Apagar atividade">✕</button>` : ''}</div>`).join('')}
       ${!l.length && !s?.treinos.length ? '<div class="vazio">Nada anotado neste dia.</div>' : ''}</div>
       ${s ? '<div class="acoes"><button class="btn peq" data-acao="prato-atividade">+ Outra atividade física</button></div>' : ''}</div>`;
+  }
+  // ---------- água ----------
+  const agua = (d) => aguaDoDia(d, cfg(), refs(), dados());
+  function cardAgua() {
+    const a = agua(dia()), h = dia() === hoje(), ok = a.total >= a.meta, pc = Math.min(100, a.total / a.meta * 100), copos = Math.ceil(a.falta / 400);
+    const frase = a.total > a.meta + 1500 ? 'Bem acima da meta. Não precisa beber mais por obrigação; siga a sede.' : ok ? 'Meta batida.' : `Faltam <b>${textoMl(a.falta)}</b>${h ? `: ${copos > 1 ? `cerca de ${copos} copos` : 'um copo'} de 400 ml` : ''}.`;
+    return `<div class="card"><h2>Hidratação</h2>
+      <div class="agua-topo"><b class="jejum-num num" ${ok ? 'style="color:var(--ok)"' : ''}>${a.total ? textoMl(a.total) : '0 ml'}</b><span class="muted">de ${textoMl(a.meta)}</span></div>
+      <div class="jejum-barra agua-barra" role="img" aria-label="${n0(pc)}% da meta de água"><i style="width:${pc}%${ok ? ';background:var(--ok)' : ''}"></i></div>
+      <p class="pequeno muted" style="margin:8px 0 0">${frase}</p>
+      <div class="prato-botoes">${[400, 500].map((m) => `<button class="btn" data-acao="agua-somar" data-ml="${m}">+ ${m} ml</button>`).join('')}</div>
+      <form class="jejum-prog agua-outro" id="form-agua" novalidate><label class="campo">Outra quantidade (ml)<input name="ml" inputmode="decimal" placeholder="Ex.: 300" autocomplete="off"></label><button class="btn">Somar</button></form>
+      ${a.regs.length ? `<div class="agua-regs">${a.regs.map((r) => `<button class="btn peq" data-acao="agua-editar" data-id="${r.id}" aria-label="Editar ${r.ml} ml das ${horaDe(r.em)}"><span class="muted num">${horaDe(r.em)}</span> <b class="num">${n0(r.ml)} ml</b></button>`).join('')}</div><p class="pequeno muted" style="margin:6px 0 0">Toque em um lançamento para corrigir ou apagar.</p>` : ''}
+      ${a.nasRefeicoes ? `<p class="pequeno muted" style="margin:6px 0 0">Já conta ${textoMl(a.nasRefeicoes)} de água, café, chá ou chimarrão anotados nas refeições.</p>` : ''}
+      <details class="prato-como"><summary class="pequeno">De onde vem a meta</summary><div class="conta-meta">
+        <div class="conta-l"><span><b>${cfg().aguaMeta ? 'Meta escolhida por você' : 'Seu dia normal'}</b><span class="pequeno muted">${cfg().aguaMeta ? `Pelo seu peso, o Pace sugere ${textoMl(aguaIdeal(cfg()))}.` : `35 ml por kg (${n1(cfg().peso)} kg), descontando os 20% que costumam vir da comida.`}</span></span><b class="num">${textoMl(a.base)}</b></div>
+        <div class="conta-l"><span><b>Treino do dia</b><span class="pequeno muted">${a.treino ? 'Pelo tempo de treino e pela temperatura.' : 'Entra sozinho quando o treino chega: de 400 a 800 ml por hora, mais no calor.'}</span></span><b class="num">+${textoMl(a.treino)}</b></div>
+        <div class="conta-l soma"><span><b>Meta do dia</b></span><b class="num">${textoMl(a.meta)}</b></div></div>
+        <button class="btn peq" data-acao="agua-meta">Mudar a meta</button>
+        <p class="ref">É uma estimativa: a necessidade muda com o calor e com o suor de cada um. Referências: EFSA (2010), água para adultos; ACSM (2007), reposição no exercício; os 35 ml por kg são uma regra prática de nutrição. Urina clara é bom sinal; escura, beba mais. Espalhe ao longo do dia. Vômito, diarreia ou remédio que dá enjoo aumentam o risco de desidratar. Quem tem problema de coração ou de rim, ou toma diurético, deve seguir a meta do médico.</p></details></div>`;
+  }
+  function cardControleAgua() {
+    const curta = (d) => dataCurta(d).replace(/^[^,]+, /, ''), aberto = fechados()[hoje()] ? null : hoje();
+    const sem = [0, 1, 2, 3].map((k) => { const v = Array.from({ length: 7 }, (_, i) => agua(somarDias(hoje(), i - 6 - 7 * k))); return { v, nome: `${curta(v[0].dia)} a ${curta(v[6].dia)}`, ...resumoAgua(v, aberto) }; });
+    if (!sem.some((x) => x.dias)) return '<div class="card"><h2>Controle da hidratação</h2><p class="muted" style="margin:0">Lance a primeira água e o controle dos dias aparece aqui.</p></div>';
+    const a = sem[0], topo = Math.max(...a.v.map((x) => Math.max(x.meta, x.anotou ? x.total : 0))), antes = sem.slice(1).filter((x) => x.dias);
+    return `<div class="card"><h2>Controle da hidratação</h2>
+      <p style="margin:0"><b class="jejum-dias num">${a.cumpridos}</b> de 7 dias com a meta batida</p>
+      <div class="prato-macros">${[['Média por dia', a.media], ['Maior dia', a.maior]].map(([r, v]) => `<div><span>${r}</span><b class="num">${v ? textoMl(v) : '—'}</b></div>`).join('')}<div><span>Dias anotados</span><b class="num">${a.dias}</b></div></div>
+      <h4 class="mes-sub">Água em 7 dias (o traço é a meta do dia)</h4><div class="mes-barras">${a.v.map((x) => `<button class="mes-barra prato-bar" data-acao="prato-dia" data-dia-prato="${x.dia}"><span>${dataCurta(x.dia).replace(/ \w+$/, '')}</span><div><i style="width:${x.anotou ? x.total / topo * 100 : 0}%;background:var(--${x.total >= x.meta ? 'ok' : 'info'})"></i><u style="left:${x.meta / topo * 100}%"></u></div><b class="num">${x.anotou ? textoMl(x.total) : '—'}</b></button>`).join('')}</div>
+      ${antes.length ? `<h4 class="mes-sub">Semanas anteriores</h4>${antes.map((x) => `<div class="conta-l"><span><b>${x.nome}</b><span class="pequeno muted">média ${textoMl(x.media)} em ${x.dias} ${x.dias > 1 ? 'dias anotados' : 'dia anotado'}</span></span><b class="num">${x.cumpridos} de 7</b></div>`).join('')}` : ''}
+      <p class="pequeno muted" style="margin:10px 0 0">${aberto ? 'O dia de hoje só entra na média depois de fechado ou amanhã. ' : ''}Toque em um dia para abrir e corrigir.</p></div>`;
+  }
+  function feedbackAgua(d) {
+    const a = agua(d), f = avaliarAgua(a);
+    return `<h4 class="mes-sub">Hidratação</h4>${f ? `<div class="fecha" style="--c:${COR_F[f.nivel]}"><b class="fecha-t">${f.titulo}</b><p>${f.texto}</p></div><div class="conta-l"><span>Bebeu</span><b class="num">${textoMl(a.total)} de ${textoMl(a.meta)}</b></div>` : '<p class="pequeno muted" style="margin:0">Nenhuma água anotada neste dia.</p>'}`;
+  }
+  // aceita 300, 1.500, 1,5 (litros)
+  function lerMl(t) {
+    const x = String(t ?? '').trim(), v = numero(/^\d{1,2}\.\d{3}$/.test(x) ? x.replace('.', '') : x), ml = Math.round(v > 0 && v <= 5 ? v * 1000 : v);
+    if (!(ml >= 30 && ml <= 3000)) throw new Error('Digite a quantidade em ml, de 30 a 3000.');
+    return ml;
+  }
+  const itensAgua = (ml) => [{ id: 'e28', nome: 'Água', g: ml, kcal: 0, p: 0, c: 0, gord: 0 }];
+  function somarAgua(el, valor) {
+    comCarga(el, async () => {
+      const ml = lerMl(valor), h = dia() === hoje(), em = h ? new Date().toISOString() : isoDe(dia(), '12:00');
+      await gravar(sb.from('corrida_refeicoes').insert({ user_id: S.sessao.user.id, data: dia(), refeicao: 'agua', comido_em: em, itens: itensAgua(ml), kcal: 0, texto: null }));
+      const a = agua(dia());
+      if (h && aguaUltimaHora(a.regs, Date.now()) > 1500) toast('Mais de 1,5 L em uma hora é muito. Espere um pouco e espalhe o resto pelo dia.', true);
+      else toast(`+${n0(ml)} ml. ${a.falta ? `Faltam ${textoMl(a.falta)}.` : 'Meta batida!'}`);
+    });
+  }
+  function sheetAgua(r) {
+    abrirSheet(`<h3 style="font-size:22px;margin:0 0 12px">Água</h3><form class="form" id="form-agua-reg" data-id="${r.id}" novalidate>
+      <div class="grade2"><label class="campo">Quantidade (ml)<input name="ml" inputmode="decimal" value="${r.itens.reduce((s, x) => s + (Number(x.g) || 0), 0)}"></label><label class="campo">Hora<input type="time" name="hora" value="${horaDe(r.comido_em)}"></label></div>
+      <button class="btn prim">Salvar</button><button type="button" class="btn perigo" data-acao="prato-apagar" data-id="${r.id}">Apagar</button></form>`);
+  }
+  function salvarAgua(e) {
+    e.preventDefault(); const f = e.target, r = refs().find((x) => String(x.id) === f.dataset.id);
+    comCarga(f.querySelector('button.prim'), async () => {
+      const ml = lerMl(f.ml.value); if (!f.hora.value) throw new Error('Preencha a hora.');
+      const em = f.hora.value === horaDe(r.comido_em) ? r.comido_em : isoDe(r.data, f.hora.value); if (Date.parse(em) > Date.now()) throw new Error('Esse horário ainda não chegou.');
+      await gravar(sb.from('corrida_refeicoes').update({ itens: itensAgua(ml), comido_em: em }).eq('id', r.id).eq('user_id', S.sessao.user.id), 'Água corrigida.'); fecharSheet();
+    });
+  }
+  function salvarMetaAgua(e) {
+    e.preventDefault(); const f = e.target;
+    comCarga(f.querySelector('button.prim'), async () => {
+      const t = f.ml.value.trim(); let v = null;
+      if (t) { v = numero(/^\d\.\d{3}$/.test(t) ? t.replace('.', '') : t); v = Math.round(v <= 5 ? v * 1000 : v); if (!(v >= AGUA_MIN && v <= AGUA_MAX)) throw new Error('Escolha uma meta de 1 a 5 litros.'); }
+      await salvarPerfil({ prato: { ...cfg(), aguaMeta: v } }, v ? `Meta de água: ${textoMl(v)}, mais o treino.` : 'Voltou para a meta sugerida.'); fecharSheet();
+    });
   }
   const fechados = () => cfg().fechados || {};
   const COR_F = { bom: 'var(--ok)', ok: 'var(--ok)', atencao: 'var(--alerta)', pouco: 'var(--alerta)', acima: 'var(--erro)' };
@@ -198,8 +271,8 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   }
   function cardFechar(s) {
     const h = dia() === hoje();
-    if (!fechados()[dia()]) return s.refeicoes ? `<div class="card"><h2>Fechamento do dia</h2><p class="muted" style="margin:0 0 12px">${h ? 'Não vai comer mais nada hoje?' : 'Já anotou tudo deste dia?'} Feche o dia e veja como foi.</p><button class="btn prim cheio" data-acao="dia-fechar">Fechar o dia</button></div>` : '';
-    return `<div class="card"><h2>Dia fechado</h2>${feedbackDia(s)}<button class="btn peq" style="margin-top:10px" data-acao="dia-reabrir">Reabrir o dia</button></div>`;
+    if (!fechados()[dia()]) return s.refeicoes || agua(dia()).regs.length ? `<div class="card"><h2>Fechamento do dia</h2><p class="muted" style="margin:0 0 12px">${h ? 'Não vai comer nem beber mais nada hoje?' : 'Já anotou tudo deste dia?'} Feche o dia e veja como foi.</p><button class="btn prim cheio" data-acao="dia-fechar">Fechar o dia</button></div>` : '';
+    return `<div class="card"><h2>Dia fechado</h2>${feedbackDia(s)}${feedbackAgua(dia())}<button class="btn peq" style="margin-top:10px" data-acao="dia-reabrir">Reabrir o dia</button></div>`;
   }
   function cardProjecao(s) {
     const dias = Array.from({ length: 7 }, (_, i) => ({ dia: somarDias(hoje(), i - 6) })).map((d) => ({ ...d, ...saldo(d.dia) }));
@@ -221,16 +294,16 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <label class="campo">Objetivo<select name="objetivo">${op(OBJETIVOS, c.objetivo || 'manter')}</select></label>
       <button class="btn prim">Salvar</button></form>`;
   }
-  // no PC, cada .pc-col é uma coluna; no celular elas somem e vale a ordem o1…o7
+  // no PC, cada .pc-col é uma coluna; no celular elas somem e vale a ordem dada em styles.css
   const bloco = (n, html) => (html ? `<div class="o${n}">${html}</div>` : '');
   function tela() {
     const ok = completo(cfg()), s = ok ? saldo(dia()) : null, h = dia() === hoje();
     return `<header class="topo"><div><h1>Prato</h1><div class="sub">${h ? 'Hoje' : dataCurta(dia())}</div></div><div class="linha" style="gap:6px">
         <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${h ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
     <main class="tela-prato${h ? '' : ' dois'}">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
-      <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(5, ok ? cardFechar(s) : '')}</div>
+      <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(9, ok ? cardAgua() : '')}${bloco(5, ok ? cardFechar(s) : '')}</div>
       <div class="pc-col">${bloco(2, cardRegistro())}${bloco(8, cardHistorico(ok))}</div>
-      <div class="pc-col">${bloco(4, cardDia(s))}${bloco(6, ok && h ? cardProjecao(s) : '')}</div>
+      <div class="pc-col">${bloco(4, cardDia(s))}${bloco(6, ok && h ? cardProjecao(s) : '')}${bloco(10, ok && h ? cardControleAgua() : '')}</div>
       ${h ? `<div class="pc-col larga">${bloco(3, cardJejum())}${bloco(7, cardControleJejum())}</div>` : ''}
       <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Por enquanto, só você vê esta aba.</p></main>`;
   }
@@ -281,6 +354,8 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   $sheet.addEventListener('submit', (e) => {
     if (e.target.id === 'form-prato') enviarDados(e);
     if (e.target.id === 'form-jejum') salvarMarca(e);
+    if (e.target.id === 'form-agua-reg') salvarAgua(e);
+    if (e.target.id === 'form-agua-meta') salvarMetaAgua(e);
     if (e.target.id === 'form-ativ') {
       e.preventDefault(); const f = e.target;
       comCarga(f.querySelector('button'), async () => {
@@ -383,13 +458,19 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       if (!confirm('Apagar este registro?')) return true;
       comCarga(el, async () => { await gravar(sb.from('corrida_refeicoes').delete().eq('id', el.dataset.id).eq('user_id', S.sessao.user.id), 'Apagado.'); rev = null; fecharSheet(); }); return true;
     }
+    if (nome === 'agua-somar') { somarAgua(el, el.dataset.ml); return true; }
+    if (nome === 'agua-editar') { const r = refs().find((x) => String(x.id) === el.dataset.id); if (r) sheetAgua(r); return true; }
+    if (nome === 'agua-meta') {
+      abrirSheet(`<h3 style="font-size:22px;margin:0">Meta de água</h3><p class="muted pequeno" style="margin:4px 0 12px">Para dia sem treino; o treino soma sozinho. Pelo seu peso, o Pace sugere ${textoMl(aguaIdeal(cfg()))}.</p>
+        <form class="form" id="form-agua-meta" novalidate><label class="campo">Meta em ml (vazio usa a sugerida)<input name="ml" inputmode="decimal" value="${cfg().aguaMeta || ''}" placeholder="${aguaIdeal(cfg())}"></label><button class="btn prim">Salvar</button></form>`); return true;
+    }
     if (nome === 'hist-mais') { S.pratoHist = (S.pratoHist || 7) + 7; render(); return true; }
     if (nome === 'dia-fechar') {
       const d = dia();
       comCarga(el, async () => {
         const f = Object.fromEntries(Object.entries({ ...fechados(), [d]: new Date().toISOString() }).filter(([k]) => k >= somarDias(hoje(), -35)));
         await salvarPerfil({ prato: { ...cfg(), fechados: f } }, 'Dia fechado.');
-        abrirSheet(`<h3 style="font-size:22px;margin:0 0 12px">Fechamento${d === hoje() ? ' de hoje' : ` · ${dataCurta(d)}`}</h3>${feedbackDia(saldo(d))}<button type="button" class="btn prim cheio" style="margin-top:12px" data-fechar>Pronto</button>`);
+        abrirSheet(`<h3 style="font-size:22px;margin:0 0 12px">Fechamento${d === hoje() ? ' de hoje' : ` · ${dataCurta(d)}`}</h3>${feedbackDia(saldo(d))}${feedbackAgua(d)}<button type="button" class="btn prim cheio" style="margin-top:12px" data-fechar>Pronto</button>`);
       }); return true;
     }
     if (nome === 'dia-reabrir') { const { [dia()]: _, ...f } = fechados(); comCarga(el, () => salvarPerfil({ prato: { ...cfg(), fechados: f } }, 'Dia reaberto.')); return true; }
@@ -427,6 +508,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     document.querySelector('.tela-prato #form-prato')?.addEventListener('submit', enviarDados);
     document.getElementById('jejum-meta')?.addEventListener('change', (e) => comCarga(null, () => salvarPerfil({ prato: { ...cfg(), jejum: Number(e.target.value), jejumAte: null } }, 'Meta de jejum salva.')));
     document.getElementById('jejum-ate')?.addEventListener('input', mostrarSimulacao); mostrarSimulacao();
+    document.getElementById('form-agua')?.addEventListener('submit', (e) => { e.preventDefault(); somarAgua(e.target.querySelector('button'), e.target.ml.value); });
     if (voz) pintarVoz('Ouvindo…');
   }
   setInterval(() => {

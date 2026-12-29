@@ -43,7 +43,7 @@ with sync_playwright() as p:
     assert '0h30' in pg.inner_text('#jejum-h'); assert pg.input_value('#prato-texto') == ''
     pg.select_option('#jejum-meta', '16'); pg.wait_for_timeout(400); t = pg.inner_text('.tela-prato'); assert 'Vai fechar 16 horas' in t and 'amanhã às 04:30' in t and 'Amanhã tem treino forte' in t and 'o dia fecha perto de' in t, t
     cabe(pg); pg.screenshot(path=f'{OUT}/p-tela.png', full_page=True)
-    pg.click('.prato-como summary'); t = pg.inner_text('.conta-meta'); assert 'Corpo parado' in t and 'Meta base' in t, t; pg.locator('.conta-meta').screenshot(path=f'{OUT}/p-conta.png')
+    pg.click('.o1 .prato-como summary'); t = pg.inner_text('.o1 .conta-meta'); assert 'Corpo parado' in t and 'Meta base' in t, t; pg.locator('.o1 .conta-meta').screenshot(path=f'{OUT}/p-conta.png')
     c = pg.locator('.card:has(.jejum-dias)'); t = c.inner_text(); assert '3 de 7 dias com 16 horas ou mais' in t and 'das 20:00 às 12:30' in t and '15h22' in t and '16h30' in t, t
     # jejum: marcar mais cedo, editar, cancelar
     nm = lambda: sorted(((r['texto'], r['comido_em']) for r in pg.evaluate('window.__DB.corrida_refeicoes') if r['refeicao'] == 'marca'), key=lambda x: x[1])

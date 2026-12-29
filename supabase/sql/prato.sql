@@ -1,10 +1,10 @@
--- Prato e jejum: refeições, atividades anotadas ('treino') e marcações de horário ('marca')
+-- Prato e jejum: refeições, atividades anotadas ('treino') e marcações de horário ('marca') e água ('agua', ml em itens[0].g)
 alter table public.corrida_perfil add column if not exists prato jsonb;
 create table if not exists public.corrida_refeicoes (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   data date not null,
-  refeicao text not null check (refeicao in ('cafe','almoco','lanche','jantar','ceia','treino','marca')),
+  refeicao text not null check (refeicao in ('cafe','almoco','lanche','jantar','ceia','treino','marca','agua')),
   comido_em timestamptz not null,
   itens jsonb not null default '[]'::jsonb,
   kcal integer not null default 0 check (kcal between 0 and 50000),

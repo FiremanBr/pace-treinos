@@ -255,7 +255,7 @@ export function treinosDoDia(dia, { atividades = [], forca = [], extras = [], pe
     ...forca.filter((f) => f.data === dia).map(() => ({ nome: 'Força', kcal: Math.round(2.5 * peso * 35 / 60), fonte: 'estimativa' })),
     ...extras.filter((x) => x.data === dia && x.refeicao === 'treino').map((x) => ({ id: x.id, nome: x.texto || 'Atividade', kcal: n(x.kcal), fonte: 'anotado' }))];
 }
-const comida = (r) => r.refeicao !== 'treino' && r.refeicao !== 'marca';
+const comida = (r) => !['treino', 'marca', 'agua'].includes(r.refeicao);
 export function saldoDoDia(dia, cfg, refs, dados) {
   const b = metaBase(cfg, dia), treinos = treinosDoDia(dia, { ...dados, extras: refs, peso: cfg.peso });
   const treino = treinos.reduce((s, t) => s + t.kcal, 0), l = refs.filter((r) => r.data === dia && comida(r)), t = somar(l.flatMap((r) => r.itens));
@@ -299,6 +299,48 @@ export function fechamento(s) {
   if (dif < -50) return R('ok', 'Passou do limite, mas ainda ajudou', `Foram ${n(lim)} kcal acima do limite, e mesmo assim menos do que você gastou. A perda continua, só que mais devagar.`);
   if (dif <= folga) return R('atencao', 'Dia de manutenção', `Passou ${n(lim)} kcal do limite e comeu mais ou menos o que gastou. Hoje o peso não anda nem para cima nem para baixo.`);
   return R('acima', 'Acima do gasto', `Comeu ${n(dif)} kcal a mais do que gastou. Um dia só não estraga a semana: volte ao normal amanhã, sem pular refeição para compensar.`);
+}
+
+// ---------- água ----------
+// Meta de líquidos: 35 ml/kg de água total, com 80% vindo do que se bebe; nunca abaixo da referência da EFSA (2010) para bebidas
+// (2,0 L homens, 1,6 L mulheres). Acima de IMC 30 o peso extra não conta. Treino: 0,4 a 0,8 L por hora (ACSM, 2007), conforme o calor.
+const BEBIDAS = new Set(['471', '475', '476', '478', 'e27', 'e28']); // sem calorias ou quase, e água de coco
+const TAXA = (t) => (t == null ? 600 : t >= 27 ? 800 : t >= 20 ? 600 : 400);
+export const AGUA_MIN = 1000, AGUA_MAX = 5000;
+export function aguaTreino(dia, { atividades = [], forca = [], extras = [], peso = 70 }) {
+  const n = (x) => Number(x) || 0;
+  const ml = atividades.filter((a) => a.data === dia).reduce((s, a) => s + n(a.tempo_mov_s) / 3600 * TAXA(a.extras?.clima?.temp ?? a.extras?.temp_media ?? null), 0)
+    + forca.filter((f) => f.data === dia).length * 35 / 60 * 400
+    + extras.filter((x) => x.data === dia && x.refeicao === 'treino').reduce((s, x) => { const m = /(\d+) min/.exec(String(x.texto || '').replace(/\./g, '')); return s + (m ? Number(m[1]) / 60 : n(x.kcal) / (6 * peso)) * 600; }, 0);
+  return Math.min(3000, Math.round(ml / 50) * 50);
+}
+export function aguaIdeal(c) {
+  const conta = Math.min(c.peso, 30 * (c.altura / 100) ** 2) * 35 * 0.8;
+  return Math.round(Math.min(3500, Math.max(c.sexo === 'm' ? 2000 : 1600, conta)) / 100) * 100;
+}
+export function aguaDoDia(dia, c, refs, dados) {
+  const l = refs.filter((r) => r.data === dia), ml = (x) => Number(x.g) || 0;
+  const regs = l.filter((r) => r.refeicao === 'agua').map((r) => ({ id: r.id, em: r.comido_em, ml: (r.itens || []).reduce((s, x) => s + ml(x), 0) })).sort((a, b) => Date.parse(a.em) - Date.parse(b.em));
+  const bebidas = l.filter(comida).flatMap((r) => r.itens).filter((x) => BEBIDAS.has(String(x.id))), nasRefeicoes = Math.round(bebidas.reduce((s, x) => s + ml(x), 0));
+  const base = c.aguaMeta || aguaIdeal(c), treino = aguaTreino(dia, { ...dados, extras: refs, peso: c.peso }), meta = base + treino, total = regs.reduce((s, r) => s + r.ml, 0) + nasRefeicoes;
+  // só o cafezinho das refeições não quer dizer que a pessoa controlou a água naquele dia
+  return { dia, regs, nasRefeicoes, total, base, treino, meta, falta: Math.max(0, meta - total), anotou: regs.length > 0 || bebidas.some((x) => String(x.id) === 'e28') };
+}
+export const textoMl = (ml) => (ml >= 1000 ? `${(Math.round(ml / 10) / 100).toLocaleString('pt-BR')} L` : `${Math.round(ml)} ml`);
+export const aguaUltimaHora = (regs, agora) => regs.filter((r) => agora - Date.parse(r.em) >= 0 && agora - Date.parse(r.em) < 3600000).reduce((s, r) => s + r.ml, 0);
+export function avaliarAgua(a) {
+  if (!a.anotou) return null;
+  const R = (nivel, titulo, texto) => ({ nivel, titulo, texto }), p = a.total / a.meta;
+  if (a.total > a.meta + 1500) return R('atencao', 'Bem acima da meta', `Foram ${textoMl(a.total - a.meta)} além da meta. Mais água que isso não traz ganho, e muito em pouco tempo dilui o sódio do sangue. Fique perto da meta e siga a sede.`);
+  if (p >= 1) return R('bom', 'Meta de água batida', a.treino ? 'Repôs também o que o treino pediu.' : 'Siga assim, espalhando ao longo do dia.');
+  if (p >= 0.85) return R('ok', 'Quase na meta de água', `Faltaram só ${textoMl(a.falta)}.`);
+  if (p >= 0.6) return R('atencao', 'Água abaixo da meta', `Faltaram ${textoMl(a.falta)}. Amanhã, comece mais cedo: um copo ao acordar e um em cada refeição já ajudam.`);
+  return R('pouco', 'Bebeu pouca água', `Faltaram ${textoMl(a.falta)}. Se esqueceu de anotar, inclua. Não tente compensar tudo antes de dormir: volte à meta amanhã, aos poucos.`);
+}
+// v = lista de aguaDoDia; o dia ainda aberto conta se já bateu a meta, mas não puxa a média para baixo
+export function resumoAgua(v, aberto = null) {
+  const l = v.filter((x) => x.anotou), f = l.filter((x) => x.dia !== aberto);
+  return { dias: l.length, cumpridos: l.filter((x) => x.total >= x.meta).length, media: f.length ? f.reduce((s, x) => s + x.total, 0) / f.length : null, maior: l.length ? Math.max(...l.map((x) => x.total)) : null };
 }
 
 // ---------- jejum ----------

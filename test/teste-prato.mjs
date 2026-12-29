@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ALIMENTOS, PELO_ID } from '../docs/alimentos.js';
-import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum, terminoEm, avaliarJejum } from '../docs/prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum, terminoEm, avaliarJejum, aguaDoDia, aguaIdeal, aguaTreino, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl } from '../docs/prato.js';
 const ler = (t, o = {}) => lerRefeicoes(t, { agora: new Date(2027, 0, 10, 14, 0), ...o });
 const curto = (t, o) => ler(t, o).map((g) => [g.refeicao, g.hora, g.itens.map((x) => `${x.nome} ${x.g}`)]);
 
@@ -88,4 +88,20 @@ assert.deepEqual([F(2050, 0, manter), F(1800, 0, manter), F(2500, 0, manter), F(
 const mb = metaBase({ nasc: '1976-01-01', sexo: 'm', peso: 87, altura: 177, rotina: 'sentado', objetivo: 'moderado' }, '2026-12-28');
 assert.deepEqual([mb.repouso, mb.gasto, mb.base, mb.gasto + mb.ajuste, mb.pedido, mb.motivo], [1731, 2078, 1731, 1731, -550, 'piso']);
 assert.equal(textoHoras(16.5), '16h30');
-console.log('OK: prato e jejum');
+// água
+const eu = { peso: 87, altura: 177, sexo: 'm', nasc: '1976-01-01', rotina: 'sentado', objetivo: 'manter' };
+assert.deepEqual([aguaIdeal(eu), aguaIdeal({ peso: 50, altura: 160, sexo: 'f' }), aguaIdeal({ peso: 60, altura: 175, sexo: 'm' }), aguaIdeal({ peso: 160, altura: 170, sexo: 'm' })], [2400, 1600, 2000, 2400]);
+const cor = (min, temp) => ({ atividades: [{ data: D, tempo_mov_s: min * 60, extras: { clima: { temp } } }] });
+assert.deepEqual([aguaTreino(D, cor(60, 30)), aguaTreino(D, cor(60, 22)), aguaTreino(D, cor(60, 10)), aguaTreino(D, {})], [800, 600, 400, 0]);
+assert.equal(aguaTreino(D, { extras: [{ data: D, refeicao: 'treino', texto: 'Bicicleta · 60 min', kcal: 400 }] }), 600);
+const W = (h, ml, d = D) => ({ ...R(d, h, 'agua', [{ id: 'e28', g: ml, kcal: 0 }]) }), ag = (l, x = {}) => aguaDoDia(D, eu, l, x);
+const a1 = ag([W('08:00', 500), W('10:00', 400), R(D, '12:00', 'almoco', [item('3', 100), item('471', 50)])], cor(60, 30));
+assert.deepEqual([a1.total, a1.nasRefeicoes, a1.meta, a1.falta, a1.anotou], [950, 50, 3200, 2250, true]);
+assert.equal(ag([R(D, '08:00', 'cafe', [item('471', 50)])]).anotou, false);
+assert.equal(aguaDoDia(D, { ...eu, aguaMeta: 3000 }, [], {}).meta, 3000);
+assert.deepEqual([500, 1600, 2100, 2400, 4000].map((m) => avaliarAgua(ag([W('08:00', m)])).nivel), ['pouco', 'atencao', 'ok', 'bom', 'atencao']); assert.equal(avaliarAgua(ag([])), null);
+assert.equal(quebraJejum(W('08:00', 500)), false); assert.equal(saldoDoDia(D, eu, [W('08:00', 500)], {}).refeicoes, 0);
+const ra = resumoAgua([{ dia: 'a', anotou: true, total: 2400, meta: 2400 }, { dia: 'b', anotou: true, total: 400, meta: 2400 }, { dia: 'c', anotou: false, total: 0, meta: 2400 }], 'b');
+assert.deepEqual([ra.dias, ra.cumpridos, ra.media, ra.maior], [2, 1, 2400, 2400]);
+assert.equal(aguaUltimaHora(a1.regs, Date.parse(`${D}T10:30:00-03:00`)), 400); assert.deepEqual([textoMl(400), textoMl(1950), textoMl(2000)], ['400 ml', '1,95 L', '2 L']);
+console.log('OK: prato, jejum e água');
