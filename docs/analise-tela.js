@@ -3,18 +3,22 @@ import { fmtPace } from './vdot.js';
 
 // largura: a do desenho em px; o texto do gráfico fica do mesmo tamanho no celular e no computador
 function graficoKm(g, L) {
-  const n = g.atual.at(-1).km, todos = [...g.atual, ...g.antes].map((x) => x.pace), a = Math.min(...todos), b = Math.max(...todos), passo = b - a > 100 ? 30 : 15;
-  const lo = Math.floor(a / passo) * passo, hi = Math.max(lo + passo * 2, Math.ceil(b / passo) * passo), H = 150, x0 = 44, x1 = L - 16, X = (k) => x0 + 14 + ((k - 1) / Math.max(1, n - 1)) * (x1 - x0 - 14), Y = (p) => 10 + ((p - lo) / (hi - lo)) * H;
-  const cada = Math.ceil(n / Math.floor((L - 60) / 34)), mostra = (k) => (k - 1) % cada === 0;
-  let o = ''; for (let p = lo; p <= hi; p += passo) o += `<line x1="${x0}" x2="${L}" y1="${Y(p)}" y2="${Y(p)}" class="g-l"/><text x="${x0 - 6}" y="${Y(p) + 4}" text-anchor="end" class="g-t">${fmtPace(p)}</text>`;
-  const linha = (v, c, quem) => `<polyline points="${v.map((q) => `${X(q.km)},${Y(q.pace)}`).join(' ')}" class="g-s ${c}"/>${v.map((q) => `<circle cx="${X(q.km)}" cy="${Y(q.pace)}" r="${n > 14 ? 3.5 : 5}" class="g-p ${c}"><title>${quem} · km ${q.km}: ${fmtPace(q.pace)}/km${q.fc ? ` · ${q.fc} bpm` : ''}</title></circle>`).join('')}`;
-  if (g.antes.length) o += linha(g.antes, 'antes', g.rotuloAntes);
-  o += linha(g.atual, 'agora', 'esta corrida');
-  const base = H + 32, fc = (v, y, c) => v.filter((q) => q.fc && mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${y}" text-anchor="middle" class="${c}">${q.fc}</text>`).join(''), temFc = g.atual.some((q) => q.fc), temAntes = temFc && g.antes.some((q) => q.fc);
-  o += g.atual.filter((q) => mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${base}" text-anchor="middle" class="g-t">${q.km}</text>`).join('') + `<text x="0" y="${base}" class="g-t">km</text>`;
-  if (temFc) o += `<text x="0" y="${base + 24}" class="g-b c-agora">bpm</text>${fc(g.atual, base + 24, 'g-b c-agora')}`;
-  if (temAntes) o += `<text x="0" y="${base + 44}" class="g-b c-antes">${g.rotuloAntes.split(' ').at(-1)}</text>${fc(g.antes, base + 44, 'g-b c-antes')}`;
-  return `<div class="an-leg"><span><i class="agora"></i>esta corrida</span>${g.antes.length ? `<span><i class="antes"></i>${g.rotuloAntes}</span>` : ''}<span class="muted">mais alto = mais rápido</span></div><svg viewBox="0 0 ${L} ${base + (temAntes ? 50 : temFc ? 30 : 6)}" role="img" aria-label="Ritmo e FC em cada km">${o}</svg>`;
+  const n = g.atual.at(-1).km, x0 = 44, X = (k) => x0 + 14 + ((k - 1) / Math.max(1, n - 1)) * (L - 30 - x0);
+  const cada = Math.ceil(n / Math.floor((L - 60) / 34)), mostra = (k) => (k - 1) % cada === 0, data = g.rotuloAntes?.split(' ').at(-1);
+  // um quadro por medida: o ritmo sobe quando é mais rápido; os batimentos sobem quando são mais altos
+  const quadro = ({ campo, H, passos, inverso, fmt, titulo, dica }) => {
+    const A = g.atual.filter((q) => q[campo]), B = g.antes.filter((q) => q[campo]), v = [...A, ...B].map((q) => q[campo]), a = Math.min(...v), b = Math.max(...v), passo = b - a > passos[1] * 3 ? passos[1] : passos[0];
+    const lo = Math.floor(a / passo) * passo, hi = Math.max(lo + passo * 2, Math.ceil(b / passo) * passo), Y = (p) => 8 + ((inverso ? p - lo : hi - p) / (hi - lo)) * H;
+    const linha = (l, c, quem) => (l.length ? `<polyline points="${l.map((q) => `${X(q.km)},${Y(q[campo])}`).join(' ')}" class="g-s ${c}"/>${l.map((q) => `<circle cx="${X(q.km)}" cy="${Y(q[campo])}" r="${n > 14 ? 3.5 : 5}" class="g-p ${c}"><title>${quem} · km ${q.km}: ${fmtPace(q.pace)}/km${q.fc ? ` · ${q.fc} bpm` : ''}</title></circle>`).join('')}` : '');
+    const nums = (l, y, c, r) => `<text x="0" y="${y}" class="g-b ${c}">${r}</text>${l.filter((q) => mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${y}" text-anchor="middle" class="g-b ${c}">${fmt(q[campo])}</text>`).join('')}`;
+    let o = ''; for (let p = lo; p <= hi; p += passo) o += `<line x1="${x0}" x2="${L}" y1="${Y(p)}" y2="${Y(p)}" class="g-l"/><text x="${x0 - 6}" y="${Y(p) + 4}" text-anchor="end" class="g-t">${fmt(p)}</text>`;
+    o += linha(B, 'antes', g.rotuloAntes) + linha(A, 'agora', 'esta corrida') + `<text x="0" y="${H + 30}" class="g-t">km</text>${g.atual.filter((q) => mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${H + 30}" text-anchor="middle" class="g-t">${q.km}</text>`).join('')}`;
+    o += nums(A, H + 52, 'c-agora', 'esta') + (B.length ? nums(B, H + 71, 'c-antes', data) : '');
+    return `<div class="an-q-t"><b>${titulo}</b> <span class="muted">${dica}</span></div><svg viewBox="0 0 ${L} ${H + (B.length ? 78 : 58)}" role="img" aria-label="${titulo}">${o}</svg>`;
+  };
+  return `<div class="an-leg"><span><i class="agora"></i>esta corrida</span>${g.antes.length ? `<span><i class="antes"></i>${g.rotuloAntes}</span>` : ''}</div>`
+    + quadro({ campo: 'pace', H: 130, passos: [15, 30], inverso: true, fmt: fmtPace, titulo: 'Ritmo em cada km', dica: 'mais alto = mais rápido' })
+    + (g.atual.some((q) => q.fc) ? quadro({ campo: 'fc', H: 110, passos: [10, 20], inverso: false, fmt: String, titulo: 'Batimentos em cada km', dica: 'mais alto = mais bpm' }) : '');
 }
 function graficoReps(g, L) {
   const ps = [...g.reps.map((r) => r.pace), g.alvo.min, g.alvo.max], a = Math.min(...ps) - 4, b = Math.max(...ps) + 4, H = 120, n = g.reps.length, X = (i) => 26 + (n > 1 ? (i / (n - 1)) * (L - 52) : (L - 52) / 2), Y = (p) => 26 + ((p - a) / (b - a)) * H, cada = Math.ceil(n / Math.floor(L / 46));
