@@ -363,7 +363,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   // resultados da busca: produtos da pessoa, tabela e, no fim, os caminhos para o que não está nela
   function opcoes(q, p) {
     if (q.trim().length < 2) return '';
-    const meus = buscarProdutos(produtos(), q).slice(0, 4), tab = buscarAlimento(q, 6);
+    const meus = buscarProdutos(produtos(), q).slice(0, 4), tab = buscarAlimento(q, 8);
     return meus.map((x) => `<button type="button" class="btn peq" data-acao="pr-meu" data-p="${p}" data-prod="${x.id}">${esc(x.nome)} <span class="muted">seu · ${n0(x.kcal)} kcal em ${n1(x.porcao)} g/ml</span></button>`).join('')
       + tab.map((a) => { const o = outroNome(a, q); return `<button type="button" class="btn peq" data-acao="pr-usar" data-p="${p}" data-al="${a.id}"><span>${esc(a.nome)}${o ? ` <span class="muted">(${esc(o)})</span>` : ''}</span> <span class="muted">${n0(a.k)} kcal/100 g</span></button>`; }).join('')
       + (meus.length || tab.length ? '' : '<span class="pequeno muted" data-sem-tabela>Não está na tabela.</span>')
@@ -488,7 +488,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     const cx = document.getElementById('prato-sug'), c = document.getElementById('prato-texto'); if (!cx || !c) return;
     const t = c.value, f = c.selectionEnd === t.length ? trechoFinal(t, (q) => buscarProdutos(produtos(), q).length || buscarAlimento(q, 1).length) : null;
     if (!f) { cx.innerHTML = ''; return; }
-    const l = [...buscarProdutos(produtos(), f.q).slice(0, 3).map((x) => ({ nome: x.nome, fala: x.nome })), ...buscarAlimento(f.q, 12).map((a) => { const o = outroNome(a, f.q); return { nome: o ? `${a.nome} (${o})` : a.nome, fala: falaDe(a, f.q) }; }).filter((x) => x.fala)].slice(0, 6);
+    const l = [...buscarProdutos(produtos(), f.q).slice(0, 3).map((x) => ({ nome: x.nome, fala: x.nome })), ...buscarAlimento(f.q, 12).map((a) => { const o = outroNome(a, f.q); return { nome: o ? `${a.nome} (${o})` : a.nome, fala: falaDe(a, f.q) }; }).filter((x) => x.fala)].slice(0, 8);
     cx.innerHTML = l.map((x) => `<button type="button" class="btn peq" data-acao="prato-sug" data-ini="${f.ini}" data-fala="${esc(x.fala)}">${esc(x.nome)}</button>`).join('');
   }
   function escrever(t) { S.pratoTexto = t; const c = document.getElementById('prato-texto'); if (c) { c.value = t; c.scrollTop = c.scrollHeight; } }
