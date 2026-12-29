@@ -190,13 +190,16 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <label class="campo">Objetivo<select name="objetivo">${op(OBJETIVOS, c.objetivo || 'manter')}</select></label>
       <button class="btn prim">Salvar</button></form>`;
   }
+  // no PC, cada .pc-col é uma coluna; no celular elas somem e vale a ordem o1…o7
+  const bloco = (n, html) => (html ? `<div class="o${n}">${html}</div>` : '');
   function tela() {
     const ok = completo(cfg()), s = ok ? saldo(dia()) : null, h = dia() === hoje();
     return `<header class="topo"><div><h1>Prato</h1><div class="sub">${h ? 'Hoje' : dataCurta(dia())}</div></div><div class="linha" style="gap:6px">
         <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${h ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
-    <main class="tela-prato">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
-      ${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}
-      ${cardRegistro()}${h ? cardJejum() : ''}${cardDia(s)}${ok ? cardFechar(s) : ''}${ok && h ? cardProjecao(s) : ''}${h ? cardControleJejum() : ''}
+    <main class="tela-prato${h ? '' : ' dois'}">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
+      <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(5, ok ? cardFechar(s) : '')}</div>
+      <div class="pc-col">${bloco(2, cardRegistro())}${bloco(4, cardDia(s))}</div>
+      ${h ? `<div class="pc-col">${bloco(3, cardJejum())}</div><div class="pc-col larga">${bloco(6, ok ? cardProjecao(s) : '')}${bloco(7, cardControleJejum())}</div>` : ''}
       <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Por enquanto, só você vê esta aba.</p></main>`;
   }
 

@@ -81,6 +81,9 @@ with sync_playwright() as p:
     db2 = pg.evaluate('window.__DB')
     # sem reconhecimento de fala: manda para o teclado
     pg = abre(db2, 'light', 360, voz=False); pg.click('[data-aba="prato"]'); pg.wait_for_timeout(200); cabe(pg); pg.click('[data-acao="prato-falar"]'); assert 'microfone do teclado' in pg.inner_text('#prato-voz'); pg.screenshot(path=f'{OUT}/p-claro.png', full_page=True)
+    for w, n in ((1366, 4), (1920, 4), (1200, 3)):
+        pg = abre(db2, 'dark', w); pg.click('[data-aba="prato"]'); pg.wait_for_timeout(300); cabe(pg); pg.screenshot(path=f'{OUT}/p-pc{w}.png', full_page=True)
+        assert pg.evaluate("getComputedStyle(document.querySelector('.tela-prato')).gridTemplateColumns.split(' ').length") == n
     pg = abre(db2, 'dark', 1280); pg.click('[data-aba="prato"]'); pg.wait_for_timeout(300); cabe(pg); assert pg.evaluate("(() => { const [a, b] = document.querySelectorAll('.nav button'); return b.getBoundingClientRect().top > a.getBoundingClientRect().top; })()"), 'menu lateral'; pg.screenshot(path=f'{OUT}/p-pc.png', full_page=True)
     estado['admin'] = False; pg = abre(db2); assert pg.locator('[data-aba="prato"]').count() == 0 and pg.locator('.nav button').count() == 4
     b.close()
