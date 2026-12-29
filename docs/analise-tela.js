@@ -2,7 +2,7 @@
 import { fmtPace } from './vdot.js';
 
 // largura: a do desenho em px; o texto do gráfico fica do mesmo tamanho no celular e no computador
-function graficoKm(g, L) {
+function graficoKm(g, L, baixo) {
   const n = g.atual.at(-1).km, x0 = 44, X = (k) => x0 + 14 + ((k - 1) / Math.max(1, n - 1)) * (L - 30 - x0);
   const cada = Math.ceil(n / Math.floor((L - 60) / 34)), mostra = (k) => (k - 1) % cada === 0, data = g.rotuloAntes?.split(' ').at(-1);
   // um quadro por medida, os dois com o menor valor em cima: linha mais alta = mais rápido e com menos batimentos
@@ -17,8 +17,8 @@ function graficoKm(g, L) {
     return `<div class="an-q-t"><b>${titulo}</b> <span class="muted">${dica}</span></div><svg viewBox="0 0 ${L} ${H + (B.length ? 78 : 58)}" role="img" aria-label="${titulo}">${o}</svg>`;
   };
   return `<div class="an-leg"><span><i class="agora"></i>esta corrida</span>${g.antes.length ? `<span><i class="antes"></i>${g.rotuloAntes}</span>` : ''}</div>`
-    + quadro({ campo: 'pace', H: 130, passos: [15, 30], fmt: fmtPace, titulo: 'Ritmo em cada km', dica: 'mais alto = mais rápido' })
-    + (g.atual.some((q) => q.fc) ? quadro({ campo: 'fc', H: 110, passos: [10, 20], fmt: String, titulo: 'Batimentos em cada km', dica: 'mais alto = menos bpm' }) : '');
+    + quadro({ campo: 'pace', H: baixo ? 108 : 130, passos: [15, 30], fmt: fmtPace, titulo: 'Ritmo em cada km', dica: 'mais alto = mais rápido' })
+    + (g.atual.some((q) => q.fc) ? quadro({ campo: 'fc', H: baixo ? 88 : 110, passos: [10, 20], fmt: String, titulo: 'Batimentos em cada km', dica: 'mais alto = menos bpm' }) : '');
 }
 function graficoReps(g, L) {
   const ps = [...g.reps.map((r) => r.pace), g.alvo.min, g.alvo.max], a = Math.min(...ps) - 4, b = Math.max(...ps) + 4, H = 120, n = g.reps.length, X = (i) => 26 + (n > 1 ? (i / (n - 1)) * (L - 52) : (L - 52) / 2), Y = (p) => 26 + ((p - a) / (b - a)) * H, cada = Math.ceil(n / Math.floor(L / 46));
@@ -27,7 +27,7 @@ function graficoReps(g, L) {
   return `<div class="an-leg"><span><i class="agora"></i>cada ${g.nome}, com a FC embaixo</span><span><i class="alvo"></i>alvo ${fmtPace(g.alvo.min)} a ${fmtPace(g.alvo.max)}</span></div><svg viewBox="0 0 ${L} ${H + 76}" role="img" aria-label="Ritmo de cada ${g.nome} e faixa do alvo">${o}</svg>`;
 }
 
-export function analiseHtml(an, { esc, hoje, amanha, largura }) {
+export function analiseHtml(an, { esc, hoje, amanha, largura, baixo }) {
   if (!an) return '';
   const g = an.grafico, p = an.proximo, q = an.proximoDoTipo, n = an.nota, quando = (x) => (x.data === hoje ? 'Hoje' : x.data === amanha ? 'Amanhã' : `Próximo treino, ${x.quando}`);
   const blocos = [
@@ -37,6 +37,6 @@ export function analiseHtml(an, { esc, hoje, amanha, largura }) {
   ].filter(Boolean);
   const pe = [n && !n.perdas.length ? `<span><b>Nota ${n.nota}:</b> ${esc(n.partes.join(', ').replace(/, ([^,]*)$/, ' e $1'))} sem perda</span>` : '', an.intensidade ? `<span><b>${an.intensidade.pct}%</b> ${an.intensidade.texto}</span>` : ''].filter(Boolean);
   return `<div class="an"><div class="an-m">${esc(an.manchete)}</div>${an.texto ? `<p class="an-t">${esc(an.texto)}</p>` : ''}
-    ${g ? `<div class="an-g">${g.tipo === 'km' ? graficoKm(g, largura) : graficoReps(g, largura)}</div>` : ''}
+    ${g ? `<div class="an-g">${g.tipo === 'km' ? graficoKm(g, largura, baixo) : graficoReps(g, largura)}</div>` : ''}
     ${blocos.length ? `<div class="analise n${Math.min(blocos.length, 3)}">${blocos.join('')}</div>` : ''}${pe.length ? `<div class="an-pe">${pe.join('')}</div>` : ''}</div>`;
 }

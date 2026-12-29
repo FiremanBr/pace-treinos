@@ -611,7 +611,10 @@ function analiseDe(a) {
     bemestar: S.bemestar,
   });
 }
-const analiseHtml = (an, noDetalhe) => desenharAnalise(an, { esc, hoje: hoje(), amanha: somarDias(hoje(), 1), largura: innerWidth >= 1100 && !noDetalhe ? 760 : innerWidth >= 600 ? 520 : 340 });
+const analiseHtml = (an, noDetalhe) => desenharAnalise(an, { esc, hoje: hoje(), amanha: somarDias(hoje(), 1), baixo: !noDetalhe && modoLayout() === 3,
+  largura: noDetalhe || innerWidth < 1100 ? (innerWidth >= 600 ? 520 : 340) : modoLayout() === 3 ? larguraMeio() : 760 });
+// 3 colunas (1 : 1,45 : 1 em styles.css): largura útil da do meio, para o gráfico sair no tamanho real
+const larguraMeio = () => Math.round((innerWidth - 92 - 72 - 28) * 1.45 / 3.45 - 42);
 function marcarVisto(a) {
   if (!a?.fb || a.fb.visto_em) return;
   a.fb.visto_em = new Date().toISOString();
