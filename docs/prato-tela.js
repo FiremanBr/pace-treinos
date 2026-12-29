@@ -1,5 +1,5 @@
 // Aba Prato: registro por fala ou texto, saldo do dia e jejum. As contas ficam em prato.js.
-import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento, aguaDoDia, aguaIdeal, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, AGUA_MIN, AGUA_MAX } from './prato.js';
+import { lerRefeicoes, diasAdiante, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento, aguaDoDia, aguaIdeal, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, AGUA_MIN, AGUA_MAX } from './prato.js';
 import { PELO_ID } from './alimentos.js';
 
 const REFS = ['cafe', 'almoco', 'lanche', 'jantar', 'ceia'];
@@ -15,10 +15,15 @@ const numero = (v) => { const t = String(v ?? '').trim().replace(',', '.'); retu
 
 export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comCarga, abrirSheet, fecharSheet, render, salvarPerfil, $sheet }) {
   const cfg = () => S.perfil?.prato || {};
-  const refs = () => S.refeicoes || [];
+  // refs = o que aconteceu; planejadas só contam depois de confirmadas ("Comi agora")
+  const todas = () => S.refeicoes || [];
+  const refs = () => todas().filter((r) => !r.planejada);
+  const planejadas = (d) => todas().filter((r) => r.planejada && r.data === d);
+  const doDia = () => (dia() > hoje() ? todas() : refs()); // dia que ainda não chegou: a tela mostra o plano
+  const DIAS_FRENTE = 7, chegou = (em) => Date.parse(em) <= Date.now() + 15 * 60000;
   const dia = () => S.pratoDia || hoje();
   const dados = () => ({ atividades: S.atividades, forca: S.forca });
-  const saldo = (d) => saldoDoDia(d, cfg(), refs(), dados());
+  const saldo = (d) => saldoDoDia(d, cfg(), d > hoje() ? todas() : refs(), dados());
   let rev = null, voz = null;
 
   async function carregar() {
@@ -32,23 +37,28 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   function prato(s) {
     const R = 104, C = 2 * Math.PI * R, passou = s.resta < 0, total = Math.max(s.limite, s.comido, 1);
     let ini = 0;
-    const partes = REFS.map((k) => ({ k, v: somar(refs().filter((r) => r.data === dia() && r.refeicao === k).flatMap((r) => r.itens)).kcal })).filter((x) => x.v > 0);
+    const partes = REFS.map((k) => ({ k, v: somar(doDia().filter((r) => r.data === dia() && r.refeicao === k).flatMap((r) => r.itens)).kcal })).filter((x) => x.v > 0);
     const arcos = partes.map(({ k, v }) => { const t = v / total * C, o = `<circle cx="150" cy="130" r="${R}" fill="none" stroke="${COR[k]}" stroke-width="16" stroke-dasharray="${Math.max(t - 2, 1)} ${C}" stroke-dashoffset="${-ini}" transform="rotate(-90 150 130)"/>`; ini += t; return o; }).join('');
     const marcaLim = passou ? (() => { const a = s.limite / s.comido * 2 * Math.PI - Math.PI / 2, p = (r) => `${150 + r * Math.cos(a)} ${130 + r * Math.sin(a)}`; return `<path d="M${p(92)}L${p(118)}" stroke="var(--tx)" stroke-width="3"/>`; })() : '';
     return `<svg class="prato-svg" viewBox="0 0 300 260" role="img" aria-label="${passou ? `Passou ${n0(-s.resta)} calorias do limite` : `Restam ${n0(s.resta)} de ${n0(s.limite)} calorias`}">
       <g fill="var(--tx3)"><path d="M10 62v46a9 9 0 0 0 6 8.500V204a4 4 0 0 0 8 0V116.500a9 9 0 0 0 6-8.500V62h-4v38h-4V62h-4v38h-4V62z"/><path d="M276 60c10 8 14 28 14 48 0 12-3 20-7 23v73a4 4 0 0 1-8 0V60z"/></g>
       <circle cx="150" cy="130" r="${R}" fill="none" stroke="var(--linha)" stroke-width="16"/>${arcos}${marcaLim}
       <circle cx="150" cy="130" r="88" fill="var(--bg2)"/><circle cx="150" cy="130" r="74" fill="var(--card)" stroke="var(--linha)"/>
-      <text x="150" y="108" class="ps">${passou ? 'passou' : dia() === hoje() ? 'ainda pode' : 'sobraram'}</text><text x="150" y="146" class="pn" ${passou ? 'fill="var(--erro)"' : 'fill="var(--tx)"'}>${n0(Math.abs(s.resta))}</text><text x="150" y="168" class="ps">kcal</text></svg>
-      <div class="prato-comido"><span>${dia() === hoje() ? 'Você já comeu' : 'Você comeu'}</span><b class="num">${n0(s.comido)} kcal</b><span>do limite de ${n0(s.limite)} kcal</span></div>
+      <text x="150" y="108" class="ps">${passou ? 'passou' : dia() >= hoje() ? 'ainda pode' : 'sobraram'}</text><text x="150" y="146" class="pn" ${passou ? 'fill="var(--erro)"' : 'fill="var(--tx)"'}>${n0(Math.abs(s.resta))}</text><text x="150" y="168" class="ps">kcal</text></svg>
+      <div class="prato-comido"><span>${dia() > hoje() ? 'Planejado' : dia() === hoje() ? 'Você já comeu' : 'Você comeu'}</span><b class="num">${n0(s.comido)} kcal</b><span>do limite de ${n0(s.limite)} kcal</span></div>${linhaPlano(s)}
       ${partes.length ? `<div class="prato-leg">${partes.map(({ k, v }) => `<span><i style="background:${COR[k]}"></i>${REFEICOES[k]} <b class="num">${n0(v)}</b></span>`).join('')}</div>` : ''}`;
+  }
+  function linhaPlano(s) {
+    const k = dia() === hoje() ? Math.round(somar(planejadas(dia()).flatMap((r) => r.itens)).kcal) : 0; if (!k) return '';
+    const r = s.resta - k;
+    return `<p class="plano-linha">Planejado: <b class="num">+${n0(k)} kcal</b>. Se comer isso, ${r < 0 ? `passa <b style="color:var(--erro)">${n0(-r)}</b> do limite` : `ainda sobram <b>${n0(r)}</b>`}.</p>`;
   }
   const treinoPrevisto = (d) => (S.treinos || []).find((t) => t.data === d && ['planejado', 'enviado'].includes(t.status) && t.distancia_m);
   function cardSaldo(s) {
-    const alvoP = 1.6 * cfg().peso, prev = dia() === hoje() && !S.atividades.some((a) => a.data === hoje()) && treinoPrevisto(hoje());
+    const alvoP = 1.6 * cfg().peso, prev = dia() >= hoje() && !S.atividades.some((a) => a.data === dia()) && treinoPrevisto(dia());
     return `<div class="card">${prato(s)}
       <div class="prato-conta"><div><span>Meta base</span><b class="num">${n0(s.base)}</b></div><i>+</i><div><span>Treino</span><b class="num" style="color:var(--ok)">${n0(s.treino)}</b></div><i>=</i><div><span>Limite</span><b class="num">${n0(s.limite)}</b></div></div>
-      ${prev ? `<p class="pequeno muted" style="margin:10px 0 0">Se fizer o treino de hoje (${n1(prev.distancia_m / 1000)} km), o limite sobe cerca de <b>${n0(prev.distancia_m / 1000 * cfg().peso)}</b> kcal.</p>` : ''}
+      ${prev ? `<p class="pequeno muted" style="margin:10px 0 0">Se fizer o treino ${dia() === hoje() ? 'de hoje' : 'deste dia'} (${n1(prev.distancia_m / 1000)} km), o limite sobe cerca de <b>${n0(prev.distancia_m / 1000 * cfg().peso)}</b> kcal.</p>` : ''}
       <div class="prato-macros">${[['Proteína', s.p, alvoP], ['Carboidrato', s.c], ['Gordura', s.gord]].map(([r, v, a]) => `<div><span>${r}</span><b class="num">${n0(v)} g</b>${a ? `<span>de ${n0(a)} g</span>` : ''}</div>`).join('')}</div>
       <details class="prato-como"><summary class="pequeno">De onde vem a meta</summary>${contaMeta(s)}
         <p class="ref">É uma estimativa: o gasto real pode variar uns 10% ou mais. Se o peso não mudar como o esperado em 3 ou 4 semanas, ajuste o objetivo. Não substitui nutricionista.</p></details></div>`;
@@ -68,7 +78,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   function cardRegistro() {
     const vistos = new Set(), rep = [];
     for (const r of [...refs()].reverse()) { if (!REFS.includes(r.refeicao) || !r.itens.length) continue; const k = r.itens.map((x) => x.nome).join(', '); if (!vistos.has(k)) { vistos.add(k); rep.push([r.id, k]); } if (rep.length === 4) break; }
-    return `<div class="card"><h2>O que você comeu?</h2>
+    return `<div class="card"><h2>${dia() > hoje() ? 'O que você vai comer?' : 'O que você comeu?'}</h2>
       <textarea id="prato-texto" rows="3" placeholder="Fale ou escreva: no café comi 2 ovos e um pão com manteiga; meio-dia, 150 gramas de arroz, uma concha de feijão e um bife">${esc(S.pratoTexto || '')}</textarea>
       <div id="prato-voz" class="pequeno muted" role="status"></div>
       <div class="prato-botoes"><button class="btn" id="prato-falar" data-acao="prato-falar">🎤 Falar</button><button class="btn prim" data-acao="prato-ler">Calcular</button></div>
@@ -165,12 +175,16 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <p class="pequeno muted" style="margin:10px 0 0">O jejum conta no dia em que termina; o que está em andamento entra quando você voltar a comer. Toque em um dia para corrigir.</p></div>`;
   }
   function cardDia(s) {
+    const plano = planejadas(dia()).sort((a, b) => Date.parse(a.comido_em) - Date.parse(b.comido_em)), futuro = dia() > hoje();
     const l = refs().filter((r) => r.data === dia() && !['treino', 'agua'].includes(r.refeicao)).sort((a, b) => a.comido_em < b.comido_em ? -1 : 1);
     return `<div class="card"><h2>${dia() === hoje() ? 'Hoje' : dataCurta(dia())}</h2><div class="lista">
       ${l.map((r) => { const m = r.refeicao === 'marca', t = somar(r.itens); return `<button class="item prato-item" data-acao="${m ? 'jejum-editar' : 'prato-editar'}" data-id="${r.id}"><span class="num prato-hora">${horaDe(r.comido_em)}</span><span class="corpo"><b>${m ? esc(nomeMarca(r.texto)) : REFEICOES[r.refeicao]}</b><span class="pequeno muted">${m ? 'toque para editar ou apagar' : esc(r.itens.map((x) => x.nome).join(', '))}</span></span>${m ? '' : `<b class="num">${n0(t.kcal)}</b>`}</button>`; }).join('')}
       ${(s?.treinos || []).map((t) => `<div class="item prato-item"><span class="prato-hora">🏃</span><span class="corpo"><b>${esc(t.nome)}</b><span class="pequeno muted">${t.fonte === 'relógio' ? 'calorias do relógio' : t.fonte}</span></span><b class="num" style="color:var(--ok)">+${n0(t.kcal)}</b>${t.id ? `<button class="btn peq" data-acao="prato-apagar" data-id="${t.id}" aria-label="Apagar atividade">✕</button>` : ''}</div>`).join('')}
-      ${!l.length && !s?.treinos.length ? '<div class="vazio">Nada anotado neste dia.</div>' : ''}</div>
-      ${s ? '<div class="acoes"><button class="btn peq" data-acao="prato-atividade">+ Outra atividade física</button></div>' : ''}</div>`;
+      ${plano.map((r) => { const passou = chegou(r.comido_em); return `<div class="plano"><button class="item prato-item" data-acao="prato-editar" data-id="${r.id}"><span class="num prato-hora">${horaDe(r.comido_em)}</span><span class="corpo"><b>${REFEICOES[r.refeicao]}</b><span class="chip" style="--c:var(--info)">planejado</span><span class="pequeno muted">${esc(r.itens.map((x) => x.nome).join(', '))}</span></span><b class="num muted">${n0(somar(r.itens).kcal)}</b></button>
+        ${futuro ? '' : `<div class="plano-bt">${dia() === hoje() ? `<button class="btn peq" data-acao="plano-comi" data-id="${r.id}" data-agora="1">Comi agora</button>` : ''}${passou ? `<button class="btn peq" data-acao="plano-comi" data-id="${r.id}">Comi às ${horaDe(r.comido_em)}</button>` : ''}</div>`}</div>`; }).join('')}
+      ${plano.length && !futuro ? '<p class="pequeno muted" style="margin:2px 0 0">O planejado só entra nas calorias e no jejum quando você confirmar.</p>' : ''}
+      ${!l.length && !plano.length && !s?.treinos.length ? `<div class="vazio">Nada ${futuro ? 'planejado' : 'anotado'} neste dia.</div>` : ''}</div>
+      ${s && !futuro ? '<div class="acoes"><button class="btn peq" data-acao="prato-atividade">+ Outra atividade física</button></div>' : ''}</div>`;
   }
   // ---------- água ----------
   const agua = (d) => aguaDoDia(d, cfg(), refs(), dados());
@@ -298,10 +312,10 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   const bloco = (n, html) => (html ? `<div class="o${n}">${html}</div>` : '');
   function tela() {
     const ok = completo(cfg()), s = ok ? saldo(dia()) : null, h = dia() === hoje();
-    return `<header class="topo"><div><h1>Prato</h1><div class="sub">${h ? 'Hoje' : dataCurta(dia())}</div></div><div class="linha" style="gap:6px">
-        <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${h ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
+    return `<header class="topo"><div><h1>Prato</h1><div class="sub">${h ? 'Hoje' : `${dia() === somarDias(hoje(), 1) ? 'Amanhã, ' : ''}${dataCurta(dia())}`}</div></div><div class="linha" style="gap:6px">
+        <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${dia() >= somarDias(hoje(), DIAS_FRENTE) ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
     <main class="tela-prato${h ? '' : ' dois'}">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
-      <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(9, ok ? cardAgua() : '')}${bloco(5, ok ? cardFechar(s) : '')}</div>
+      <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(9, ok && dia() <= hoje() ? cardAgua() : '')}${bloco(5, ok && dia() <= hoje() ? cardFechar(s) : '')}</div>
       <div class="pc-col">${bloco(2, cardRegistro())}${bloco(8, cardHistorico(ok))}</div>
       <div class="pc-col">${bloco(4, cardDia(s))}${bloco(6, ok && h ? cardProjecao(s) : '')}${bloco(10, ok && h ? cardControleAgua() : '')}</div>
       ${h ? `<div class="pc-col larga">${bloco(3, cardJejum())}${bloco(7, cardControleJejum())}</div>` : ''}
@@ -315,9 +329,10 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   }
   function montar(g) {
     const agora = new Date(), hAgora = horaDe(agora), min = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
-    const refeicao = g.refeicao || refeicaoDaHora(g.hora || (dia() === hoje() ? hAgora : '12:30'));
-    let hora = g.hora || (g.refeicao || dia() !== hoje() ? horarioPadrao(refeicao) : hAgora), data = dia();
-    if (data === hoje() && min(hora) > min(hAgora) + 10) { if (!g.hora && min(hora) - min(hAgora) <= 180) hora = hAgora; else data = somarDias(data, -1); }
+    const refeicao = g.refeicao || refeicaoDaHora(g.hora || (dia() === hoje() && !rev?.amanha ? hAgora : '12:30'));
+    const amanha = rev?.adiante > 0 && dia() === hoje(), plano = !!rev?.amanha;
+    let hora = g.hora || (g.refeicao || dia() !== hoje() || plano ? horarioPadrao(refeicao) : hAgora), data = amanha ? somarDias(hoje(), rev.adiante) : dia();
+    if (data === hoje() && !plano && min(hora) > min(hAgora) + 10) { if (!g.hora && min(hora) - min(hAgora) <= 180) hora = hAgora; else data = somarDias(data, -1); }
     return { refeicao, data, hora, conferir: !g.hora, itens: g.itens, desconhecidos: g.desconhecidos || [] };
   }
   const linhaItem = (x, g, i) => `<div class="pr-item"><div class="pr-nome"><b>${esc(x.nome)}</b>${x.padrao ? '<span class="chip" style="--c:var(--alerta)">porção padrão</span>' : ''}${x.est ? '<span class="chip" style="--c:var(--info)">estimativa</span>' : ''}</div>
@@ -326,15 +341,21 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     const p = $sheet.querySelector('.painel'), y = topo ? 0 : p?.scrollTop || 0;
     abrirSheet(`<h3 style="font-size:22px;margin:0">Confira e salve</h3><p class="muted pequeno" style="margin:4px 0 0">Ajuste a quantidade do que não estiver certo.</p>
       ${rev.grupos.map((g, gi) => `<div class="card pr-grupo"><div class="pr-topo"><label class="campo">Refeição<select data-pr="${gi},refeicao">${REFS.map((k) => `<option value="${k}" ${k === g.refeicao ? 'selected' : ''}>${REFEICOES[k]}</option>`).join('')}</select></label>
-        <label class="campo">Dia<input type="date" data-pr="${gi},data" value="${g.data}" max="${hoje()}"></label><label class="campo">Hora<input type="time" data-pr="${gi},hora" value="${g.hora}"></label></div>
-        ${g.conferir ? '<p class="pequeno" style="margin:6px 0 0;color:var(--alerta)">Você não disse a hora. Confira, porque o jejum conta por ela.</p>' : ''}
+        <label class="campo">Dia<input type="date" data-pr="${gi},data" value="${g.data}" max="${somarDias(hoje(), DIAS_FRENTE)}"></label><label class="campo">Hora<input type="time" data-pr="${gi},hora" value="${g.hora}"></label></div>
+        <p class="plano-aviso" data-pr-plano="${gi}" hidden>Esse horário ainda não chegou: vai ficar como <b>planejado</b>. Quando comer, toque em “Comi agora”.</p>
+        ${g.conferir ? '<p class="pequeno pr-semhora" style="margin:6px 0 0;color:var(--alerta)">Você não disse a hora. Confira, porque o jejum conta por ela.</p>' : ''}
         ${g.itens.map((x, i) => linhaItem(x, gi, i)).join('')}
         ${g.desconhecidos.map((d, i) => `<div class="pr-desc"><b>Não reconheci “${esc(d.termo)}”</b><div class="pequeno muted">Escolha o alimento mais parecido ou digite as calorias. O Pace lembra na próxima vez.</div><input data-pr-busca="${gi},${i}" placeholder="Buscar alimento" aria-label="Buscar alimento para ${esc(d.termo)}"><div class="pr-res"></div>
           <div class="linha" style="margin-top:8px"><input inputmode="numeric" data-pr-kcal="${gi},${i}" placeholder="ou total de kcal" aria-label="Calorias de ${esc(d.termo)}"><button type="button" class="btn peq" data-acao="pr-kcal" data-p="${gi},${i}">Usar</button><button type="button" class="btn peq" data-acao="pr-ignorar" data-p="${gi},${i}">Ignorar</button></div></div>`).join('')}
         <div class="pr-add"><input data-pr-busca="${gi},n" placeholder="+ Adicionar alimento" aria-label="Adicionar alimento"><div class="pr-res"></div></div>
         <div class="linha entre" style="margin-top:12px"><span class="muted">Total</span><b class="num" style="font-size:20px" data-pr-t="${gi}">${n0(somar(g.itens).kcal)} kcal</b></div></div>`).join('')}
       <button class="btn prim cheio" style="margin-top:14px" data-acao="pr-salvar">Salvar</button>${rev.id ? `<button class="btn cheio perigo" style="margin-top:8px" data-acao="prato-apagar" data-id="${rev.id}">Apagar refeição</button>` : ''}`);
-    $sheet.querySelector('.painel').scrollTop = y;
+    $sheet.querySelector('.painel').scrollTop = y; pintarPlano();
+  }
+  function pintarPlano() {
+    const f = rev.grupos.map((g) => !chegou(isoDe(g.data, g.hora))), b = $sheet.querySelector('[data-acao="pr-salvar"]');
+    f.forEach((x, i) => { const p = $sheet.querySelector(`[data-pr-plano="${i}"]`); if (p) p.hidden = !x; });
+    if (b) b.textContent = f.length && f.every(Boolean) ? 'Salvar como planejado' : 'Salvar';
   }
   const par = (s) => s.split(',').map((x) => (x === 'n' ? x : Number(x)));
   $sheet.addEventListener('input', (e) => {
@@ -347,7 +368,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       if (PELO_ID.has(String(x.id))) Object.assign(x, item(x.id, v)); else { x.g = v; for (const k of ['kcal', 'p', 'c', 'gord']) x[k] = Math.round(base[k] * f * 10) / 10; }
       delete x.padrao; x.base = base;
       $sheet.querySelector(`[data-pr-k="${g},${i}"]`).textContent = n0(x.kcal); $sheet.querySelector(`[data-pr-t="${g}"]`).textContent = `${n0(somar(rev.grupos[g].itens).kcal)} kcal`;
-    } else if (t.dataset.pr) { const [g, k] = t.dataset.pr.split(','); if (t.value) { rev.grupos[g][k] = t.value; if (k === 'hora') rev.grupos[g].conferir = false; } } else if (t.dataset.prBusca) {
+    } else if (t.dataset.pr) { const [g, k] = t.dataset.pr.split(','); if (t.value) { rev.grupos[g][k] = t.value; if (k === 'hora') { rev.grupos[g].conferir = false; t.closest('.pr-grupo').querySelector('.pr-semhora')?.remove(); } pintarPlano(); } } else if (t.dataset.prBusca) {
       t.parentElement.querySelector('.pr-res').innerHTML = buscarAlimento(t.value, 6).map((a) => `<button type="button" class="btn peq" data-acao="pr-usar" data-p="${t.dataset.prBusca}" data-al="${a.id}">${esc(a.nome)} <span class="muted">${n0(a.k)} kcal/100 g</span></button>`).join('') || (t.value.trim() ? '<span class="pequeno muted">Nada parecido na tabela.</span>' : '');
     }
   });
@@ -411,18 +432,19 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   // ---------- ações ----------
   function acao(nome, el) {
     if (nome === 'prato-falar') { falar(); return true; }
-    if (nome === 'prato-dia') { pararVoz(); S.pratoDia = el.dataset.diaPrato >= hoje() ? null : el.dataset.diaPrato; render(); return true; }
+    if (nome === 'prato-dia') { pararVoz(); S.pratoDia = el.dataset.diaPrato === hoje() ? null : el.dataset.diaPrato; render(); return true; }
     if (nome === 'prato-dados') { abrirSheet(`<h3 style="font-size:22px;margin:0 0 12px">Meus dados</h3>${formDados()}`); return true; }
     if (nome === 'prato-ler') {
       pararVoz(); const t = (document.getElementById('prato-texto')?.value || '').trim(); S.pratoTexto = t;
       if (!t) { toast('Fale ou escreva o que você comeu.', true); return true; }
       const g = lerRefeicoes(t, { apelidos: cfg().apelidos });
       if (!g.length) { toast('Não achei nenhum alimento. Diga, por exemplo: 2 ovos e um pão.', true); return true; }
-      rev = { texto: t, grupos: g.map(montar), novos: {} }; conferir(true); return true;
+      const amanha = /(^|[^a-z])amanh[ãa](?![a-z])/i.test(t.normalize('NFC'));
+      rev = { texto: t, novos: {}, amanha, adiante: diasAdiante(t, horaDe(new Date())) }; rev.grupos = g.map(montar); conferir(true); return true;
     }
     if (nome === 'prato-repetir' || nome === 'prato-editar') {
-      const r = refs().find((x) => String(x.id) === el.dataset.id); if (!r) return true;
-      const itens = r.itens.map((x) => ({ ...x }));
+      const r = todas().find((x) => String(x.id) === el.dataset.id); if (!r) return true;
+      rev = null; const itens = r.itens.map((x) => ({ ...x }));
       rev = nome === 'prato-editar' ? { id: r.id, texto: r.texto, novos: {}, grupos: [{ refeicao: r.refeicao, data: r.data, hora: horaDe(r.comido_em), itens, desconhecidos: [] }] } : { texto: null, novos: {}, grupos: [montar({ refeicao: dia() === hoje() ? null : r.refeicao, hora: null, itens })] };
       conferir(true); return true;
     }
@@ -443,7 +465,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (nome === 'pr-salvar') {
       comCarga(el, async () => {
         if (rev.grupos.some((g) => g.desconhecidos.length)) throw new Error('Resolva ou ignore o que não foi reconhecido.');
-        const l = rev.grupos.filter((g) => g.itens.length).map((g) => { const itens = g.itens.map(({ base, padrao, ...x }) => x), em = isoDe(g.data, g.hora); if (Date.parse(em) > Date.now() + 15 * 60000) throw new Error('O horário ainda não chegou. Confira a hora ou o dia.'); return { data: g.data, refeicao: g.refeicao, comido_em: em, itens, kcal: Math.round(somar(itens).kcal), texto: rev.texto }; });
+        const l = rev.grupos.filter((g) => g.itens.length).map((g) => { const itens = g.itens.map(({ base, padrao, ...x }) => x), em = isoDe(g.data, g.hora); if (g.data > somarDias(hoje(), DIAS_FRENTE)) throw new Error(`Dá para planejar até ${DIAS_FRENTE} dias à frente. Confira o dia.`); return { planejada: !chegou(em), data: g.data, refeicao: g.refeicao, comido_em: em, itens, kcal: Math.round(somar(itens).kcal), texto: rev.texto }; });
         if (!l.length) throw new Error('Não sobrou nenhum alimento.');
         const uid = S.sessao.user.id;
         const { error } = rev.id ? await sb.from('corrida_refeicoes').update(l[0]).eq('id', rev.id).eq('user_id', uid) : await sb.from('corrida_refeicoes').insert(l.map((x) => ({ ...x, user_id: uid })));
@@ -451,8 +473,13 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
         if (!rev.id && rev.texto) S.pratoTexto = '';
         const novos = rev.novos; rev = null; await carregar();
         if (Object.keys(novos).length) { const { data } = await sb.from('corrida_perfil').update({ prato: { ...cfg(), apelidos: { ...cfg().apelidos, ...novos } } }).eq('user_id', uid).select().single(); if (data) S.perfil = data; }
-        fecharSheet(); render(); toast(`Salvo: ${n0(l.reduce((s, x) => s + x.kcal, 0))} kcal.`);
+        fecharSheet(); render(); toast(`${l.every((x) => x.planejada) ? `Planejado para ${quandoFoi(l[0].comido_em).replace(', ', ' às ')}` : 'Salvo'}: ${n0(l.reduce((s, x) => s + x.kcal, 0))} kcal.`);
       }); return true;
+    }
+    if (nome === 'plano-comi') {
+      const r = todas().find((x) => String(x.id) === el.dataset.id); if (!r) return true;
+      const em = el.dataset.agora ? new Date().toISOString() : r.comido_em;
+      comCarga(el, () => gravar(sb.from('corrida_refeicoes').update({ planejada: false, comido_em: em, data: diaDe(em) }).eq('id', r.id).eq('user_id', S.sessao.user.id), `${REFEICOES[r.refeicao]} às ${horaDe(em)}: ${n0(somar(r.itens).kcal)} kcal no dia.`)); return true;
     }
     if (nome === 'prato-apagar' || nome === 'jejum-apagar') {
       if (!confirm('Apagar este registro?')) return true;

@@ -79,7 +79,7 @@ const MEDIDA = { concha: ['concha', 100], escumadeira: ['escumadeira', 80], prat
   barra: ['', null], barrinha: ['', null], tigela: ['', 300], cuia: ['', 300], bola: ['', 60], fio: ['', 8], cacho: ['cacho', null], espeto: ['', 80], marmita: ['', null, 0, 1] };
 const COLHER = { sopa: ['colher_de_sopa', 15], sobremesa: ['colher_de_sobremesa', 10], cha: ['colher_de_cha', 5], cafe: ['colher_de_cafe', 2], servir: ['colher_de_arroz', 45] };
 const EXTRA = { e8: { unidade: 880, fatia: 110 }, e13: { unidade: 25, fatia: 25 }, 53: { fatia: 15 }, 16: { fatia: 60 }, 17: { fatia: 60 }, 18: { fatia: 60 }, 277: { lata_350ml: 120, unidade: 120 }, 319: { lata_350ml: 84 }, 495: { unidade: 25, barra: 90 }, 498: { barra: 90 }, 8: { unidade: 6 }, 9: { unidade: 13 }, 13: { unidade: 7 }, 45: { lata_350ml: 170 }, 588: { unidade: 2.5 }, 589: { unidade: 4 }, 558: { unidade: 1 }, 587: { unidade: 1.2 }, 521: { unidade: 4 }, 395: { unidade: 10 }, 401: { unidade: 100 }, e34: { unidade: 25 }, e54: { unidade: 0.5 }, e55: { unidade: 8 } };
-const IGNORAR = new Set(('de do da dos das o a os as um uns umas comi comemos comendo comer tomei tomar tomando bebi beber ingeri foi foram era que eu ai dai entao tambem depois mais so apenas no na nos nas ao pro pra para por hoje ontem ali la bem tipo assim ne mesmo minha meu junto dentro cima inteiro inteira toda todo tudo cheia cheio rasa raso '
+const IGNORAR = new Set(('de do da dos das o a os as um uns umas comi comemos comendo comer tomei tomar tomando bebi beber ingeri foi foram era que eu ai dai entao tambem depois mais so apenas no na nos nas ao pro pra para por hoje ontem amanha vou vai quero pretendo planejo ali la bem tipo assim ne mesmo minha meu junto dentro cima inteiro inteira toda todo tudo cheia cheio rasa raso '
   + 'grelhado grelhada assado assada cozido cozida refogado refogada caseiro caseira gostoso gostosa simples normal natural fresco fresca quente gelado gelada magro magra light temperado temperada picado picada fatiado fatiada feito feita passado passada frito frita puro pura branco branca integral pequeno pequena medio media grande caprichado caprichada '
   + 'meio meia cerca aproximadamente mais ou menos acho comecei terminei teve tinha estava estou fiz peguei pedi acompanhado acompanhada sopa sobremesa cha servir bastante muito muita pouco pouquinho pouca algum alguma alguns algumas outro outra fui quebrei jejum hora horas tarde noite manha durante nao nada ja pos treino pre antes corrida correr refeicao mim dia vez vezes copo').split(' ').map(radical));
 const TAMANHO = { pequeno: 0.75, pequena: 0.75, grande: 1.3, caprichado: 1.4, caprichada: 1.4 };
@@ -189,6 +189,9 @@ function ajustarHora(ref, h, dito) {
   const m = minutos(h), [a, b] = FAIXA[ref];
   return m < a && m + 720 >= a && m + 720 <= b ? hm(Math.floor(m / 60) + 12, m % 60) : h;
 }
+
+// "amanhã" dito de madrugada (antes das 4h) é o dia que já começou no relógio
+export const diasAdiante = (texto, hora) => (/(^|[^a-z])amanh[ãa](?![a-z])/i.test(String(texto).normalize('NFC')) && hora >= '04:00' ? 1 : 0);
 
 // texto -> [{ refeicao|null, hora|null, itens, desconhecidos }]; apelidos: o que a pessoa já ensinou { termo: {id} | {nome,g,kcal,...} }
 export function lerRefeicoes(texto, { agora = new Date(), apelidos = {} } = {}) {

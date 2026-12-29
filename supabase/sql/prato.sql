@@ -9,6 +9,7 @@ create table if not exists public.corrida_refeicoes (
   itens jsonb not null default '[]'::jsonb,
   kcal integer not null default 0 check (kcal between 0 and 50000),
   texto text,
+  planejada boolean not null default false, -- refeição que a pessoa pretende comer; só conta depois de confirmada
   created_at timestamptz not null default now()
 );
 create index if not exists corrida_refeicoes_user_data on public.corrida_refeicoes (user_id, data);

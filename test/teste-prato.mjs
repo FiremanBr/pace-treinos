@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ALIMENTOS, PELO_ID } from '../docs/alimentos.js';
-import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum, terminoEm, avaliarJejum, aguaDoDia, aguaIdeal, aguaTreino, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl } from '../docs/prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum, terminoEm, avaliarJejum, aguaDoDia, aguaIdeal, aguaTreino, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, diasAdiante } from '../docs/prato.js';
 const ler = (t, o = {}) => lerRefeicoes(t, { agora: new Date(2027, 0, 10, 14, 0), ...o });
 const curto = (t, o) => ler(t, o).map((g) => [g.refeicao, g.hora, g.itens.map((x) => `${x.nome} ${x.g}`)]);
 
@@ -104,4 +104,7 @@ assert.equal(quebraJejum(W('08:00', 500)), false); assert.equal(saldoDoDia(D, eu
 const ra = resumoAgua([{ dia: 'a', anotou: true, total: 2400, meta: 2400 }, { dia: 'b', anotou: true, total: 400, meta: 2400 }, { dia: 'c', anotou: false, total: 0, meta: 2400 }], 'b');
 assert.deepEqual([ra.dias, ra.cumpridos, ra.media, ra.maior], [2, 1, 2400, 2400]);
 assert.equal(aguaUltimaHora(a1.regs, Date.parse(`${D}T10:30:00-03:00`)), 400); assert.deepEqual([textoMl(400), textoMl(1950), textoMl(2000)], ['400 ml', '1,95 L', '2 L']);
+// planejar: "amanhã" não vira alimento e aponta o dia certo
+assert.deepEqual([diasAdiante('amanhã no café', '21:00'), diasAdiante('amanhã no café', '00:35'), diasAdiante('café da manhã', '21:00')], [1, 0, 0]);
+const pl = ler('amanhã no café vou comer 2 ovos e uma banana'); assert.deepEqual([pl.length, pl[0].refeicao, pl[0].desconhecidos.length, pl[0].itens.length], [1, 'cafe', 0, 2]);
 console.log('OK: prato, jejum e água');

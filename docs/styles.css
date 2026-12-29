@@ -335,6 +335,8 @@ body.sheet-aberto { overflow: hidden; }
 .pr-desc { padding: 12px; margin-top: 10px; border-radius: 12px; background: color-mix(in srgb, var(--alerta) 12%, transparent); } .pr-desc > input { margin-top: 8px; }
 .pr-res { display: grid; gap: 6px; margin-top: 6px; } .pr-res .btn { justify-content: space-between; text-align: left; } .pr-add { margin-top: 10px; }
 .pc-col { display: contents; } .pc-col > div { min-width: 0; } /* celular: prato, comida, água, jejum, dia, fechamento, projeção, controles, histórico */ .o2 { order: 2; } .o9 { order: 3; } .o3 { order: 4; } .o4 { order: 5; } .o5 { order: 6; } .o6 { order: 7; } .o7 { order: 8; } .o10 { order: 9; } .o8 { order: 10; } .tela-prato > .ref { order: 11; }
+.plano .prato-item { border-style: dashed; } .plano-bt { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .plano-bt:empty { display: none; } .plano .corpo .chip { margin: 3px 0; padding: 2px 8px; display: block; width: fit-content; }
+.plano-linha { text-align: center; margin: 0 0 10px; font-size: 14px; color: var(--tx2); } .plano-aviso { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; font-size: 14px; background: color-mix(in srgb, var(--info) 14%, transparent); }
 .agua-topo { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; } .agua-barra i { background: var(--info); }
 .agua-outro { margin-top: 8px; padding-top: 0; border-top: 0; } .agua-regs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 @media (min-width: 1100px) {
