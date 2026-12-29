@@ -19,10 +19,10 @@ with sync_playwright() as p:
         pg.add_init_script('window.__DB = ' + json.dumps(db))
         pg.goto('http://localhost:8771/'); pg.wait_for_timeout(900)
         pg.screenshot(path=str(OUT / f'{nome}-hoje.png'), full_page=True)
-        assert pg.locator('.card-analise .analise section').count() >= 5, 'análise na tela inicial'
+        assert pg.locator('.card-analise .an-m').count() == 1, 'análise na tela inicial'
         assert pg.locator('.card-analise .nova').count() == 1
         pg.click('.card-analise [data-atividade]'); pg.wait_for_timeout(400)
-        assert pg.locator('#sheet .analise section').count() >= 5, 'análise no detalhe'
+        assert pg.locator('#sheet .an-m').count() == 1, 'análise no detalhe'
         pg.screenshot(path=str(OUT / f'{nome}-detalhe.png'))
         pg.click('#sheet', position={'x': 5, 'y': 5}); pg.wait_for_timeout(200)
         pg.click('[data-aba="perfil"]'); pg.wait_for_timeout(800)

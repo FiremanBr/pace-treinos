@@ -1,0 +1,38 @@
+// Desenho da análise da corrida (analise.js faz as contas): manchete, gráfico, o que ajustar, próximo treino e nota.
+import { fmtPace } from './vdot.js';
+
+// largura: a do desenho em px; o texto do gráfico fica do mesmo tamanho no celular e no computador
+function graficoKm(g, L) {
+  const n = g.atual.at(-1).km, todos = [...g.atual, ...g.antes].map((x) => x.pace), a = Math.min(...todos), b = Math.max(...todos), passo = b - a > 100 ? 30 : 15;
+  const lo = Math.floor(a / passo) * passo, hi = Math.max(lo + passo * 2, Math.ceil(b / passo) * passo), H = 150, x0 = 44, x1 = L - 16, X = (k) => x0 + 14 + ((k - 1) / Math.max(1, n - 1)) * (x1 - x0 - 14), Y = (p) => 10 + ((p - lo) / (hi - lo)) * H;
+  const cada = Math.ceil(n / Math.floor((L - 60) / 34)), mostra = (k) => (k - 1) % cada === 0;
+  let o = ''; for (let p = lo; p <= hi; p += passo) o += `<line x1="${x0}" x2="${L}" y1="${Y(p)}" y2="${Y(p)}" class="g-l"/><text x="${x0 - 6}" y="${Y(p) + 4}" text-anchor="end" class="g-t">${fmtPace(p)}</text>`;
+  const linha = (v, c, quem) => `<polyline points="${v.map((q) => `${X(q.km)},${Y(q.pace)}`).join(' ')}" class="g-s ${c}"/>${v.map((q) => `<circle cx="${X(q.km)}" cy="${Y(q.pace)}" r="${n > 14 ? 3.5 : 5}" class="g-p ${c}"><title>${quem} · km ${q.km}: ${fmtPace(q.pace)}/km${q.fc ? ` · ${q.fc} bpm` : ''}</title></circle>`).join('')}`;
+  if (g.antes.length) o += linha(g.antes, 'antes', g.rotuloAntes);
+  o += linha(g.atual, 'agora', 'esta corrida');
+  const base = H + 32, fc = (v, y, c) => v.filter((q) => q.fc && mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${y}" text-anchor="middle" class="${c}">${q.fc}</text>`).join(''), temFc = g.atual.some((q) => q.fc), temAntes = temFc && g.antes.some((q) => q.fc);
+  o += g.atual.filter((q) => mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${base}" text-anchor="middle" class="g-t">${q.km}</text>`).join('') + `<text x="0" y="${base}" class="g-t">km</text>`;
+  if (temFc) o += `<text x="0" y="${base + 24}" class="g-t">bpm</text>${fc(g.atual, base + 24, 'g-b')}`;
+  if (temAntes) o += fc(g.antes, base + 42, 'g-t');
+  return `<div class="an-leg"><span><i class="agora"></i>esta corrida</span>${g.antes.length ? `<span><i class="antes"></i>${g.rotuloAntes}</span>` : ''}<span class="muted">mais alto = mais rápido</span></div><svg viewBox="0 0 ${L} ${base + (temAntes ? 48 : temFc ? 30 : 6)}" role="img" aria-label="Ritmo e FC em cada km">${o}</svg>`;
+}
+function graficoReps(g, L) {
+  const ps = [...g.reps.map((r) => r.pace), g.alvo.min, g.alvo.max], a = Math.min(...ps) - 4, b = Math.max(...ps) + 4, H = 120, n = g.reps.length, X = (i) => 26 + (n > 1 ? (i / (n - 1)) * (L - 52) : (L - 52) / 2), Y = (p) => 26 + ((p - a) / (b - a)) * H, cada = Math.ceil(n / Math.floor(L / 46));
+  const o = `<rect x="0" y="${Y(g.alvo.min)}" width="${L}" height="${Math.max(3, Y(g.alvo.max) - Y(g.alvo.min))}" rx="4" class="g-alvo"/><polyline points="${g.reps.map((r, i) => `${X(i)},${Y(r.pace)}`).join(' ')}" class="g-s agora"/>`
+    + g.reps.map((r, i) => `<circle cx="${X(i)}" cy="${Y(r.pace)}" r="5" class="g-p agora"><title>${i + 1}º ${g.nome}: ${fmtPace(r.pace)}/km${r.fc ? ` · ${r.fc} bpm` : ''}</title></circle>${i % cada ? '' : `<text x="${X(i)}" y="${Y(r.pace) - 11}" text-anchor="middle" class="g-b">${fmtPace(r.pace)}</text><text x="${X(i)}" y="${H + 52}" text-anchor="middle" class="g-t">${i + 1}º</text>${r.fc ? `<text x="${X(i)}" y="${H + 70}" text-anchor="middle" class="g-t">${r.fc}</text>` : ''}`}`).join('');
+  return `<div class="an-leg"><span><i class="agora"></i>cada ${g.nome}, com a FC embaixo</span><span><i class="alvo"></i>alvo ${fmtPace(g.alvo.min)} a ${fmtPace(g.alvo.max)}</span></div><svg viewBox="0 0 ${L} ${H + 76}" role="img" aria-label="Ritmo de cada ${g.nome} e faixa do alvo">${o}</svg>`;
+}
+
+export function analiseHtml(an, { esc, hoje, amanha, largura }) {
+  if (!an) return '';
+  const g = an.grafico, p = an.proximo, q = an.proximoDoTipo, n = an.nota, quando = (x) => (x.data === hoje ? 'Hoje' : x.data === amanha ? 'Amanhã' : `Próximo treino, ${x.quando}`);
+  const blocos = [
+    an.ajustar ? `<section><h4>O que ajustar</h4><p>${esc(an.ajustar)}</p></section>` : '',
+    n?.perdas.length ? `<section><h4>Onde a nota caiu</h4>${n.perdas.map((x) => `<p><b>−${x.pts}</b> ${esc(x.nome)}${x.motivo ? `: ${esc(x.motivo)}` : ''}</p>`).join('')}</section>` : '',
+    p ? `<section class="prox"><h4>${quando(p)}: ${esc(p.titulo)}</h4><p>${esc(p.texto)}</p>${q ? `<p class="an-q"><b>Próximo ${esc(q.nome)}, ${q.quando}:</b> ${esc(q.titulo)}. ${esc(q.texto)}</p>` : ''}</section>` : '',
+  ].filter(Boolean);
+  const pe = [n && !n.perdas.length ? `<span><b>Nota ${n.nota}:</b> ${esc(n.partes.join(', ').replace(/, ([^,]*)$/, ' e $1'))} sem perda</span>` : '', an.intensidade ? `<span><b>${an.intensidade.pct}%</b> ${an.intensidade.texto}</span>` : ''].filter(Boolean);
+  return `<div class="an"><div class="an-m">${esc(an.manchete)}</div>${an.texto ? `<p class="an-t">${esc(an.texto)}</p>` : ''}
+    ${g ? `<div class="an-g">${g.tipo === 'km' ? graficoKm(g, largura) : graficoReps(g, largura)}</div>` : ''}
+    ${blocos.length ? `<div class="analise n${Math.min(blocos.length, 3)}">${blocos.join('')}</div>` : ''}${pe.length ? `<div class="an-pe">${pe.join('')}</div>` : ''}</div>`;
+}

@@ -7,6 +7,7 @@ import { PROVAS, provaDoPerfil, faseDaProva, ritmoDeProva, prazoDoLongo } from '
 import { proximoBloco, testeDoBloco } from './blocos.js';
 import { resumoPasso } from './estrutura.js';
 import { analisarAmplo } from './analise.js';
+import { analiseHtml as desenharAnalise } from './analise-tela.js';
 import { conferir } from './conferencia.js';
 import { OBSERVACAO } from './esforco.js';
 import { relatorioMes, mesesComRelatorio } from './mes.js';
@@ -606,10 +607,10 @@ function analiseDe(a) {
     treino: S.treinos.find((t) => t.id === a.treino_id) || null,
     anteriores: S.atividades.slice(i + 1).map((x) => ({ ...x, tipo: tipoAtiv(x) })),
     proximos: S.treinos.filter((t) => t.data > a.data).sort((p, q) => p.data.localeCompare(q.data)),
-    situacao: situacaoCarga(cargaRecente()), bemestar: S.bemestar,
+    bemestar: S.bemestar,
   });
 }
-const analiseHtml = (an) => (an ? `<div class="analise">${an.secoes.map((x) => `<section><h4>${x.icone} ${esc(x.titulo)}</h4><p>${esc(x.texto)}</p></section>`).join('')}</div>` : '');
+const analiseHtml = (an, noDetalhe) => desenharAnalise(an, { esc, hoje: hoje(), amanha: somarDias(hoje(), 1), largura: innerWidth >= 1100 && !noDetalhe ? 760 : innerWidth >= 600 ? 520 : 340 });
 function marcarVisto(a) {
   if (!a?.fb || a.fb.visto_em) return;
   a.fb.visto_em = new Date().toISOString();
@@ -1252,7 +1253,7 @@ function sheetAtividade(id) {
       <div class="zona"><span>Pace</span><b>${fmtPace(a.pace_s_km)}/km</b></div>
       <div class="zona"><span>FC média</span><b>${a.fc_media ?? '—'}${a.fc_max ? ` / ${a.fc_max}` : ''}</b></div>
     </div>
-    ${analiseHtml(analiseDe(a)) ? `<h4 class="titulo-sec">Análise completa</h4>${analiseHtml(analiseDe(a))}<h4 class="titulo-sec">Pontos do treino</h4>` : ''}
+    ${analiseHtml(analiseDe(a), true)}${(fb.pontos || []).length ? '<h4 class="titulo-sec">Pontos do treino</h4>' : ''}
     <div class="pontos">${(fb.pontos || []).map((p) => `<div class="ponto-fb"><span class="ic">${ic[p.tipo] || '•'}</span><span>${esc(p.texto)}</span></div>`).join('')}</div>
     ${reps.length ? `<table class="reps"><thead><tr><th>#</th><th>Dist.</th><th>Tempo</th><th>Pace</th><th>FC</th><th></th></tr></thead><tbody>
       ${reps.map((r) => `<tr><td>${r.n}</td><td>${r.dist_m} m</td><td>${fmtTempo(r.tempo_s)}</td><td>${fmtPace(r.pace)}</td><td>${r.fc ?? '—'}</td><td class="s-${r.status}">${stTxt[r.status]}</td></tr>`).join('')}
