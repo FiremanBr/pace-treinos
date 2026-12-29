@@ -305,6 +305,7 @@ body.sheet-aberto { overflow: hidden; }
 .jejum-num { font-size: 44px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
 .jejum-meta { width: 140px; }
 .jejum-barra { height: 12px; border-radius: 6px; background: var(--bg2); overflow: hidden; margin-top: 10px; } .jejum-barra i { display: block; height: 100%; border-radius: 6px; background: var(--acento); }
+.jejum-fim { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--ok) 14%, transparent); } .jejum-fim span { color: var(--tx2); } .jejum-fim b { font-size: 20px; }
 .jejum-ed { flex: none; color: var(--acento2); font-size: 14px; font-weight: 600; }
 .conta-l { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--linha); } .conta-l > span > b, .conta-l > span > span { display: block; } .conta-l > .num { flex: none; }
 .conta-l.soma > .num { font-size: 20px; } .conta-l.soma { border-bottom-width: 2px; }

@@ -295,14 +295,14 @@ export function jejumAtual(refs, agora, meta, cancelados = []) {
   if (!v.length) return null;
   const { t: desde, r: reg } = v.at(-1), horas = (agora - desde) / H;
   // marcou só o início: está comendo; depois de 2 h sem marcar o fim, volta a contar sozinho
-  return { reg, cancelado: cancelados.some((c) => Date.parse(c) >= desde), comendo: ehMarca(reg, INICIO) && horas < 2, desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
+  return { reg, cancelado: cancelados.some((c) => Date.parse(c) > desde), comendo: ehMarca(reg, INICIO) && horas < 2, desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
 }
 // maior intervalo sem comer que terminou em cada dia
 export function historicoJejum(refs, dias, diaDe, cancelados = []) {
   const v = vezes(refs), out = Object.fromEntries(dias.map((d) => [d, null]));
   for (let i = 1; i < v.length; i++) {
     if (ehMarca(v[i - 1].r, INICIO) && ehMarca(v[i].r, FIM)) continue; // do início ao fim da refeição não é jejum
-    if (cancelados.some((c) => Date.parse(c) >= v[i - 1].t && Date.parse(c) < v[i].t)) continue;
+    if (cancelados.some((c) => Date.parse(c) > v[i - 1].t && Date.parse(c) < v[i].t)) continue;
     const h = (v[i].t - v[i - 1].t) / H, d = diaDe(new Date(v[i].t));
     if (d in out && h >= 6 && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1].t), ate: new Date(v[i].t), regDe: v[i - 1].r, regAte: v[i].r };
   }
