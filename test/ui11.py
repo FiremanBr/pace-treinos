@@ -66,6 +66,10 @@ with sync_playwright() as p:
     pg.locator('[data-acao="jejum-dia"]:not([disabled])').last.click(); assert 'Término' in pg.inner_text('.painel'); pg.wait_for_timeout(500); pg.screenshot(path=f'{OUT}/p-dia.png'); pg.locator('.painel [data-acao="prato-editar"]').first.click(); assert pg.locator('.pr-grupo').count() == 1; pg.evaluate("document.querySelector('.sheet').click()"); pg.wait_for_timeout(300)
     if pg.locator('.pr-grupo').count(): pg.reload(); pg.wait_for_timeout(900); pg.click('[data-aba="prato"]')
     pg.click('[data-acao="jejum-marcar"]'); pg.wait_for_timeout(300); assert '0h00' in pg.inner_text('#jejum-h')
+    # fechamento: 995 kcal num dia com 800 de treino é pouco demais; reabrir; dia anterior
+    pg.click('[data-acao="dia-fechar"]'); pg.wait_for_timeout(3500); t = pg.inner_text('.painel'); assert 'Comeu pouco demais' in t and 'equivale' not in t and 'Proteína' in t, t; pg.screenshot(path=f'{OUT}/p-fecha.png')
+    pg.click('.painel .btn[data-fechar]'); pg.wait_for_timeout(400); assert 'Dia fechado com' in pg.inner_text('.tela-prato'); cabe(pg); pg.click('[data-acao="dia-reabrir"]'); pg.wait_for_timeout(400); assert pg.locator('[data-acao="dia-fechar"]').count() == 1
+    pg.click('[aria-label="Dia anterior"]'); pg.wait_for_timeout(200); pg.click('[data-acao="dia-fechar"]'); pg.wait_for_timeout(3500); assert 'Dia no alvo' in pg.inner_text('.painel'); pg.screenshot(path=f'{OUT}/p-fecha2.png'); pg.click('.painel .btn[data-fechar]'); pg.wait_for_timeout(400); pg.click('[aria-label="Dia seguinte"]'); pg.wait_for_timeout(200)
     # editar, atividade, dia anterior, apagar
     pg.locator('[data-acao="prato-editar"]').first.click(); pg.wait_for_timeout(200); pg.fill('[data-pr-g="0,0"]', '45'); pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(400); assert len(pg.evaluate('window.__DB.corrida_refeicoes')) == 11
     pg.click('[data-acao="prato-atividade"]'); pg.fill('[name=min]', '60'); pg.select_option('[name=tipo]', 'bike'); pg.click('#form-ativ button'); pg.wait_for_timeout(400); assert '1.220' in pg.inner_text('.prato-conta')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ALIMENTOS, PELO_ID } from '../docs/alimentos.js';
-import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum } from '../docs/prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento } from '../docs/prato.js';
 const ler = (t, o = {}) => lerRefeicoes(t, { agora: new Date(2027, 0, 10, 14, 0), ...o });
 const curto = (t, o) => ler(t, o).map((g) => [g.refeicao, g.hora, g.itens.map((x) => `${x.nome} ${x.g}`)]);
 
@@ -69,6 +69,12 @@ const can = [`${D}T10:00:00-03:00`];
 assert.equal(jejumAtual(mk.slice(0, 1), new Date(`${D}T11:00:00-03:00`), 16, can).cancelado, true);
 assert.equal(jejumAtual(mk, new Date(`${D}T21:00:00-03:00`), 16, can).cancelado, false);
 assert.equal(historicoJejum(mk, [D], dSP, can)[0].horas, null);
+// fechamento do dia: 1731 em repouso, 2078 de gasto
+const F = (comido, treino = 0, x = {}) => fechamento({ base: 1731, ajuste: -347, gastoTotal: 2078 + treino, limite: 1731 + treino, treino, comido, refeicoes: 3, ...x })?.nivel;
+assert.deepEqual([F(900), F(1500), F(1700), F(1950), F(2100), F(2600)], ['pouco', 'ok', 'bom', 'ok', 'atencao', 'acima']);
+assert.equal(F(1700, 900), 'pouco'); assert.equal(F(2600, 900), 'bom'); assert.equal(F(0, 0, { refeicoes: 0 }), undefined);
+const manter = { base: 2078, ajuste: 0, limite: 2078 }, ganhar = { base: 2353, ajuste: 275, limite: 2353 };
+assert.deepEqual([F(2050, 0, manter), F(1800, 0, manter), F(2500, 0, manter), F(2000, 0, ganhar), F(2350, 0, ganhar)], ['bom', 'ok', 'acima', 'atencao', 'bom']);
 // a conta mostrada na tela fecha
 const mb = metaBase({ nasc: '1976-01-01', sexo: 'm', peso: 87, altura: 177, rotina: 'sentado', objetivo: 'moderado' }, '2026-12-28');
 assert.deepEqual([mb.repouso, mb.gasto, mb.base, mb.gasto + mb.ajuste, mb.pedido, mb.motivo], [1731, 2078, 1731, 1731, -550, 'piso']);

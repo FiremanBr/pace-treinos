@@ -1,5 +1,5 @@
 // Aba Prato: registro por fala ou texto, saldo do dia e jejum. As contas ficam em prato.js.
-import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, idadeEm, INICIO, FIM } from './prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, idadeEm, INICIO, FIM, fechamento } from './prato.js';
 import { PELO_ID } from './alimentos.js';
 
 const REFS = ['cafe', 'almoco', 'lanche', 'jantar', 'ceia'];
@@ -141,12 +141,29 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       ${!l.length && !s?.treinos.length ? '<div class="vazio">Nada anotado neste dia.</div>' : ''}</div>
       ${s ? '<div class="acoes"><button class="btn peq" data-acao="prato-atividade">+ Outra atividade física</button></div>' : ''}</div>`;
   }
+  const fechados = () => cfg().fechados || {};
+  const COR_F = { bom: 'var(--ok)', ok: 'var(--ok)', atencao: 'var(--alerta)', pouco: 'var(--alerta)', acima: 'var(--erro)' };
+  function feedbackDia(s) {
+    const f = fechamento(s); if (!f) return '<p class="muted">Não há refeição anotada neste dia.</p>';
+    const alvoP = 1.6 * cfg().peso, seg = treinoPrevisto(somarDias(dia(), 1)), forte = seg && ['tiros', 'limiar', 'longo', 'prova'].includes(seg.tipo);
+    const l = (a, b) => `<div class="conta-l"><span>${a}</span><b class="num">${b}</b></div>`;
+    return `<div class="fecha" style="--c:${COR_F[f.nivel]}"><b class="fecha-t">${f.titulo}</b><p>${f.texto}</p></div>
+      ${l('Comeu', `${n0(s.comido)} kcal`)}${l('Limite do dia', `${n0(s.limite)} kcal`)}${l(s.treino ? 'Gastou, com o treino' : 'Gastou', `${n0(s.gastoTotal)} kcal`)}${l(f.dif < 0 ? 'Comeu a menos do que gastou' : 'Comeu a mais do que gastou', `${n0(Math.abs(f.dif))} kcal`)}
+      ${f.nivel !== 'pouco' && f.gramas >= 10 ? `<p class="pequeno muted">Isso equivale a cerca de ${f.gramas} g de peso ${f.dif < 0 ? 'a menos' : 'a mais'}. A balança de amanhã pode mostrar outra coisa, por causa da água e do sal. O que vale é a média da semana.</p>` : ''}
+      <p class="pequeno">${s.p >= alvoP * 0.9 ? `<b>Proteína boa:</b> ${n0(s.p)} g de ${n0(alvoP)} g.` : `<b>Proteína abaixo:</b> ${n0(s.p)} g de ${n0(alvoP)} g. Ela ajuda a perder gordura sem perder músculo.`}</p>
+      ${forte && ['pouco', 'ok'].includes(f.nivel) && s.resta > 200 ? `<div class="ajuste">${dia() === hoje() ? 'Amanhã' : 'No dia seguinte'} tem treino forte (${esc(seg.titulo)}). Com a comida abaixo do limite, ele pode render menos.</div>` : ''}`;
+  }
+  function cardFechar(s) {
+    const h = dia() === hoje();
+    if (!fechados()[dia()]) return s.refeicoes ? `<div class="card"><h2>Fechamento do dia</h2><p class="muted" style="margin:0 0 12px">${h ? 'Não vai comer mais nada hoje?' : 'Já anotou tudo deste dia?'} Feche o dia e veja como foi.</p><button class="btn prim cheio" data-acao="dia-fechar">Fechar o dia</button></div>` : '';
+    return `<div class="card"><h2>Dia fechado</h2>${feedbackDia(s)}<button class="btn peq" style="margin-top:10px" data-acao="dia-reabrir">Reabrir o dia</button></div>`;
+  }
   function cardProjecao(s) {
     const dias = Array.from({ length: 7 }, (_, i) => ({ dia: somarDias(hoje(), i - 6) })).map((d) => ({ ...d, ...saldo(d.dia) }));
-    const c = costumaDepois(refs(), hoje(), new Date()), t = tendencia(dias.slice(0, 6), refs()), topo = Math.max(...dias.map((d) => Math.max(d.limite, d.comido)), 1);
+    const c = costumaDepois(refs(), hoje(), new Date()), fechou = !!fechados()[hoje()], t = tendencia(dias.slice(0, fechou ? 7 : 6), refs(), fechados()), topo = Math.max(...dias.map((d) => Math.max(d.limite, d.comido)), 1);
     const fim = c.kcal != null ? s.comido + c.kcal : null, dif = fim != null ? s.limite - fim : 0;
     return `<div class="card"><h2>Projeção</h2>
-      <p style="margin:0 0 6px">${fim == null ? `Com mais ${3 - c.dias} dia(s) bem anotado(s), o Pace passa a prever como o dia deve fechar.` : `No seu costume, o dia fecha perto de <b>${n0(fim)}</b> kcal, ${Math.abs(dif) < 75 ? 'bem no limite' : dif > 0 ? `${n0(dif)} abaixo do limite` : `<b style="color:var(--erro)">${n0(-dif)} acima</b> do limite`}.`}</p>
+      <p style="margin:0 0 6px">${fechou ? `Dia fechado com <b>${n0(s.comido)}</b> kcal.` : fim == null ? `Com mais ${3 - c.dias} dia(s) bem anotado(s), o Pace passa a prever como o dia deve fechar.` : `No seu costume, o dia fecha perto de <b>${n0(fim)}</b> kcal, ${Math.abs(dif) < 75 ? 'bem no limite' : dif > 0 ? `${n0(dif)} abaixo do limite` : `<b style="color:var(--erro)">${n0(-dif)} acima</b> do limite`}.`}</p>
       <p class="pequeno muted" style="margin:0">${t.kgSemana == null ? 'A tendência de peso aparece depois de 3 dias completos na semana.' : Math.abs(t.kgSemana) < 0.05 ? `Média dos ${t.dias} dias completos: perto do gasto, peso estável.` : `Média dos ${t.dias} dias completos: ${n0(Math.abs(t.media))} kcal ${t.media < 0 ? 'abaixo' : 'acima'} do gasto por dia. Nesse ritmo, cerca de ${Math.abs(t.kgSemana).toLocaleString('pt-BR')} kg ${t.media < 0 ? 'a menos' : 'a mais'} por semana.`}</p>
       <h4 class="mes-sub">Comido em 7 dias (o traço é o limite do dia)</h4><div class="mes-barras">${dias.map((d) => `<button class="mes-barra prato-bar" data-acao="prato-dia" data-dia-prato="${d.dia}"><span>${dataCurta(d.dia).replace(/ \w+$/, '')}</span><div><i style="width:${d.comido / topo * 100}%;${d.resta < 0 ? 'background:var(--erro)' : ''}"></i><u style="left:${d.limite / topo * 100}%"></u></div><b class="num">${d.comido ? n0(d.comido) : '—'}</b></button>`).join('')}</div></div>`;
   }
@@ -167,7 +184,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
         <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${h ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
     <main class="tela-prato">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
       ${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}
-      ${cardRegistro()}${h ? cardJejum() : ''}${cardDia(s)}${ok && h ? cardProjecao(s) : ''}
+      ${cardRegistro()}${h ? cardJejum() : ''}${cardDia(s)}${ok ? cardFechar(s) : ''}${ok && h ? cardProjecao(s) : ''}
       <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Por enquanto, só você vê esta aba.</p></main>`;
   }
 
@@ -319,6 +336,15 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       if (!confirm('Apagar este registro?')) return true;
       comCarga(el, async () => { await gravar(sb.from('corrida_refeicoes').delete().eq('id', el.dataset.id).eq('user_id', S.sessao.user.id), 'Apagado.'); rev = null; fecharSheet(); }); return true;
     }
+    if (nome === 'dia-fechar') {
+      const d = dia();
+      comCarga(el, async () => {
+        const f = Object.fromEntries(Object.entries({ ...fechados(), [d]: new Date().toISOString() }).filter(([k]) => k >= somarDias(hoje(), -35)));
+        await salvarPerfil({ prato: { ...cfg(), fechados: f } }, 'Dia fechado.');
+        abrirSheet(`<h3 style="font-size:22px;margin:0 0 12px">Fechamento${d === hoje() ? ' de hoje' : ` · ${dataCurta(d)}`}</h3>${feedbackDia(saldo(d))}<button type="button" class="btn prim cheio" style="margin-top:12px" data-fechar>Pronto</button>`);
+      }); return true;
+    }
+    if (nome === 'dia-reabrir') { const { [dia()]: _, ...f } = fechados(); comCarga(el, () => salvarPerfil({ prato: { ...cfg(), fechados: f } }, 'Dia reaberto.')); return true; }
     if (nome === 'jejum-marcar') { marcarAgora(el, el.dataset.txt); return true; }
     if (nome === 'jejum-editar') { const r = refs().find((x) => String(x.id) === el.dataset.id); if (r) sheetMarca(r); return true; }
     if (nome === 'jejum-cancelar') {

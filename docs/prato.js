@@ -274,11 +274,31 @@ export function costumaDepois(refs, hoje, agora) {
   return { dias: dias.length, kcal: Math.round(s / dias.length) };
 }
 // tendência: só dias já fechados e bem anotados (7700 kcal ≈ 1 kg)
-export function tendencia(dias, refs) {
-  const v = dias.filter((d) => diaCompleto(refs.filter((r) => r.data === d.dia && comida(r))));
+export function tendencia(dias, refs, fechados = {}) {
+  const v = dias.filter((d) => (fechados[d.dia] && d.comido > 0) || diaCompleto(refs.filter((r) => r.data === d.dia && comida(r))));
   if (v.length < 3) return { dias: v.length };
   const media = v.reduce((s, d) => s + d.comido - d.gastoTotal, 0) / v.length;
   return { dias: v.length, media: Math.round(media), kgSemana: Math.round(media * 7 / 77) / 100 };
+}
+
+// ---------- fechamento do dia ----------
+// s = saldoDoDia. Comer muito abaixo nunca sai como elogio: sem o treino, menos de 75% da meta base é "pouco demais".
+export function fechamento(s) {
+  if (!s.refeicoes || !(s.comido > 0)) return null;
+  const n = (x) => Math.round(Math.abs(x)).toLocaleString('pt-BR'), folga = Math.max(100, s.limite * 0.05), dif = Math.round(s.comido - s.gastoTotal), lim = s.comido - s.limite;
+  const R = (nivel, titulo, texto) => ({ nivel, titulo, texto, dif, gramas: Math.round(Math.abs(dif) / 7.7 / 5) * 5 });
+  if (s.comido - s.treino < 0.75 * s.base) return R('pouco', 'Comeu pouco demais', `Ficou ${n(lim)} kcal abaixo do limite. Isso não é um bom atalho: comendo tão pouco, o corpo perde músculo junto com a gordura, recupera pior do treino e a fome costuma voltar mais forte. Se esqueceu de anotar algo, inclua; se foi só isso mesmo, procure chegar mais perto da meta amanhã.`);
+  if (s.ajuste > 0) {
+    if (dif < 0) return R('atencao', 'Faltou comida para ganhar peso', `Comeu ${n(dif)} kcal menos do que gastou. Para ganhar, precisa passar do gasto.`);
+    if (lim < -folga) return R('ok', 'Quase no alvo', `Ficou ${n(lim)} kcal abaixo do planejado para ganhar peso.`);
+    return lim <= folga ? R('bom', 'Dia no alvo', 'Comeu o planejado para ganhar peso devagar.') : R('atencao', 'Acima do planejado', `Passou ${n(lim)} kcal. O ganho extra tende a vir como gordura.`);
+  }
+  const perder = s.ajuste < 0;
+  if (lim < -folga) return perder ? R('ok', 'Bom dia, com folga', `Ficou ${n(lim)} kcal abaixo do limite. Neste ritmo a perda de peso anda um pouco mais rápido que o planejado. De vez em quando tudo bem; todo dia assim pode atrapalhar o treino e a recuperação.`) : R('ok', 'Abaixo do gasto', `Comeu ${n(lim)} kcal menos do que gastou. Um dia não muda o peso; se repetir, ele começa a cair.`);
+  if (lim <= folga) return perder ? R('bom', 'Dia no alvo', 'Comeu perto do limite, com corte suficiente para perder peso no ritmo planejado.') : R('bom', 'Dia no alvo', 'Comeu perto do que gastou. O peso tende a ficar estável.');
+  if (dif < -50) return R('ok', 'Passou do limite, mas ainda ajudou', `Foram ${n(lim)} kcal acima do limite, e mesmo assim menos do que você gastou. A perda continua, só que mais devagar.`);
+  if (dif <= folga) return R('atencao', 'Dia de manutenção', `Passou ${n(lim)} kcal do limite e comeu mais ou menos o que gastou. Hoje o peso não anda nem para cima nem para baixo.`);
+  return R('acima', 'Acima do gasto', `Comeu ${n(dif)} kcal a mais do que gastou. Um dia só não estraga a semana: volte ao normal amanhã, sem pular refeição para compensar.`);
 }
 
 // ---------- jejum ----------
