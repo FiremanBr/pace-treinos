@@ -181,10 +181,10 @@ const D = [
 [176,"Bananada",280,2.2,75.7,0.1,40,["bananada"]],
 [177,"Banana, figo, crua",105,1.1,27.8,0.1,100,[]],
 [178,"Banana, maçã, crua",87,1.8,22.3,0.1,100,[],{"fatia":26}],
-[179,"Banana nanica",92,1.4,23.8,0.1,86,["banana nanica","banana caturra","banana d agua"],{"fatia":26}],
+[179,"Banana caturra (nanica)",92,1.4,23.8,0.1,86,["banana nanica","banana caturra","banana d agua"],{"fatia":26}],
 [180,"Banana, ouro, crua",112,1.5,29.3,0.2,100,[],{"fatia":26}],
 [181,"Banana, pacova, crua",78,1.2,20.3,0.1,100,[]],
-[182,"Banana",98,1.3,26.0,0.1,75,["banana","banana prata"],{"unidade":75,"unidade_pequena":56.3,"metade":37.5,"fatia":26}],
+[182,"Banana",98,1.3,26.0,0.1,75,["banana","banana prata","banana branca","banana catarina"],{"unidade":75,"unidade_pequena":56.3,"metade":37.5,"fatia":26}],
 [183,"Cacau, cru",74,1.0,19.4,0.1,100,[]],
 [184,"Cajá-Manga, cru",46,1.3,11.4,0,100,[]],
 [185,"Cajá, polpa, congelada",26,0.6,6.4,0.2,100,[]],
@@ -616,7 +616,7 @@ const D = [
 ["e20","Sorvete",207,3.5,24.0,11.0,120,["sorvete"]],
 ["e21","Picolé",130,1.0,28.0,2.0,60,["picole"]],
 ["e22","Pudim",190,5.0,32.0,5.0,120,["pudim","pudim de leite"]],
-["e23","Brigadeiro",390,4.5,60.0,14.5,20,["brigadeiro","negrinho","docinho","beijinho"]],
+["e23","Brigadeiro",390,4.5,60.0,14.5,20,["brigadeiro","negrinho","docinho","beijinho","branquinho"]],
 ["e24","Vinho tinto",85,0.1,2.6,0.0,150,["vinho","vinho tinto","taca de vinho"]],
 ["e25","Destilado",231,0.0,0.0,0.0,50,["vodka","whisky","gin","rum","tequila"]],
 ["e26","Caipirinha",120,0.0,13.0,0.0,250,["caipirinha"]],
@@ -645,7 +645,7 @@ const D = [
 ["e49","Escondidinho",140,7.5,13.0,6.5,300,["escondidinho"]],
 ["e50","Torta salgada",250,9.0,24.0,13.0,120,["torta salgada","torta de frango","quiche"]],
 ["e51","Torta doce",310,4.5,37.0,16.0,100,["torta","torta doce","torta de limao","cheesecake"]],
-["e52","Geleia",250,0.4,62.0,0.1,15,["geleia"]],
+["e52","Geleia",250,0.4,62.0,0.1,15,["geleia","chimia","schmier","chimier"]],
 ["e53","Gelatina",62,1.4,14.0,0.0,120,["gelatina"]],
 ["e54","Uva-passa",300,3.0,79.0,0.5,20,["uva passa","passas"]],
 ["e55","Tâmara",280,2.5,75.0,0.4,24,["tamara"]],
@@ -657,7 +657,9 @@ const D = [
 ["e61","Panetone",380,6.5,53.0,16.0,80,["panetone","chocotone"]],
 ["e62","Rabanada",300,7.0,36.0,14.0,80,["rabanada"]],
 ["e63","Capuccino pronto",65,2.2,9.0,2.2,200,["capuccino","cappuccino"]],
-["e64","Pave",250,4.0,32.0,12.0,100,["pave","mousse"]]
+["e64","Pave",250,4.0,32.0,12.0,100,["pave","mousse"]],
+["e65","Ameixa seca",240,2.2,64.0,0.4,8,["ameixa seca","ameixa preta seca"]],
+["e66","Mix de castanhas",600,17.0,22.0,52.0,30,["mix de castanhas","mix de oleaginosas","oleaginosas","mix de nozes"]]
 ];
 export const ALIMENTOS = D.map(([id, nome, k, p, c, g, porcao, ap, med]) => ({ id: String(id), nome, k, p, c, g, porcao, ap, med: med || {}, est: typeof id === 'string' }));
 export const PELO_ID = new Map(ALIMENTOS.map((a) => [a.id, a]));

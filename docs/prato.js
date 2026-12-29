@@ -89,6 +89,7 @@ export function item(id, g, extra = {}) {
   const a = PELO_ID.get(String(id)), q = Math.round(g * 10) / 10, f = q / 100, r = (x) => Math.round(x * f * 10) / 10;
   return { id: a.id, nome: a.nome, g: q, kcal: Math.round(a.k * f), p: r(a.p), c: r(a.c), gord: r(a.g), ...(a.est ? { est: true } : {}), ...extra };
 }
+const r1 = (x) => Math.round(x * 10) / 10;
 const pesoDe = (a, med) => a.med[med] ?? EXTRA[a.id]?.[med];
 function gramas(a, q, un, mult) {
   if (un?.peso) return [q * un.peso, false];
@@ -159,7 +160,7 @@ function lerItens(tokens, apelidos) {
       if (tokens[i + 1] === 'de' && /^[a-z]/.test(tokens[i + 2] || '')) { const d = achar(i + 2); i += 1 + (d ? d.n : 1); }
       let mult = pend.mult ?? 1; const seg = tokens[i + 1];
       if (TAMANHO[seg]) { mult *= TAMANHO[seg]; i++; }
-      if (a.ap?.kcal != null) { ultimo = { ...a.ap, ...(pend.q && !pend.un ? { g: a.ap.g * pend.q, kcal: Math.round(a.ap.kcal * pend.q), p: a.ap.p * pend.q || 0, c: a.ap.c * pend.q || 0, gord: a.ap.gord * pend.q || 0 } : {}) }; }
+      if (a.ap?.kcal != null) { const f = pend.un?.peso ? (pend.q ?? 1) * pend.un.peso / (a.ap.g || 1) : (pend.q ?? 1) * mult; ultimo = { ...a.ap, g: r1(a.ap.g * f), kcal: Math.round(a.ap.kcal * f), p: r1((a.ap.p || 0) * f), c: r1((a.ap.c || 0) * f), gord: r1((a.ap.gord || 0) * f) }; }
       else { const al = PELO_ID.get(a.id || a.ap.id), [gr, padrao] = gramas(al, pend.q, pend.un, mult); ultimo = item(al.id, gr, padrao || pend.vago ? { padrao: true } : {}); }
       if (r === 'churrasco' && !pend.un) ultimo.geral = true;
       g.itens.push(ultimo); pend = {}; sep = false; continue;
@@ -229,6 +230,46 @@ export function buscarAlimento(q, n = 8) {
   if (!ps.length) return [];
   const nota = ({ a, todos }) => Math.max(...todos.map((t) => { const w = t.split(' '); return ps.every((p) => w.some((x) => x.startsWith(p))) ? (t === ps.join(' ') ? 100 : w[0].startsWith(ps[0]) ? 50 : 20) - t.length / 10 + (a.ap.length ? 15 : 0) : -1; }));
   return NOMES.map((x) => [nota(x), x.a]).filter(([s]) => s > -1).sort((x, y) => y[0] - x[0]).slice(0, n).map(([, a]) => a);
+}
+// nome falado que casou com a busca quando ele não aparece no nome da tabela ("caturra" -> Banana nanica)
+export function outroNome(a, q) {
+  const ps = chave(q).split(' ').filter((x) => x && x !== 'de'), casa = (t) => { const w = chave(t).split(' '); return ps.every((p) => w.some((x) => x.startsWith(p))); };
+  return casa(a.nome) ? null : a.ap.find(casa) || null;
+}
+
+// ---------- produtos da pessoa e da internet ----------
+// produto = { id, nome, porcao (g ou ml), kcal, p, c, gord } sempre por porção, como no rótulo
+export const itemProduto = (x, g = x.porcao, nota = {}) => { const f = g / x.porcao; return { id: x.id, nome: x.nome, g: r1(g), kcal: Math.round(x.kcal * f), p: r1((x.p || 0) * f), c: r1((x.c || 0) * f), gord: r1((x.gord || 0) * f), ...nota }; };
+export function buscarProdutos(l, q) {
+  const ps = chave(q).split(' ').filter((x) => x && x !== 'de');
+  return ps.length ? l.filter((x) => { const w = chave(x.nome).split(' '); return ps.every((p) => w.some((y) => y.startsWith(p))); }) : [];
+}
+// junta o que a pessoa ensinou com os produtos dela; { produto: id } aponta para o cadastro, que pode mudar ou sumir
+export function apelidosCom(apelidos = {}, produtos = []) {
+  const por = new Map(produtos.map((x) => [x.id, x])), out = Object.fromEntries(produtos.map((x) => [x.nome, itemProduto(x)]));
+  for (const [k, v] of Object.entries(apelidos)) { if (!v.produto) out[k] = v; else if (por.has(v.produto)) out[k] = itemProduto(por.get(v.produto)); }
+  return out;
+}
+export function conferirProduto(x) {
+  if (!x.nome || x.nome.length < 3) return 'Dê um nome ao produto.';
+  if (!(x.porcao > 0 && x.porcao <= 2000)) return 'Confira a porção, em gramas ou ml.';
+  if (!(x.kcal >= 0 && x.kcal <= 5000)) return 'Informe as calorias da porção.';
+  if ([x.p, x.c, x.gord].some((v) => !(v >= 0))) return 'Confira proteína, carboidrato e gordura.';
+  if (x.kcal / x.porcao > 9.3) return `${Math.round(x.kcal)} kcal em ${r1(x.porcao)} g não é possível: nem gordura pura chega a isso. Confira se pegou kcal, e não kJ, e a porção certa.`;
+  if (x.p + x.c + x.gord > x.porcao * 1.05) return 'Proteína, carboidrato e gordura somam mais que o peso da porção. Confira o rótulo.';
+  return null;
+}
+// resposta do Open Food Facts (busca ou código de barras) -> produtos por porção
+export function lerOFF(j) {
+  const vistos = new Set();
+  return (j?.hits || (j?.product ? [j.product] : [])).map((x) => {
+    const n = x.nutriments || {}, num = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+    const k = num(n['energy-kcal_100g']) ?? (num(n['energy-kj_100g'] ?? n.energy_100g) != null ? (n['energy-kj_100g'] ?? n.energy_100g) / 4.184 : null), base = String(x.product_name_pt || x.product_name || '').trim(), marca = String((Array.isArray(x.brands) ? x.brands[0] : x.brands) || '').split(',')[0].replace(/^[a-z]{2}:/, '').replace(/-/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
+    const q = num(x.serving_quantity), porcao = q > 0 && q <= 2000 ? r1(q) : 100, f = porcao / 100, m = (c) => r1((num(n[`${c}_100g`]) || 0) * f);
+    if (!base || k == null || k < 0 || k > 905) return null;
+    return { nome: (marca && !chave(base).includes(chave(marca)) ? `${base} ${marca}` : base).slice(0, 80), porcao, kcal: Math.round(k * f), p: m('proteins'), c: m('carbohydrates'), gord: m('fat'), cod: String(x.code || j.code || '') };
+  }).filter((x) => { if (!x) return false; const c = `${chave(x.nome)}|${x.porcao}|${x.kcal}`; if (vistos.has(c)) return false; vistos.add(c); return true; })
+    .sort((a, b) => /^(789|790)/.test(b.cod) - /^(789|790)/.test(a.cod)); // códigos do Brasil primeiro
 }
 export const somar = (itens) => itens.reduce((s, x) => ({ kcal: s.kcal + (x.kcal || 0), p: s.p + (x.p || 0), c: s.c + (x.c || 0), gord: s.gord + (x.gord || 0) }), { kcal: 0, p: 0, c: 0, gord: 0 });
 

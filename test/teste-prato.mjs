@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ALIMENTOS, PELO_ID } from '../docs/alimentos.js';
-import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum, terminoEm, avaliarJejum, aguaDoDia, aguaIdeal, aguaTreino, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, diasAdiante } from '../docs/prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum, terminoEm, avaliarJejum, aguaDoDia, aguaIdeal, aguaTreino, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, diasAdiante, outroNome, buscarProdutos, apelidosCom, itemProduto, conferirProduto, lerOFF } from '../docs/prato.js';
 const ler = (t, o = {}) => lerRefeicoes(t, { agora: new Date(2027, 0, 10, 14, 0), ...o });
 const curto = (t, o) => ler(t, o).map((g) => [g.refeicao, g.hora, g.itens.map((x) => `${x.nome} ${x.g}`)]);
 
@@ -107,4 +107,14 @@ assert.equal(aguaUltimaHora(a1.regs, Date.parse(`${D}T10:30:00-03:00`)), 400); a
 // planejar: "amanhã" não vira alimento e aponta o dia certo
 assert.deepEqual([diasAdiante('amanhã no café', '21:00'), diasAdiante('amanhã no café', '00:35'), diasAdiante('café da manhã', '21:00')], [1, 0, 0]);
 const pl = ler('amanhã no café vou comer 2 ovos e uma banana'); assert.deepEqual([pl.length, pl[0].refeicao, pl[0].desconhecidos.length, pl[0].itens.length], [1, 'cafe', 0, 2]);
+// nomes daqui, produtos e internet
+assert.deepEqual(curto('uma banana caturra, 2 bananas brancas e 2 ameixas secas')[0][2], ['Banana caturra (nanica) 86', 'Banana 150', 'Ameixa seca 16']);
+assert.deepEqual([buscarAlimento('bergamota')[0].id, outroNome(PELO_ID.get('e23'), 'negrinho'), outroNome(PELO_ID.get('e23'), 'brigad')], ['238', 'negrinho', null]);
+const nut = { id: 'p1', nome: 'Barra de cereal Nutry', porcao: 22, kcal: 78, p: 1.1, c: 17, gord: 0.8 }, apN = { apelidos: apelidosCom({ nutry: { produto: 'p1' }, velho: { produto: 'sumiu' } }, [nut]) };
+const cal = (t) => ler(t, apN)[0].itens.map((x) => [x.nome, x.g, x.kcal]);
+assert.deepEqual(cal('2 barras de cereal nutry'), [[nut.nome, 44, 156]]); assert.deepEqual(cal('uma nutry'), [[nut.nome, 22, 78]]); assert.deepEqual(cal('11 gramas de nutry e uma maçã'), [[nut.nome, 11, 39], ['Maçã', 150, 84]]);
+assert.equal('velho' in apN.apelidos, false); assert.equal(buscarProdutos([nut], 'nutr').length, 1); assert.equal(itemProduto(nut, 44).p, 2.2);
+assert.equal(conferirProduto(nut), null); assert.match(conferirProduto({ ...nut, kcal: 326 }), /kJ/); assert.match(conferirProduto({ ...nut, c: 40 }), /somam mais/);
+const off = lerOFF({ hits: [{ code: '775', product_name: 'Impossível', nutriments: { 'energy-kcal_100g': 920 } }, { code: '7891', product_name: 'Barra aveia', brands: ['xx:nutry'], serving_quantity: 22, nutriments: { 'energy-kcal_100g': 354.5454, proteins_100g: 5, carbohydrates_100g: 77.27, fat_100g: 3.636 } }, { product_name: 'Sem calorias', nutriments: {} }, { product_name: 'Só kJ', nutriments: { energy_100g: 1000 } }] });
+assert.deepEqual(off[0], { nome: 'Barra aveia Nutry', porcao: 22, kcal: 78, p: 1.1, c: 17, gord: 0.8, cod: '7891' }); assert.deepEqual([off.length, off[1].kcal, off[1].porcao], [2, 239, 100]);
 console.log('OK: prato, jejum e água');

@@ -67,8 +67,8 @@ FALADOS = """
 168|Polpa de açaí|polpa de acai,acai puro|100
 172|Ameixa|ameixa|40
 176|Bananada|bananada|40
-179|Banana nanica|banana nanica,banana caturra,banana d agua|86
-182|Banana|banana,banana prata|75
+179|Banana caturra (nanica)|banana nanica,banana caturra,banana d agua|86
+182|Banana|banana,banana prata,banana branca,banana catarina|75
 189|Caqui|caqui|110
 194|Figo|figo|50
 198|Goiabada|goiabada|40
@@ -239,7 +239,7 @@ e19|Grão-de-bico cozido|grao de bico|90|164|8.9|27|2.6
 e20|Sorvete|sorvete|120|207|3.5|24|11
 e21|Picolé|picole|60|130|1|28|2
 e22|Pudim|pudim,pudim de leite|120|190|5|32|5
-e23|Brigadeiro|brigadeiro,negrinho,docinho,beijinho|20|390|4.5|60|14.5
+e23|Brigadeiro|brigadeiro,negrinho,docinho,beijinho,branquinho|20|390|4.5|60|14.5
 e24|Vinho tinto|vinho,vinho tinto,taca de vinho|150|85|0.1|2.6|0
 e25|Destilado|vodka,whisky,gin,rum,tequila|50|231|0|0|0
 e26|Caipirinha|caipirinha|250|120|0|13|0
@@ -268,7 +268,7 @@ e48|Panqueca de banana e aveia|panqueca de banana,panqueca de aveia|100|180|8|22
 e49|Escondidinho|escondidinho|300|140|7.5|13|6.5
 e50|Torta salgada|torta salgada,torta de frango,quiche|120|250|9|24|13
 e51|Torta doce|torta,torta doce,torta de limao,cheesecake|100|310|4.5|37|16
-e52|Geleia|geleia|15|250|0.4|62|0.1
+e52|Geleia|geleia,chimia,schmier,chimier|15|250|0.4|62|0.1
 e53|Gelatina|gelatina|120|62|1.4|14|0
 e54|Uva-passa|uva passa,passas|20|300|3|79|0.5
 e55|Tâmara|tamara|24|280|2.5|75|0.4
@@ -281,6 +281,8 @@ e61|Panetone|panetone,chocotone|80|380|6.5|53|16
 e62|Rabanada|rabanada|80|300|7|36|14
 e63|Capuccino pronto|capuccino,cappuccino|200|65|2.2|9|2.2
 e64|Pave|pave,mousse|100|250|4|32|12
+e65|Ameixa seca|ameixa seca,ameixa preta seca|8|240|2.2|64|0.4
+e66|Mix de castanhas|mix de castanhas,mix de oleaginosas,oleaginosas,mix de nozes|30|600|17|22|52
 """
 wb = xlrd.open_workbook(sys.argv[1]).sheet_by_index(0)
 pof = json.load(open(sys.argv[2]))
