@@ -25,9 +25,9 @@ with sync_playwright() as p:
         assert pg.evaluate('document.documentElement.scrollWidth <= innerWidth'); c = pg.locator('.card-analise'); t = c.inner_text()
         for x in ('Recuperação', 'Hidrate', 'Esforço medido', 'Tendência'): assert x not in t, x
         if not real: assert '14 s/km mais rápido, com a mesma FC' in t and 'Amanhã: ' in t and 'Alvo 4:' in t and 'Nota 100:' in t and c.locator('circle').count() == 20 and 'Ritmo em cada km' in t and 'Batimentos em cada km' in t, t
-        if not real: # km 3: mais rápido (acima no ritmo) e com menos batimentos (abaixo na FC)
+        if not real: # km 3: mais rápido e com menos batimentos: acima nos dois
             y = lambda svg, cls: float(c.locator('.an-g svg').nth(svg).locator(f'circle.{cls}').nth(2).get_attribute('cy'))
-            assert y(0, 'agora') < y(0, 'antes') and y(1, 'agora') > y(1, 'antes')
+            assert y(0, 'agora') < y(0, 'antes') and y(1, 'agora') < y(1, 'antes')
         pg.add_style_tag(content='.nav { display: none !important } .topo { position: static !important }'); c.screenshot(path=f'{OUT}/an-{n}.png')
         c.locator('[data-atividade]').click(); pg.wait_for_timeout(500); assert pg.locator('#sheet .an-m').count() == 1 and pg.evaluate("(() => { const e = document.querySelector('#sheet .painel'); return e.scrollWidth <= e.clientWidth + 1; })()"); pg.screenshot(path=f'{OUT}/an-det-{n}.png')
     b.close()

@@ -5,10 +5,10 @@ import { fmtPace } from './vdot.js';
 function graficoKm(g, L) {
   const n = g.atual.at(-1).km, x0 = 44, X = (k) => x0 + 14 + ((k - 1) / Math.max(1, n - 1)) * (L - 30 - x0);
   const cada = Math.ceil(n / Math.floor((L - 60) / 34)), mostra = (k) => (k - 1) % cada === 0, data = g.rotuloAntes?.split(' ').at(-1);
-  // um quadro por medida: o ritmo sobe quando é mais rápido; os batimentos sobem quando são mais altos
-  const quadro = ({ campo, H, passos, inverso, fmt, titulo, dica }) => {
+  // um quadro por medida, os dois com o menor valor em cima: linha mais alta = mais rápido e com menos batimentos
+  const quadro = ({ campo, H, passos, fmt, titulo, dica }) => {
     const A = g.atual.filter((q) => q[campo]), B = g.antes.filter((q) => q[campo]), v = [...A, ...B].map((q) => q[campo]), a = Math.min(...v), b = Math.max(...v), passo = b - a > passos[1] * 3 ? passos[1] : passos[0];
-    const lo = Math.floor(a / passo) * passo, hi = Math.max(lo + passo * 2, Math.ceil(b / passo) * passo), Y = (p) => 8 + ((inverso ? p - lo : hi - p) / (hi - lo)) * H;
+    const lo = Math.floor(a / passo) * passo, hi = Math.max(lo + passo * 2, Math.ceil(b / passo) * passo), Y = (p) => 8 + ((p - lo) / (hi - lo)) * H;
     const linha = (l, c, quem) => (l.length ? `<polyline points="${l.map((q) => `${X(q.km)},${Y(q[campo])}`).join(' ')}" class="g-s ${c}"/>${l.map((q) => `<circle cx="${X(q.km)}" cy="${Y(q[campo])}" r="${n > 14 ? 3.5 : 5}" class="g-p ${c}"><title>${quem} · km ${q.km}: ${fmtPace(q.pace)}/km${q.fc ? ` · ${q.fc} bpm` : ''}</title></circle>`).join('')}` : '');
     const nums = (l, y, c, r) => `<text x="0" y="${y}" class="g-b ${c}">${r}</text>${l.filter((q) => mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${y}" text-anchor="middle" class="g-b ${c}">${fmt(q[campo])}</text>`).join('')}`;
     let o = ''; for (let p = lo; p <= hi; p += passo) o += `<line x1="${x0}" x2="${L}" y1="${Y(p)}" y2="${Y(p)}" class="g-l"/><text x="${x0 - 6}" y="${Y(p) + 4}" text-anchor="end" class="g-t">${fmt(p)}</text>`;
@@ -17,8 +17,8 @@ function graficoKm(g, L) {
     return `<div class="an-q-t"><b>${titulo}</b> <span class="muted">${dica}</span></div><svg viewBox="0 0 ${L} ${H + (B.length ? 78 : 58)}" role="img" aria-label="${titulo}">${o}</svg>`;
   };
   return `<div class="an-leg"><span><i class="agora"></i>esta corrida</span>${g.antes.length ? `<span><i class="antes"></i>${g.rotuloAntes}</span>` : ''}</div>`
-    + quadro({ campo: 'pace', H: 130, passos: [15, 30], inverso: true, fmt: fmtPace, titulo: 'Ritmo em cada km', dica: 'mais alto = mais rápido' })
-    + (g.atual.some((q) => q.fc) ? quadro({ campo: 'fc', H: 110, passos: [10, 20], inverso: false, fmt: String, titulo: 'Batimentos em cada km', dica: 'mais alto = mais bpm' }) : '');
+    + quadro({ campo: 'pace', H: 130, passos: [15, 30], fmt: fmtPace, titulo: 'Ritmo em cada km', dica: 'mais alto = mais rápido' })
+    + (g.atual.some((q) => q.fc) ? quadro({ campo: 'fc', H: 110, passos: [10, 20], fmt: String, titulo: 'Batimentos em cada km', dica: 'mais alto = menos bpm' }) : '');
 }
 function graficoReps(g, L) {
   const ps = [...g.reps.map((r) => r.pace), g.alvo.min, g.alvo.max], a = Math.min(...ps) - 4, b = Math.max(...ps) + 4, H = 120, n = g.reps.length, X = (i) => 26 + (n > 1 ? (i / (n - 1)) * (L - 52) : (L - 52) / 2), Y = (p) => 26 + ((p - a) / (b - a)) * H, cada = Math.ceil(n / Math.floor(L / 46));
