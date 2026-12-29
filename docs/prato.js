@@ -241,9 +241,10 @@ export function metaBase(c, dia) {
   const gasto = repouso * (ROTINAS[c.rotina] || ROTINAS.sentado)[1];
   let ajuste = (OBJETIVOS[c.objetivo] || OBJETIVOS.manter)[1], motivo = null;
   if (ajuste < 0 && (imc(c) < 18.5 || idade < 18)) { ajuste = 0; motivo = idade < 18 ? 'idade' : 'imc'; }
+  const pedido = ajuste;
   let base = gasto + ajuste;
   if (base < repouso) { base = repouso; motivo = 'piso'; }
-  return { idade, repouso: Math.round(repouso), gasto: Math.round(gasto), base: Math.round(base), ajuste: Math.round(base - gasto), motivo };
+  return { idade, repouso: Math.round(repouso), gasto: Math.round(gasto), base: Math.round(base), ajuste: Math.round(base) - Math.round(gasto), pedido, motivo };
 }
 export const ATIVIDADES = { caminhada: ['Caminhada', 3.5], bike: ['Bicicleta', 7], musculacao: ['Musculação', 5], natacao: ['Natação', 7], futebol: ['Futebol', 8], funcional: ['Funcional / crossfit', 7], corrida: ['Corrida', 9.5], outra: ['Outra', 5] };
 export const kcalAtividade = (tipo, min, peso) => Math.round(((ATIVIDADES[tipo] || ATIVIDADES.outra)[1] - 1) * peso * min / 60);
@@ -285,19 +286,25 @@ export function tendencia(dias, refs) {
 const NEUTROS = new Set(['471', '475', '476', 'e27', 'e28', 'e58', 'e59']);
 export const quebraJejum = (r) => r.refeicao === 'marca' || (comida(r) && r.itens.some((x) => !NEUTROS.has(x.id)));
 const H = 3600000;
-const vezes = (refs) => refs.filter(quebraJejum).map((r) => Date.parse(r.comido_em)).sort((a, b) => a - b);
-export function jejumAtual(refs, agora, meta) {
-  const v = vezes(refs).filter((x) => x <= agora.getTime());
+export const INICIO = 'Início da refeição', FIM = 'Fim da refeição';
+const ehMarca = (r, txt) => r.refeicao === 'marca' && r.texto === txt;
+const vezes = (refs) => refs.filter(quebraJejum).map((r) => ({ t: Date.parse(r.comido_em), r })).sort((a, b) => a.t - b.t || (ehMarca(b.r, INICIO) ? 1 : 0) - (ehMarca(a.r, INICIO) ? 1 : 0));
+// cancelados: momentos (ISO) em que a pessoa desistiu; vale para o jejum que continha aquele momento
+export function jejumAtual(refs, agora, meta, cancelados = []) {
+  const v = vezes(refs).filter((x) => x.t <= agora.getTime());
   if (!v.length) return null;
-  const desde = v.at(-1), horas = (agora - desde) / H;
-  return { desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
+  const { t: desde, r: reg } = v.at(-1), horas = (agora - desde) / H;
+  // marcou só o início: está comendo; depois de 2 h sem marcar o fim, volta a contar sozinho
+  return { reg, cancelado: cancelados.some((c) => Date.parse(c) >= desde), comendo: ehMarca(reg, INICIO) && horas < 2, desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
 }
 // maior intervalo sem comer que terminou em cada dia
-export function historicoJejum(refs, dias, diaDe) {
+export function historicoJejum(refs, dias, diaDe, cancelados = []) {
   const v = vezes(refs), out = Object.fromEntries(dias.map((d) => [d, null]));
   for (let i = 1; i < v.length; i++) {
-    const h = (v[i] - v[i - 1]) / H, d = diaDe(new Date(v[i]));
-    if (d in out && h >= 6 && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1]), ate: new Date(v[i]) };
+    if (ehMarca(v[i - 1].r, INICIO) && ehMarca(v[i].r, FIM)) continue; // do início ao fim da refeição não é jejum
+    if (cancelados.some((c) => Date.parse(c) >= v[i - 1].t && Date.parse(c) < v[i].t)) continue;
+    const h = (v[i].t - v[i - 1].t) / H, d = diaDe(new Date(v[i].t));
+    if (d in out && h >= 6 && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1].t), ate: new Date(v[i].t), regDe: v[i - 1].r, regAte: v[i].r };
   }
   return dias.map((d) => ({ dia: d, ...(out[d] || { horas: null }) }));
 }

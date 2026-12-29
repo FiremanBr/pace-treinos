@@ -57,5 +57,20 @@ assert.deepEqual([j.horas, j.falta], [15, 1]);
 assert.equal(historicoJejum(f, [D], (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }))[0].horas, 16.5);
 assert.equal(jejumAtual([], new Date(), 16), null);
 assert.equal(jejumAtual(f.slice(0, 1), new Date('2027-01-12T11:00:00-03:00'), 16).semRegistro, true);
+// marcações: comendo, 2 h sem fim, e a refeição entre início e fim não vira jejum
+const M = (d, h, texto) => ({ ...R(d, h, 'marca', []), texto });
+const mk = [M('2027-01-09', '20:00', 'Fim da refeição'), M(D, '12:00', 'Início da refeição'), M(D, '20:00', 'Fim da refeição')], dSP = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+assert.equal(jejumAtual(mk.slice(0, 2), new Date(`${D}T12:30:00-03:00`), 16).comendo, true);
+assert.equal(jejumAtual(mk.slice(0, 2), new Date(`${D}T14:30:00-03:00`), 16).comendo, false);
+const hm = historicoJejum(mk, [D], dSP)[0]; assert.deepEqual([hm.horas, hm.regDe.id, hm.regAte.id], [16, mk[0].id, mk[1].id]);
+assert.equal(historicoJejum(mk.slice(1), [D], dSP)[0].horas, null);
+// cancelado: sai da conta e do histórico; o seguinte conta normalmente
+const can = [`${D}T10:00:00-03:00`];
+assert.equal(jejumAtual(mk.slice(0, 1), new Date(`${D}T11:00:00-03:00`), 16, can).cancelado, true);
+assert.equal(jejumAtual(mk, new Date(`${D}T21:00:00-03:00`), 16, can).cancelado, false);
+assert.equal(historicoJejum(mk, [D], dSP, can)[0].horas, null);
+// a conta mostrada na tela fecha
+const mb = metaBase({ nasc: '1976-01-01', sexo: 'm', peso: 87, altura: 177, rotina: 'sentado', objetivo: 'moderado' }, '2026-12-28');
+assert.deepEqual([mb.repouso, mb.gasto, mb.base, mb.gasto + mb.ajuste, mb.pedido, mb.motivo], [1731, 2078, 1731, 1731, -550, 'piso']);
 assert.equal(textoHoras(16.5), '16h30');
 console.log('OK: prato e jejum');
