@@ -10,6 +10,7 @@ for d, ml in (('2027-01-02', 2500), ('2027-01-06', 1800), ('2027-01-07', 2400), 
 base = {'corrida_perfil': [{'user_id': 'u1', 'nome': 'Teste', 'vdot': 41.6, 'semana_tipo': {}, 'intervals_athlete_id': 'i1', 'prato': {'nasc': '1976-10-27', 'peso': 87, 'sexo': 'm', 'altura': 177, 'rotina': 'sentado', 'objetivo': 'moderado', 'jejum': 16}}], 'corrida_treinos': [],
         'corrida_atividades': [] and [{'id': 'r', 'user_id': 'u1', 'treino_id': None, 'data': '2027-01-10', 'nome': 'Rodagem', 'distancia_m': 10000, 'tempo_mov_s': 3600, 'pace_s_km': 360, 'fc_media': 140, 'extras': {'calorias': 800, 'clima': {'temp': 30}}, 'intervalos': []}],
         **{f'corrida_{k}': [] for k in ('carga', 'status', 'zonas', 'bemestar', 'checkin', 'forca')}, 'corrida_refeicoes': R}
+R.append({'id': 'mk', 'user_id': 'u1', 'data': '2027-01-09', 'refeicao': 'marca', 'comido_em': '2027-01-09T20:00:00-03:00', 'itens': [], 'kcal': 0, 'texto': 'Fim da refeição'})
 erros = []
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -32,8 +33,8 @@ with sync_playwright() as p:
     d0 = pg.evaluate('window.__DB')
     # 09:20: o jejum segue até confirmar; comi agora
     pg = abre(d0, agora='2027-01-10T12:20:00Z'); assert '13h20' in pg.inner_text('#jejum-h') and pg.locator('[data-acao="plano-comi"]').count() == 2; pg.locator('.o4').screenshot(path=f'{OUT}/pl-dia2.png')
-    pg.click('[data-agora="1"]'); esp(); r = db()[0]; assert r['planejada'] is False and r['comido_em'].startswith('2027-01-10T12:20'), r; assert '0h00' in pg.inner_text('#jejum-h') and '84 kcal' in pg.inner_text('.prato-comido') and pg.locator('.plano').count() == 0
-    pg = abre(d0, agora='2027-01-10T12:20:00Z'); pg.locator('[data-acao="plano-comi"]').nth(1).click(); esp(); assert db()[0]['comido_em'] == '2027-01-10T12:00:00.000Z' and '0h20' in pg.inner_text('#jejum-h')
+    pg.click('[data-agora="1"]'); esp(); r = db()[0]; assert r['planejada'] is False and r['comido_em'].startswith('2027-01-10T12:20'), r; assert pg.inner_text('#jejum-h') == '—' and '13h20' in pg.inner_text('#jejum-t') and '84 kcal' in pg.inner_text('.prato-comido') and pg.locator('.plano').count() == 0
+    pg = abre(d0, agora='2027-01-10T12:20:00Z'); pg.locator('[data-acao="plano-comi"]').nth(1).click(); esp(); assert db()[0]['comido_em'] == '2027-01-10T12:00:00.000Z' and 'Último jejum: 13h00' in pg.inner_text('#jejum-t')
     # editar o planejado depois da hora vira comido; à noite, "amanhã" é o dia seguinte; abrir o dia seguinte
     pg = abre(d0, agora='2027-01-11T00:00:00Z'); pg.locator('.plano [data-acao="prato-editar"]').click(); esp(200); assert B() == 'Salvar'; pg.keyboard.press('Escape'); esp()
     pg.click('[aria-label="Dia seguinte"]'); esp(); assert 'Amanhã' in pg.inner_text('.topo') and 'vai comer' in pg.inner_text('.o2').lower() and pg.locator('.o9').count() == 0 and pg.locator('.o5').count() == 0

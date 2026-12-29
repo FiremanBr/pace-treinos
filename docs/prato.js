@@ -412,14 +412,19 @@ export const quebraJejum = (r) => r.refeicao === 'marca' || (comida(r) && r.iten
 const H = 3600000;
 export const INICIO = 'Início da refeição', FIM = 'Fim da refeição';
 const ehMarca = (r, txt) => r.refeicao === 'marca' && r.texto === txt;
-const vezes = (refs) => refs.filter(quebraJejum).map((r) => ({ t: Date.parse(r.comido_em), r })).sort((a, b) => a.t - b.t || (ehMarca(b.r, INICIO) ? 1 : 0) - (ehMarca(a.r, INICIO) ? 1 : 0));
+const ordem = (r) => (ehMarca(r, INICIO) ? 0 : ehMarca(r, FIM) ? 2 : 1); // no mesmo minuto: término, comida, início
+const vezes = (refs) => refs.filter(quebraJejum).map((r) => ({ t: Date.parse(r.comido_em), r })).sort((a, b) => a.t - b.t || ordem(a.r) - ordem(b.r));
+// O jejum só começa quando a pessoa toca em "Iniciar jejum" (FIM). Termina no toque (INICIO) ou na primeira comida depois dele. Comer nunca inicia um jejum.
 // cancelados: momentos (ISO) em que a pessoa desistiu; vale para o jejum que continha aquele momento
 export function jejumAtual(refs, agora, meta, cancelados = []) {
   const v = vezes(refs).filter((x) => x.t <= agora.getTime());
   if (!v.length) return null;
   const { t: desde, r: reg } = v.at(-1), horas = (agora - desde) / H;
-  // marcou só o início: está comendo; depois de 2 h sem marcar o fim, volta a contar sozinho
-  return { reg, cancelado: cancelados.some((c) => Date.parse(c) > desde), comendo: ehMarca(reg, INICIO) && horas < 2, desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
+  if (!ehMarca(reg, FIM)) {
+    const k = v.findLastIndex((x) => ehMarca(x.r, FIM)), ult = k >= 0 && !cancelados.some((c) => Date.parse(c) > v[k].t && Date.parse(c) < v[k + 1].t) ? { horas: (v[k + 1].t - v[k].t) / H, ate: new Date(v[k + 1].t), regAte: v[k + 1].r } : null;
+    return { parado: true, reg, desde: new Date(desde), horas, ultimo: ult };
+  }
+  return { reg, cancelado: cancelados.some((c) => Date.parse(c) > desde), desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
 }
 // horário escolhido para terminar: a primeira vez que o relógio marca hh:mm depois do início (Brasília)
 export function terminoEm(desde, hhmm) {
@@ -437,16 +442,14 @@ export function avaliarJejum(horas, meta, forte) {
   if (forte && horas >= 10) t += ` Nesse dia tem treino forte (${forte}). Coma antes de correr, mesmo que o jejum fique mais curto.`;
   return { ok: true, texto: t };
 }
-// maior intervalo sem comer que terminou em cada dia
+// maior jejum iniciado pela pessoa que terminou em cada dia
 export function historicoJejum(refs, dias, diaDe, cancelados = []) {
   const v = vezes(refs), out = Object.fromEntries(dias.map((d) => [d, null]));
   for (let i = 1; i < v.length; i++) {
-    if (ehMarca(v[i - 1].r, INICIO) && ehMarca(v[i].r, FIM)) continue; // do início ao fim da refeição não é jejum
+    if (!ehMarca(v[i - 1].r, FIM) || ehMarca(v[i].r, FIM)) continue; // só o que a pessoa iniciou; iniciar de novo recomeça
     if (cancelados.some((c) => Date.parse(c) > v[i - 1].t && Date.parse(c) < v[i].t)) continue;
     const h = (v[i].t - v[i - 1].t) / H, d = diaDe(new Date(v[i].t));
-    // intervalo comum entre refeições (almoço e jantar) não é jejum; se a pessoa marcou o início e o término, vale o que ela marcou
-    const minimo = ehMarca(v[i - 1].r, FIM) && ehMarca(v[i].r, INICIO) ? 1 : 8;
-    if (d in out && h >= minimo && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1].t), ate: new Date(v[i].t), regDe: v[i - 1].r, regAte: v[i].r };
+    if (d in out && h >= 1 && h <= 36 && h > (out[d]?.horas || 0)) out[d] = { horas: h, de: new Date(v[i - 1].t), ate: new Date(v[i].t), regDe: v[i - 1].r, regAte: v[i].r };
   }
   return dias.map((d) => ({ dia: d, ...(out[d] || { horas: null }) }));
 }

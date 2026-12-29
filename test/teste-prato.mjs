@@ -52,16 +52,18 @@ assert.deepEqual([td.media, td.kgSemana], [-550, -0.5]);
 // jejum
 const f = [R('2027-01-09', '20:00', 'jantar', [item('3', 100)]), R(D, '08:00', 'cafe', [item('471', 50)]), R(D, '12:30', 'almoco', [item('3', 100)])];
 assert.equal(quebraJejum(f[1]), false);
-const j = jejumAtual(f.slice(0, 2), new Date(`${D}T11:00:00-03:00`), 16);
+// comer não inicia jejum
+assert.deepEqual([jejumAtual(f, new Date(`${D}T14:00:00-03:00`), 16).parado, jejumAtual(f, new Date(`${D}T14:00:00-03:00`), 16).ultimo], [true, null]);
+const ini = { ...R('2027-01-09', '20:00', 'marca', []), texto: 'Fim da refeição' }, fj = [ini, ...f], j = jejumAtual(fj.slice(0, 3), new Date(`${D}T11:00:00-03:00`), 16);
 assert.deepEqual([j.horas, j.falta], [15, 1]);
-assert.equal(historicoJejum(f, [D], (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }))[0].horas, 16.5);
+assert.equal(historicoJejum(fj, [D], (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }))[0].horas, 16.5);
 assert.equal(jejumAtual([], new Date(), 16), null);
-assert.equal(jejumAtual(f.slice(0, 1), new Date('2027-01-12T11:00:00-03:00'), 16).semRegistro, true);
-// marcações: comendo, 2 h sem fim, e a refeição entre início e fim não vira jejum
+assert.equal(jejumAtual([ini], new Date('2027-01-12T11:00:00-03:00'), 16).semRegistro, true);
+// marcações
 const M = (d, h, texto) => ({ ...R(d, h, 'marca', []), texto });
 const mk = [M('2027-01-09', '20:00', 'Fim da refeição'), M(D, '12:00', 'Início da refeição'), M(D, '20:00', 'Fim da refeição')], dSP = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-assert.equal(jejumAtual(mk.slice(0, 2), new Date(`${D}T12:30:00-03:00`), 16).comendo, true);
-assert.equal(jejumAtual(mk.slice(0, 2), new Date(`${D}T14:30:00-03:00`), 16).comendo, false);
+for (const h of ['12:30', '14:30', '23:00']) { const x = jejumAtual([...mk.slice(0, 2), R(D, '12:05', 'almoco', [item('3', 100)])], new Date(`${D}T${h}:00-03:00`), 16); assert.deepEqual([x.parado, x.ultimo.horas], [true, 16], 'terminar e comer não abre outro'); }
+assert.equal(jejumAtual(fj, new Date(`${D}T14:00:00-03:00`), 16).ultimo.horas, 16.5, 'comer termina o jejum iniciado');
 const hm = historicoJejum(mk, [D], dSP)[0]; assert.deepEqual([hm.horas, hm.regDe.id, hm.regAte.id], [16, mk[0].id, mk[1].id]);
 assert.equal(historicoJejum(mk.slice(1), [D], dSP)[0].horas, null);
 // cancelado: sai da conta e do histórico; o seguinte conta normalmente

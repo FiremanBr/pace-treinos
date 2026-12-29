@@ -21,7 +21,7 @@ with sync_playwright() as p:
         assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'tela vaza'; return pg
     pg = abre(base); t = lambda: pg.inner_text('.o9'); toast = lambda: pg.inner_text('#toast'); esp = lambda n=450: pg.wait_for_timeout(n)
     n = lambda: [r['itens'][0]['g'] for r in pg.evaluate('window.__DB.corrida_refeicoes') if r['refeicao'] == 'agua' and r['data'] == '2027-01-10']
-    tela = lambda c: pg.locator(c).bounding_box()['y']; assert tela('.o2') < tela('.o9') < tela('.o3') < tela('.o4'), 'ordem no celular'
+    tela = lambda c: pg.locator(c).bounding_box()['y']; assert tela('.o2') < tela('.o4') < tela('.o9') < tela('.o3') < tela('.o5'), 'ordem no celular'
     kcal = pg.inner_text('.o1'); jj = pg.inner_text('#jejum-h'); assert 'de 3,2 L' in t() and '0 ml' in t(), t()
     pg.click('[data-ml="400"]'); esp(); assert n() == [400] and 'Faltam 2,8 L' in toast() and '7 copos' in t(), (n(), toast(), t())
     pg.click('[data-ml="500"]'); esp(); pg.fill('#form-agua [name=ml]', '300'); pg.press('#form-agua [name=ml]', 'Enter'); esp(); assert n() == [400, 500, 300] and '1,2 L' in t(), t()
@@ -39,7 +39,14 @@ with sync_playwright() as p:
     pg.click('[data-acao="dia-fechar"]'); esp(3500); x = pg.inner_text('.painel'); assert 'Bebeu pouca água' in x and '1,2 L de 3,2 L' in x, x; pg.screenshot(path=f'{OUT}/a-fecha.png'); pg.click('.painel .btn[data-fechar]'); esp()
     pg.click('[aria-label="Dia anterior"]'); esp(); assert '1,2 L' in t() and 'de 2,4 L' in t(); pg.click('[data-ml="500"]'); esp(); assert '1,7 L' in t() and '12:00' in t()
     db = pg.evaluate('window.__DB')
-    for w in (360, 1200, 1366, 1920): pg = abre(db, w, 'light' if w == 360 else 'dark'); pg.screenshot(path=f'{OUT}/a-{w}.png', full_page=True)
+    for w in (360, 1200, 1366, 1920):
+        pg = abre(db, w, 'light' if w == 360 else 'dark')
+        if w > 1340:
+            X = lambda c: round(pg.locator(c).bounding_box()['x'])
+            assert X('.o1') == X('.o6') == X('.o5') < X('.o2') == X('.o4') == X('.o8') < X('.o9') == X('.o10') < X('.o3') == X('.o7'), 'no PC, comida, água e jejum em colunas próprias'
+        pg.screenshot(path=f'{OUT}/a-{w}.png', full_page=True)
+    d2 = {**db, 'corrida_perfil': [{**db['corrida_perfil'][0], 'prato': {**db['corrida_perfil'][0]['prato'], 'fechados': {}}}]}
+    pg = abre(d2, 1835, 'light'); pg.screenshot(path=f'{OUT}/a-aberto.png', full_page=True)
     b.close()
 srv.terminate(); assert not erros, erros
 print('OK: hidratação na tela')
