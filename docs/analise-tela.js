@@ -12,9 +12,9 @@ function graficoKm(g, L) {
   o += linha(g.atual, 'agora', 'esta corrida');
   const base = H + 32, fc = (v, y, c) => v.filter((q) => q.fc && mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${y}" text-anchor="middle" class="${c}">${q.fc}</text>`).join(''), temFc = g.atual.some((q) => q.fc), temAntes = temFc && g.antes.some((q) => q.fc);
   o += g.atual.filter((q) => mostra(q.km)).map((q) => `<text x="${X(q.km)}" y="${base}" text-anchor="middle" class="g-t">${q.km}</text>`).join('') + `<text x="0" y="${base}" class="g-t">km</text>`;
-  if (temFc) o += `<text x="0" y="${base + 24}" class="g-t">bpm</text>${fc(g.atual, base + 24, 'g-b')}`;
-  if (temAntes) o += fc(g.antes, base + 42, 'g-t');
-  return `<div class="an-leg"><span><i class="agora"></i>esta corrida</span>${g.antes.length ? `<span><i class="antes"></i>${g.rotuloAntes}</span>` : ''}<span class="muted">mais alto = mais rápido</span></div><svg viewBox="0 0 ${L} ${base + (temAntes ? 48 : temFc ? 30 : 6)}" role="img" aria-label="Ritmo e FC em cada km">${o}</svg>`;
+  if (temFc) o += `<text x="0" y="${base + 24}" class="g-b c-agora">bpm</text>${fc(g.atual, base + 24, 'g-b c-agora')}`;
+  if (temAntes) o += `<text x="0" y="${base + 44}" class="g-b c-antes">${g.rotuloAntes.split(' ').at(-1)}</text>${fc(g.antes, base + 44, 'g-b c-antes')}`;
+  return `<div class="an-leg"><span><i class="agora"></i>esta corrida</span>${g.antes.length ? `<span><i class="antes"></i>${g.rotuloAntes}</span>` : ''}<span class="muted">mais alto = mais rápido</span></div><svg viewBox="0 0 ${L} ${base + (temAntes ? 50 : temFc ? 30 : 6)}" role="img" aria-label="Ritmo e FC em cada km">${o}</svg>`;
 }
 function graficoReps(g, L) {
   const ps = [...g.reps.map((r) => r.pace), g.alvo.min, g.alvo.max], a = Math.min(...ps) - 4, b = Math.max(...ps) + 4, H = 120, n = g.reps.length, X = (i) => 26 + (n > 1 ? (i / (n - 1)) * (L - 52) : (L - 52) / 2), Y = (p) => 26 + ((p - a) / (b - a)) * H, cada = Math.ceil(n / Math.floor(L / 46));

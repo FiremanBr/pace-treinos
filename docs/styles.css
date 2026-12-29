@@ -185,9 +185,9 @@ body.sheet-aberto { overflow: hidden; }
 .analise p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--tx); } .analise .an-q { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--linha); }
 .an-m { font-size: 23px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; margin-top: 16px; text-wrap: balance; } .an-t { margin: 6px 0 0; line-height: 1.5; font-size: 15px; }
 .an-g { margin-top: 14px; } .an-g svg { display: block; width: 100%; max-width: 900px; } .an-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-bottom: 6px; }
-.an-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--acento); } .an-leg i.antes { background: var(--tx3); } .an-leg i.alvo { border-radius: 3px; background: color-mix(in srgb, var(--ok) 45%, transparent); }
-.g-l { stroke: var(--linha); } .g-t { font-size: 12px; fill: var(--tx2); } .g-b { font-size: 13px; font-weight: 700; fill: var(--tx); } .g-alvo { fill: var(--ok); opacity: .22; }
-.g-s { fill: none; stroke: var(--acento); stroke-width: 2.5; stroke-linejoin: round; } .g-s.antes { stroke: var(--tx3); } .g-p { fill: var(--acento); stroke: var(--card); stroke-width: 2; } .g-p.antes { fill: var(--tx3); }
+.an-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--acento); } .an-leg i.antes { background: var(--tx2); } .an-leg i.alvo { border-radius: 3px; background: color-mix(in srgb, var(--ok) 45%, transparent); }
+.g-l { stroke: var(--linha); } .g-t { font-size: 12px; fill: var(--tx2); } .g-b { font-size: 13px; font-weight: 700; fill: var(--tx); } .g-b.c-agora { fill: var(--acento); } .g-b.c-antes { fill: var(--tx2); } .g-alvo { fill: var(--ok); opacity: .22; }
+.g-s { fill: none; stroke: var(--acento); stroke-width: 2.5; stroke-linejoin: round; } .g-s.antes { stroke: var(--tx2); } .g-p { fill: var(--acento); stroke: var(--card); stroke-width: 2; } .g-p.antes { fill: var(--tx2); }
 .an-pe { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linha); font-size: 14px; color: var(--tx2); } .an-pe b { color: var(--tx); }
 .titulo-sec { margin: 18px 0 0; font-size: 15px; font-weight: 800; }
 .nova { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--acento); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; vertical-align: middle; }
