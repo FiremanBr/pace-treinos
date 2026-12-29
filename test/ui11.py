@@ -54,6 +54,12 @@ with sync_playwright() as p:
     hora('13:30'); assert 'ainda não chegou' in pg.inner_text('#toast') and '13:00' in pg.inner_text(ed); pg.screenshot(path=f'{OUT}/p-marca.png')
     pg.fill('[name=hora]', ''); pg.click('#form-jejum .prim'); pg.wait_for_timeout(300); assert 'completos' in pg.inner_text('#toast')
     pg.fill('[name=hora]', '12:40'); pg.click('#form-jejum .prim'); pg.wait_for_timeout(500); assert '0h20' in pg.inner_text('#jejum-h') and len(nm()) == 1
+    # até que horas: calcula na hora, usa, muda com o início e volta para a meta
+    assert pg.is_disabled('#jejum-usar'); pg.fill('#jejum-ate', '09:00'); t = pg.inner_text('#jejum-sim'); assert 'Das 12:40 até amanhã às 09:00: 20h20' in t and 'mais de 20 horas' in t and pg.is_disabled('#jejum-usar'), t
+    pg.fill('#jejum-ate', '00:40'); t = pg.inner_text('#jejum-sim'); assert 'Das 12:40 até amanhã às 00:40: 12 horas' in t and '4 horas a menos' in t and 'Coma antes de correr' in t, t
+    pg.click('#jejum-usar'); pg.wait_for_timeout(500); t = pg.inner_text('.jejum-fim'); assert 'Vai fechar 12 horas' in t and 'amanhã às 00:40' in t, t; cabe(pg); pg.locator('.card:has(#jejum-h)').screenshot(path=f'{OUT}/p-ate.png')
+    hora('12:35'); assert 'Vai fechar 12h05' in pg.inner_text('.jejum-fim'); hora('12:40')
+    pg.click('[data-acao="jejum-meta-horas"]'); pg.wait_for_timeout(500); assert 'Vai fechar 16 horas' in pg.inner_text('.jejum-fim') and pg.input_value('#jejum-ate') == ''
     pg.locator('[data-acao="jejum-marcar"]').nth(1).click(); pg.wait_for_timeout(400); assert 'Jejum terminado hoje, 13:00' in pg.inner_text('#jejum-t') and len(nm()) == 2
     pg.locator('[data-acao="jejum-marcar"]').nth(1).click(); pg.wait_for_timeout(300); assert len(nm()) == 2
     for _ in range(2): pg.click(ed); pg.click('.painel [data-acao="jejum-apagar"]'); pg.wait_for_timeout(500)

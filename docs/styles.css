@@ -318,6 +318,8 @@ body.sheet-aberto { overflow: hidden; }
 .hist { display: grid; gap: 14px; } .hist button { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .hist-dia { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 0 0 6px; border-bottom: 1px solid var(--linha) !important; } .hist-dia span { font-size: 13px; color: var(--tx2); } .hist-dia span b { color: var(--tx); }
 .hist-ref { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 8px; padding: 8px 0; min-height: 40px; } .hist .hist-ref { font-size: 14px; } .hist-ref span { color: var(--tx2); } .hist-ref span b { color: var(--tx); }
+.jejum-prog { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linha); } .jejum-prog .btn { min-width: 76px; } .btn:disabled { opacity: .5; }
+.jejum-sim { margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: var(--bg2); font-size: 14px; line-height: 1.45; }
 .jejum-ed { flex: none; color: var(--acento2); font-size: 14px; font-weight: 600; }
 .conta-l { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--linha); } .conta-l > span > b, .conta-l > span > span { display: block; } .conta-l > .num { flex: none; }
 .conta-l.soma > .num { font-size: 20px; } .conta-l.soma { border-bottom-width: 2px; }

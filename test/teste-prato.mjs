@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ALIMENTOS, PELO_ID } from '../docs/alimentos.js';
-import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum } from '../docs/prato.js';
+import { lerRefeicoes, buscarAlimento, item, somar, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, historicoJejum, textoHoras, treinosDoDia, idadeEm, quebraJejum, fechamento, resumoJejum, terminoEm, avaliarJejum } from '../docs/prato.js';
 const ler = (t, o = {}) => lerRefeicoes(t, { agora: new Date(2027, 0, 10, 14, 0), ...o });
 const curto = (t, o) => ler(t, o).map((g) => [g.refeicao, g.hora, g.itens.map((x) => `${x.nome} ${x.g}`)]);
 
@@ -73,6 +73,11 @@ assert.equal(historicoJejum([R(D, '12:30', 'almoco', [item('3', 100)]), R(D, '20
 assert.equal(historicoJejum([M(D, '12:00', 'Fim da refeição'), M(D, '18:00', 'Início da refeição')], [D], dSP)[0].horas, 6);
 const rj = resumoJejum([{ horas: 16.5 }, { horas: 13 }, { horas: null }], 16);
 assert.deepEqual([rj.dias, rj.cumpridos, rj.media, rj.maior, resumoJejum([{ horas: 13 }], 0).cumpridos, resumoJejum([], 16).media], [2, 1, 14.75, 16.5, 1, null]);
+// horário para terminar
+const as21 = Date.parse('2026-12-28T21:00:00-03:00');
+assert.equal((terminoEm(as21, '09:00') - as21) / 3600000, 12); assert.equal((terminoEm(as21, '21:00') - as21) / 3600000, 24); assert.equal((terminoEm(as21, '22:30') - as21) / 3600000, 1.5);
+assert.match(avaliarJejum(12, 16).texto, /noturno.*4 horas a menos que a sua meta de 16/); assert.match(avaliarJejum(16, 16).texto, /Bate com a sua meta/); assert.match(avaliarJejum(12, 16, '4 × 800 m').texto, /Coma antes de correr/);
+assert.equal(avaliarJejum(21, 16).ok, false); assert.match(avaliarJejum(18, 0).texto, /^Longo/);
 // fechamento do dia: 1731 em repouso, 2078 de gasto
 const F = (comido, treino = 0, x = {}) => fechamento({ base: 1731, ajuste: -347, gastoTotal: 2078 + treino, limite: 1731 + treino, treino, comido, refeicoes: 3, ...x })?.nivel;
 assert.deepEqual([F(900), F(1500), F(1700), F(1950), F(2100), F(2600)], ['pouco', 'ok', 'bom', 'ok', 'atencao', 'acima']);

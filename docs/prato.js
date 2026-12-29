@@ -317,6 +317,22 @@ export function jejumAtual(refs, agora, meta, cancelados = []) {
   // marcou só o início: está comendo; depois de 2 h sem marcar o fim, volta a contar sozinho
   return { reg, cancelado: cancelados.some((c) => Date.parse(c) > desde), comendo: ehMarca(reg, INICIO) && horas < 2, desde: new Date(desde), horas, falta: meta ? Math.max(0, meta - horas) : null, fim: meta ? new Date(desde + meta * H) : null, semRegistro: horas > 36 };
 }
+// horário escolhido para terminar: a primeira vez que o relógio marca hh:mm depois do início (Brasília)
+export function terminoEm(desde, hhmm) {
+  const dia = new Date(desde).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  let t = Date.parse(`${dia}T${hhmm}:00-03:00`); while (t <= new Date(desde).getTime()) t += 24 * H;
+  return t;
+}
+export const JEJUM_MAX = 20;
+// retorno sobre a duração escolhida; forte = treino de tiros, limiar, longo ou prova no dia em que o jejum termina
+export function avaliarJejum(horas, meta, forte) {
+  if (horas > JEJUM_MAX) return { ok: false, texto: `São mais de ${JEJUM_MAX} horas, e o Pace não programa jejum tão longo: atrapalha o treino e a recuperação. Escolha um horário mais cedo.` };
+  let t = horas < 10 ? 'Curto: é pouco mais que uma noite de sono.' : horas < 13.99 ? 'Jejum noturno, tranquilo de manter.' : horas <= 16.5 ? 'Está na faixa mais usada, de 14 a 16 horas.' : 'Longo: faça só se estiver bem, com bastante água, e pare se sentir tontura, tremor ou fraqueza.';
+  const dif = meta ? Math.round((horas - meta) * 60) : 0, d = Math.abs(dif);
+  if (meta) t += d < 10 ? ` Bate com a sua meta de ${meta} horas.` : ` Dá ${d < 60 ? `${d} min` : d % 60 ? textoHoras(d / 60) : d === 60 ? '1 hora' : `${d / 60} horas`} ${dif < 0 ? 'a menos' : 'a mais'} que a sua meta de ${meta} horas.`;
+  if (forte && horas >= 10) t += ` Nesse dia tem treino forte (${forte}). Coma antes de correr, mesmo que o jejum fique mais curto.`;
+  return { ok: true, texto: t };
+}
 // maior intervalo sem comer que terminou em cada dia
 export function historicoJejum(refs, dias, diaDe, cancelados = []) {
   const v = vezes(refs), out = Object.fromEntries(dias.map((d) => [d, null]));
