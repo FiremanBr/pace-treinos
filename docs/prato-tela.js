@@ -199,7 +199,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     <main class="tela-prato${h ? '' : ' dois'}">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
       <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(5, ok ? cardFechar(s) : '')}</div>
       <div class="pc-col">${bloco(2, cardRegistro())}${bloco(4, cardDia(s))}</div>
-      ${h ? `<div class="pc-col">${bloco(3, cardJejum())}</div><div class="pc-col larga">${bloco(6, ok ? cardProjecao(s) : '')}${bloco(7, cardControleJejum())}</div>` : ''}
+      ${h ? `<div class="pc-col">${bloco(6, ok ? cardProjecao(s) : '')}</div><div class="pc-col larga">${bloco(3, cardJejum())}${bloco(7, cardControleJejum())}</div>` : ''}
       <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Por enquanto, só você vê esta aba.</p></main>`;
   }
 
