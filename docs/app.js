@@ -193,6 +193,7 @@ function cardGarmin() {
       <p class="ref" style="margin:8px 0 0">Caixa tracejada = faixa ideal do Garmin para você.</p>`
     : '<p class="muted pequeno" style="margin:0">Suba os prints do Garmin Connect no fim de semana. Os treinos da semana seguinte se ajustam a eles.</p>'}
     ${st ? `<div class="linha entre pequeno" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--linha)"><span>Status: <b>${esc(st.status || '—')}</b>${st.vo2max ? ` · VO₂máx ${st.vo2max}` : ''}${st.carga7d ? ` · carga 7 dias ${st.carga7d}${st.carga7d_class ? ` (${esc(st.carga7d_class)})` : ''}` : ''}</span><span class="muted">${dataCurta(st.data)}</span></div>` : ''}
+    <details class="garmin-mais" ${modoLayout() < 3 || S.garminAberto ? 'open' : ''}><summary>Enviar prints e limiar de lactato</summary>
     <p class="muted pequeno" style="margin:12px 0 0">Opcional, uma vez por semana: estes dois prints deixam o ajuste mais fino. Sem eles, o plano usa a estimativa pelas zonas de FC.</p>
     <div class="uploads">
       ${campo('foco', 'Foco de carga', 'Desempenho › Status de treinamento › Carga')}
@@ -207,7 +208,7 @@ function cardGarmin() {
       <label class="toggle pequeno" style="margin-top:8px"><span>Ajustar o limiar automaticamente pelos meus treinos (sem cinta peitoral)</span><input type="checkbox" data-limiar-auto ${S.perfil.limiar_auto === false ? '' : 'checked'}></label>
       <div class="uploads" style="margin-top:8px">${campo('limiar', 'Limiar de lactato', 'Desempenho › Limiar de lactato (com cinta)')}</div>
       <button class="btn peq" style="margin-top:8px" data-acao="limiar">Digitar o limiar à mão</button>
-    </div>
+    </div></details>
   </div>`;
 }
 
@@ -682,11 +683,12 @@ function telaHoje() {
 
   const metaHtml = cardMeta(z);
 
-  // celular: uma coluna na ordem de sempre · computador (≥1100 px): 2 colunas
+  // celular: uma coluna na ordem de sempre · computador: 2 colunas (≥1100 px) ou 3 (≥1500 px), para caber sem rolar
   const bl = { conexao: conexaoHtml, semana: `<div class="semana">${semana}</div>`, relogio: cardRelogio(), hero: heroHtml, forca: cardForca(), analise: fbHtml, checkin: cardCheckin(), garmin: cardGarmin(), meta: metaHtml };
   const modo = modoLayout();
   const col = (cls, ks) => `<div class="col ${cls}">${ks.map((k) => bl[k]).join('')}</div>`;
-  const corpo = modo === 2 ? col('col-a', ['hero', 'forca', 'analise']) + col('col-c', ['relogio', 'meta', 'checkin', 'garmin'])
+  const corpo = modo === 3 ? col('col-a', ['hero', 'forca', 'checkin']) + col('col-b', ['analise']) + col('col-c', ['relogio', 'meta', 'garmin'])
+    : modo === 2 ? col('col-a', ['hero', 'forca', 'analise']) + col('col-c', ['relogio', 'meta', 'checkin', 'garmin'])
     : ['relogio', 'hero', 'forca', 'analise', 'checkin', 'garmin', 'meta'].map((k) => bl[k]).join('');
   return `<header class="topo"><div><h1>Olá${S.perfil.nome ? ', ' + esc(S.perfil.nome.split(' ')[0]) : ''} 👋</h1><div class="sub">${dataCurta(h)}</div></div>${modo > 1 ? `<div class="topo-dir">${conexaoHtml}</div>` : ''}</header>
   <main class="tela-hoje modo-${modo}">
@@ -1349,7 +1351,8 @@ function sheetProva(avulso = false) {
 const prato = criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comCarga, abrirSheet, fecharSheet, render, salvarPerfil, $sheet });
 
 // ---------- layout por largura de tela ----------
-const modoLayout = () => (innerWidth >= 1100 ? 2 : 1); // computador: sempre 2 colunas (preferida à de 3)
+const modoLayout = () => (innerWidth >= 1500 ? 3 : innerWidth >= 1100 ? 2 : 1); // monitor largo: 3 colunas, para evitar a rolagem
+document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('garmin-mais')) S.garminAberto = e.target.open; }, true); // fica como a pessoa deixou
 let modoAtual = modoLayout();
 addEventListener('resize', () => {
   const m = modoLayout();

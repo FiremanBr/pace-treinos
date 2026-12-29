@@ -30,6 +30,12 @@ with sync_playwright() as p:
             assert y(0, 'agora') < y(0, 'antes') and y(1, 'agora') < y(1, 'antes')
         pg.add_style_tag(content='.nav { display: none !important } .topo { position: static !important }'); c.screenshot(path=f'{OUT}/an-{n}.png')
         c.locator('[data-atividade]').click(); pg.wait_for_timeout(500); assert pg.locator('#sheet .an-m').count() == 1 and pg.evaluate("(() => { const e = document.querySelector('#sheet .painel'); return e.scrollWidth <= e.clientWidth + 1; })()"); pg.screenshot(path=f'{OUT}/an-det-{n}.png')
+    # tela Hoje: 3 colunas no monitor largo, com os envios de print recolhidos; 2 no menor; 1 no celular
+    for w, n in ((1920, 3), (1440, 2), (390, 0)):
+        ctx = b.new_context(viewport={'width': w, 'height': 950}); ctx.route('https://cdn.jsdelivr.net/**', lambda r: r.fulfill(status=200, content_type='application/javascript', body=STUB)); ctx.route('**/functions/v1/**', lambda r: r.fulfill(status=200, content_type='application/json', body='{"ok":true,"ativo":true,"admin":false,"alunos":[]}'))
+        pg = ctx.new_page(); pg.on('pageerror', lambda e: erros.append(str(e))); pg.clock.set_fixed_time(agora); pg.add_init_script('window.__DB = ' + json.dumps(base)); pg.goto('http://localhost:8778/'); pg.wait_for_timeout(900)
+        assert pg.locator('.tela-hoje .col').count() == n and pg.evaluate('document.documentElement.scrollWidth <= innerWidth'); assert pg.locator('[data-print="foco"]').locator('xpath=..').is_visible() == (n != 3)
+        if n == 3: pg.click('.garmin-mais summary'); assert pg.locator('[data-acao="carga"]').is_visible()
     b.close()
 srv.terminate(); assert not erros, erros
 print('OK: análise da corrida na tela')

@@ -220,6 +220,9 @@ body.sheet-aberto { overflow: hidden; }
 .rl-regras p { margin: 4px 0 0; }
 
 /* ---------- computador: tela cheia ---------- */
+.tela-hoje:not(.modo-3) .garmin-mais > summary { display: none; }
+@media (min-width: 1800px) { .modo-3 .zonas { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 2000px) { .modo-3 .analise.n2, .modo-3 .analise.n3 { grid-template-columns: 1fr 1fr; } .modo-3 .analise.n3 .prox { grid-column: 1 / -1; } }
 .dia-tit { display: none; }
 .col { display: grid; gap: 14px; align-content: start; min-width: 0; }
 @media (min-width: 1100px) {
@@ -231,6 +234,9 @@ body.sheet-aberto { overflow: hidden; }
   .card { padding: 20px 22px; transition: transform .18s ease, box-shadow .18s ease; }
   .card:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(20,24,33,.12); }
   .tela-hoje.modo-2 { grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr); }
+  .tela-hoje.modo-3 { max-width: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; } .modo-3 .col { gap: 14px; } .modo-3 .card { padding: 14px 20px; }
+  .tela-hoje.modo-3 { padding-bottom: 14px; } .topo:has(+ .modo-3) { padding: 12px 36px 8px; } .modo-3 .an-g { margin-top: 10px; } .modo-3 .an-g svg { max-width: 540px; margin: 0 auto; }
+  .modo-3 .hero .grande { margin: 4px 0; } .tela-hoje .dia .dia-fz { grid-row: 1; grid-column: 3; }
   .tela-hoje > .semana { grid-column: 1 / -1; gap: 10px; }
   .tela-hoje .dia { padding: 12px 10px 12px; text-align: left; display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; font-size: 12px; border-left: 4px solid var(--c, transparent); }
   .tela-hoje .dia b { font-size: 20px; grid-row: 1; grid-column: 2; }
@@ -241,6 +247,7 @@ body.sheet-aberto { overflow: hidden; }
   .tela-hoje.modo-2 .an-m { font-size: 28px; }
   .tela-hoje.modo-2 .analise.n2, .tela-hoje.modo-2 .analise.n3 { grid-template-columns: 1fr 1fr; } .tela-hoje.modo-2 .analise.n3 .prox { grid-column: 1 / -1; }
   .rl-barra { height: 72px; }
+  .modo-3 .garmin-mais { margin-top: 10px; } .modo-3 .garmin-mais summary { cursor: pointer; color: var(--acento2); font-weight: 600; font-size: 13px; padding: 4px 0; }
   /* plano: semanas lado a lado */
   .lista-semanas { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px; align-items: start; }
   .semana-bloco { display: grid; gap: 8px; background: var(--card); border: 1px solid var(--linha); border-radius: var(--raio); padding: 6px 12px 12px; box-shadow: var(--sombra); }
