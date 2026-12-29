@@ -68,14 +68,17 @@ with sync_playwright() as p:
     if pg.locator('.pr-grupo').count(): pg.reload(); pg.wait_for_timeout(900); pg.click('[data-aba="prato"]')
     pg.click('[data-acao="jejum-marcar"]'); pg.wait_for_timeout(300); assert '0h00' in pg.inner_text('#jejum-h')
     pg.add_style_tag(content='.nav, #toast { display: none !important }'); pg.locator('.card:has(.jejum-dias)').screenshot(path=f'{OUT}/p-ctrl.png'); pg.evaluate("document.head.lastElementChild.remove()")
+    # histórico: 4 dias, do mais novo ao mais antigo, abre a refeição e o dia
+    t = pg.inner_text('.o8'); assert pg.locator('.hist section').count() == 4 and t.index('Ontem') < t.index('qua, 6') and '1.850 de 1.919' in t.replace('\n', ' '), t
+    pg.locator('.hist-ref').first.click(); pg.wait_for_timeout(300); assert pg.input_value('[data-pr="0,data"]') == '2027-01-09'; pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
     # fechamento: 995 kcal num dia com 800 de treino é pouco demais; reabrir; dia anterior
     pg.click('[data-acao="dia-fechar"]'); pg.wait_for_timeout(3500); t = pg.inner_text('.painel'); assert 'Comeu pouco demais' in t and 'equivale' not in t and 'Proteína' in t, t; pg.screenshot(path=f'{OUT}/p-fecha.png')
     pg.click('.painel .btn[data-fechar]'); pg.wait_for_timeout(400); assert 'Dia fechado com' in pg.inner_text('.tela-prato'); cabe(pg); pg.click('[data-acao="dia-reabrir"]'); pg.wait_for_timeout(400); assert pg.locator('[data-acao="dia-fechar"]').count() == 1
     pg.click('[aria-label="Dia anterior"]'); pg.wait_for_timeout(200); pg.click('[data-acao="dia-fechar"]'); pg.wait_for_timeout(3500); assert 'Dia no alvo' in pg.inner_text('.painel'); pg.screenshot(path=f'{OUT}/p-fecha2.png'); pg.click('.painel .btn[data-fechar]'); pg.wait_for_timeout(400); pg.click('[aria-label="Dia seguinte"]'); pg.wait_for_timeout(200)
     # editar, atividade, dia anterior, apagar
-    pg.locator('[data-acao="prato-editar"]').first.click(); pg.wait_for_timeout(200); pg.fill('[data-pr-g="0,0"]', '45'); pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(400); assert len(pg.evaluate('window.__DB.corrida_refeicoes')) == 11
+    pg.locator('.o4 [data-acao="prato-editar"]').first.click(); pg.wait_for_timeout(200); pg.fill('[data-pr-g="0,0"]', '45'); pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(400); assert len(pg.evaluate('window.__DB.corrida_refeicoes')) == 11
     pg.click('[data-acao="prato-atividade"]'); pg.fill('[name=min]', '60'); pg.select_option('[name=tipo]', 'bike'); pg.click('#form-ativ button'); pg.wait_for_timeout(400); assert '1.220' in pg.inner_text('.prato-conta')
-    pg.locator('[data-acao="prato-editar"]').first.click(); pg.wait_for_timeout(200); pg.click('.painel [data-acao="prato-apagar"]'); pg.wait_for_timeout(400); assert len(pg.evaluate('window.__DB.corrida_refeicoes')) == 11
+    pg.locator('.o4 [data-acao="prato-editar"]').first.click(); pg.wait_for_timeout(200); pg.click('.painel [data-acao="prato-apagar"]'); pg.wait_for_timeout(400); assert len(pg.evaluate('window.__DB.corrida_refeicoes')) == 11
     pg.click('[aria-label="Dia anterior"]'); pg.wait_for_timeout(200); assert '1.850' in pg.inner_text('.prato-leg') or '950' in pg.inner_text('.prato-leg'); assert 'Jejum' not in pg.inner_text('.tela-prato')
     pg.click('[data-acao="prato-repetir"]'); pg.wait_for_timeout(200); assert pg.input_value('[data-pr="0,data"]') == '2027-01-09'
     db2 = pg.evaluate('window.__DB')

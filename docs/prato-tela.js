@@ -165,6 +165,18 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <p class="pequeno">${s.p >= alvoP * 0.9 ? `<b>Proteína boa:</b> ${n0(s.p)} g de ${n0(alvoP)} g.` : `<b>Proteína abaixo:</b> ${n0(s.p)} g de ${n0(alvoP)} g. Ela ajuda a perder gordura sem perder músculo.`}</p>
       ${forte && ['pouco', 'ok'].includes(f.nivel) && s.resta > 200 ? `<div class="ajuste">${dia() === hoje() ? 'Amanhã' : 'No dia seguinte'} tem treino forte (${esc(seg.titulo)}). Com a comida abaixo do limite, ele pode render menos.</div>` : ''}`;
   }
+  // dias com comida anotada, do mais novo para o mais antigo; o dia aberto na tela já aparece no quadro dele
+  function cardHistorico(ok) {
+    const por = {};
+    for (const r of refs()) if (REFS.includes(r.refeicao) && r.data !== dia()) (por[r.data] ||= []).push(r);
+    const dias = Object.keys(por).sort().reverse(), n = S.pratoHist || 7;
+    if (!dias.length) return '';
+    return `<div class="card"><h2>Histórico</h2><div class="hist">${dias.slice(0, n).map((d) => {
+      const kcal = somar(por[d].flatMap((r) => r.itens)).kcal, lim = ok ? saldo(d).limite : null;
+      return `<section><button class="hist-dia" data-acao="prato-dia" data-dia-prato="${d}"><b>${d === hoje() ? 'Hoje' : d === somarDias(hoje(), -1) ? 'Ontem' : dataCurta(d)}</b><span class="num"><b ${lim && kcal > lim ? 'style="color:var(--erro)"' : ''}>${n0(kcal)}</b>${lim ? ` de ${n0(lim)}` : ''} kcal</span></button>
+        ${por[d].sort((a, b) => (a.comido_em < b.comido_em ? -1 : 1)).map((r) => `<button class="hist-ref" data-acao="prato-editar" data-id="${r.id}"><span class="num">${horaDe(r.comido_em)}</span><span><b>${REFEICOES[r.refeicao]}</b> ${esc(r.itens.map((x) => x.nome).join(', '))}</span><b class="num">${n0(somar(r.itens).kcal)}</b></button>`).join('')}</section>`; }).join('')}</div>
+      ${dias.length > n ? '<button class="btn cheio" style="margin-top:12px" data-acao="hist-mais">Ver mais dias</button>' : ''}<p class="pequeno muted" style="margin:10px 0 0">Toque na refeição para corrigir ou no dia para abrir. Aparecem aqui os últimos 35 dias.</p></div>`;
+  }
   function cardFechar(s) {
     const h = dia() === hoje();
     if (!fechados()[dia()]) return s.refeicoes ? `<div class="card"><h2>Fechamento do dia</h2><p class="muted" style="margin:0 0 12px">${h ? 'Não vai comer mais nada hoje?' : 'Já anotou tudo deste dia?'} Feche o dia e veja como foi.</p><button class="btn prim cheio" data-acao="dia-fechar">Fechar o dia</button></div>` : '';
@@ -198,8 +210,9 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
         <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${h ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
     <main class="tela-prato${h ? '' : ' dois'}">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
       <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(5, ok ? cardFechar(s) : '')}</div>
-      <div class="pc-col">${bloco(2, cardRegistro())}${bloco(4, cardDia(s))}</div>
-      ${h ? `<div class="pc-col">${bloco(6, ok ? cardProjecao(s) : '')}</div><div class="pc-col larga">${bloco(3, cardJejum())}${bloco(7, cardControleJejum())}</div>` : ''}
+      <div class="pc-col">${bloco(2, cardRegistro())}${bloco(8, cardHistorico(ok))}</div>
+      <div class="pc-col">${bloco(4, cardDia(s))}${bloco(6, ok && h ? cardProjecao(s) : '')}</div>
+      ${h ? `<div class="pc-col larga">${bloco(3, cardJejum())}${bloco(7, cardControleJejum())}</div>` : ''}
       <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Por enquanto, só você vê esta aba.</p></main>`;
   }
 
@@ -351,6 +364,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       if (!confirm('Apagar este registro?')) return true;
       comCarga(el, async () => { await gravar(sb.from('corrida_refeicoes').delete().eq('id', el.dataset.id).eq('user_id', S.sessao.user.id), 'Apagado.'); rev = null; fecharSheet(); }); return true;
     }
+    if (nome === 'hist-mais') { S.pratoHist = (S.pratoHist || 7) + 7; render(); return true; }
     if (nome === 'dia-fechar') {
       const d = dia();
       comCarga(el, async () => {

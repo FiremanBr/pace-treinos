@@ -308,6 +308,9 @@ body.sheet-aberto { overflow: hidden; }
 .jejum-fim { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--ok) 14%, transparent); } .jejum-fim span { color: var(--tx2); } .jejum-fim b { font-size: 20px; }
 .fecha { padding: 14px; border-radius: 12px; margin-bottom: 6px; background: color-mix(in srgb, var(--c) 14%, transparent); border-left: 4px solid var(--c); } .fecha p { margin: 6px 0 0; } .fecha-t { font-size: 20px; }
 .jejum-dias { font-size: 32px; font-weight: 800; letter-spacing: -.02em; } .mes-barra small { grid-column: 2 / -1; margin-top: -6px; color: var(--tx2); font-size: 12px; }
+.hist { display: grid; gap: 14px; } .hist button { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hist-dia { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 0 0 6px; border-bottom: 1px solid var(--linha) !important; } .hist-dia span { font-size: 13px; color: var(--tx2); } .hist-dia span b { color: var(--tx); }
+.hist-ref { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 8px; padding: 8px 0; min-height: 40px; } .hist .hist-ref { font-size: 14px; } .hist-ref span { color: var(--tx2); } .hist-ref span b { color: var(--tx); }
 .jejum-ed { flex: none; color: var(--acento2); font-size: 14px; font-weight: 600; }
 .conta-l { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--linha); } .conta-l > span > b, .conta-l > span > span { display: block; } .conta-l > .num { flex: none; }
 .conta-l.soma > .num { font-size: 20px; } .conta-l.soma { border-bottom-width: 2px; }
@@ -322,14 +325,15 @@ body.sheet-aberto { overflow: hidden; }
 .pr-g { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tx2); } .pr-grupo .pr-g input { padding: 10px 8px; text-align: right; }
 .pr-desc { padding: 12px; margin-top: 10px; border-radius: 12px; background: color-mix(in srgb, var(--alerta) 12%, transparent); } .pr-desc > input { margin-top: 8px; }
 .pr-res { display: grid; gap: 6px; margin-top: 6px; } .pr-res .btn { justify-content: space-between; text-align: left; } .pr-add { margin-top: 10px; }
-.pc-col { display: contents; } .pc-col > div { min-width: 0; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; } .o6 { order: 6; } .o7 { order: 7; } .tela-prato > .ref { order: 9; }
+.pc-col { display: contents; } .pc-col > div { min-width: 0; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; } .o6 { order: 6; } .o7 { order: 7; } .o8 { order: 8; } .tela-prato > .ref { order: 9; }
 @media (min-width: 1100px) {
   .tela-prato { max-width: none; padding: 0 20px 20px; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
-  .tela-prato.dois { max-width: 1080px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  
   .tela-prato > .ref, .tela-prato > .ajuste { grid-column: 1 / -1; margin: 0; }
   .pc-col { display: grid; gap: 14px; align-content: start; min-width: 0; } .pc-col.larga { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
   .tela-prato .card { padding: 16px; margin: 0; } .tela-prato .card h2 { margin-bottom: 8px; }
   .prato-svg { max-width: 230px; } .tela-prato .mes-barras { gap: 4px; } .tela-prato .mes-sub { margin: 12px 0 4px; } .tela-prato .prato-bar { min-height: 24px; }
   .tela-prato .mes-barra { grid-template-columns: 52px 1fr 44px; } .tela-prato .prato-botoes .btn { padding-left: 6px; padding-right: 6px; font-size: 14px; } .jejum-meta { width: 116px; }
 }
+@media (min-width: 1100px) and (max-width: 1339px) { .tela-prato .hist { max-height: 420px; overflow-y: auto; } }
 @media (min-width: 1340px) { .tela-prato:not(.dois) { grid-template-columns: repeat(4, minmax(0, 1fr)); } .pc-col.larga { grid-column: auto; grid-template-columns: minmax(0, 1fr); } }
