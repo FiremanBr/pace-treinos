@@ -39,6 +39,7 @@ with sync_playwright() as p:
     assert novas[1]['comido_em'] == '2027-01-10T15:30:00.000Z', novas[1]
     assert 'xablau' in pg.evaluate('window.__DB.corrida_perfil[0].prato.apelidos')
     com = sum(r['kcal'] for r in novas); t = pg.inner_text('.tela-prato'); assert f'{2719 - com:,}'.replace(',', '.') in t, (com, t)
+    assert f'{com} kcal' in pg.inner_text('.prato-comido') and '2.719' in pg.inner_text('.prato-comido'), pg.inner_text('.prato-comido')
     assert '0h30' in pg.inner_text('#jejum-h'); assert pg.input_value('#prato-texto') == ''
     pg.select_option('#jejum-meta', '16'); pg.wait_for_timeout(400); t = pg.inner_text('.tela-prato'); assert 'Completa 16h às 04:30' in t and 'Amanhã tem treino forte' in t and 'o dia fecha perto de' in t, t
     cabe(pg); pg.screenshot(path=f'{OUT}/p-tela.png', full_page=True)
@@ -47,11 +48,11 @@ with sync_playwright() as p:
     nm = lambda: sorted(((r['texto'], r['comido_em']) for r in pg.evaluate('window.__DB.corrida_refeicoes') if r['refeicao'] == 'marca'), key=lambda x: x[1])
     pg.click('[data-acao="jejum-marcar"]'); assert pg.input_value('[name=em_hora]') == '13:00'; pg.wait_for_timeout(500); pg.screenshot(path=f'{OUT}/p-marca.png')
     pg.fill('[name=em_hora]', '13:30'); pg.click('#form-jejum .prim'); pg.wait_for_timeout(300); assert 'ainda não chegou' in pg.inner_text('#toast') and not nm()
-    pg.fill('[name=em_hora]', '12:50'); pg.fill('[name=ini_hora]', '12:55'); pg.click('#form-jejum .prim'); pg.wait_for_timeout(300); assert 'antes do término' in pg.inner_text('#toast') and not nm()
+    pg.fill('[name=em_hora]', '12:50'); pg.fill('[name=ini_hora]', '12:55'); pg.click('#form-jejum .prim'); pg.wait_for_timeout(300); assert 'antes do início deste' in pg.inner_text('#toast') and not nm()
     pg.fill('[name=ini_hora]', '12:35'); pg.click('#form-jejum .prim'); pg.wait_for_timeout(400); assert [x[1][11:16] for x in nm()] == ['15:35', '15:50'] and '0h10' in pg.inner_text('#jejum-h'), nm()
     pg.screenshot(path=f'{OUT}/p-jejum.png', full_page=True); cabe(pg)
     pg.locator('[data-acao="jejum-editar"]').first.click(); pg.fill('[name=em_hora]', '12:40'); pg.click('#form-jejum .prim'); pg.wait_for_timeout(400); assert '0h20' in pg.inner_text('#jejum-h') and len(nm()) == 2
-    pg.locator('#jejum-t ~ .lista [data-acao="jejum-editar"]').click(); pg.click('.painel [data-acao="jejum-apagar"]'); pg.wait_for_timeout(400); assert 'Comendo desde hoje, 12:35' in pg.inner_text('#jejum-t') and len(nm()) == 1
+    pg.locator('#jejum-t ~ .lista [data-acao="jejum-editar"]').click(); pg.click('.painel [data-acao="jejum-apagar"]'); pg.wait_for_timeout(400); assert 'Jejum terminado hoje, 12:35' in pg.inner_text('#jejum-t') and len(nm()) == 1
     pg.locator('#jejum-t ~ .lista [data-acao="jejum-editar"]').click(); pg.click('.painel [data-acao="jejum-apagar"]'); pg.wait_for_timeout(400); assert '0h30' in pg.inner_text('#jejum-h') and not nm()
     # cancelar o jejum que veio do almoço: a refeição fica; dá para desfazer e para começar outro
     n = len(pg.evaluate('window.__DB.corrida_refeicoes')); pg.click('[data-acao="jejum-cancelar"]'); pg.wait_for_timeout(400); assert 'Nenhum jejum em andamento' in pg.inner_text('#jejum-t') and len(pg.evaluate('window.__DB.corrida_refeicoes')) == n

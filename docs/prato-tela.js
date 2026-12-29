@@ -40,6 +40,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <circle cx="150" cy="130" r="${R}" fill="none" stroke="var(--linha)" stroke-width="16"/>${arcos}${marcaLim}
       <circle cx="150" cy="130" r="88" fill="var(--bg2)"/><circle cx="150" cy="130" r="74" fill="var(--card)" stroke="var(--linha)"/>
       <text x="150" y="108" class="ps">${passou ? 'passou' : dia() === hoje() ? 'ainda pode' : 'sobraram'}</text><text x="150" y="146" class="pn" ${passou ? 'fill="var(--erro)"' : 'fill="var(--tx)"'}>${n0(Math.abs(s.resta))}</text><text x="150" y="168" class="ps">kcal</text></svg>
+      <div class="prato-comido"><span>${dia() === hoje() ? 'Você já comeu' : 'Você comeu'}</span><b class="num">${n0(s.comido)} kcal</b><span>do limite de ${n0(s.limite)} kcal</span></div>
       ${partes.length ? `<div class="prato-leg">${partes.map(({ k, v }) => `<span><i style="background:${COR[k]}"></i>${REFEICOES[k]} <b class="num">${n0(v)}</b></span>`).join('')}</div>` : ''}`;
   }
   const treinoPrevisto = (d) => (S.treinos || []).find((t) => t.data === d && ['planejado', 'enviado'].includes(t.status) && t.distancia_m);
@@ -74,17 +75,19 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       ${rep.length ? `<div class="pequeno muted" style="margin:14px 0 6px">Repetir</div><div class="prato-rep">${rep.map(([id, k]) => `<button class="btn peq" data-acao="prato-repetir" data-id="${id}">${esc(k)}</button>`).join('')}</div>` : ''}</div>`;
   }
   const quandoFoi = (d) => `${diaDe(d) === hoje() ? 'hoje' : diaDe(d) === somarDias(hoje(), -1) ? 'ontem' : dataCurta(diaDe(d))}, ${horaDe(d)}`;
-  const nomeReg = (r) => (r.refeicao === 'marca' ? r.texto || 'Horário marcado' : REFEICOES[r.refeicao]);
+  // no banco a marcação guarda o fim/início da refeição; na tela, o início/término do jejum
+  const nomeMarca = (t) => (t === FIM ? 'Início do jejum' : t === INICIO ? 'Término do jejum' : t || 'Horário marcado');
+  const nomeReg = (r) => (r.refeicao === 'marca' ? 'marcado por você' : REFEICOES[r.refeicao]);
   const linhaReg = (rot, r) => `<button class="item prato-item" data-acao="${r.refeicao === 'marca' ? 'jejum-editar' : 'prato-editar'}" data-id="${r.id}"><span class="corpo"><b>${rot}: ${quandoFoi(r.comido_em)}</b><span class="pequeno muted">${esc(nomeReg(r))}</span></span><span class="jejum-ed">Editar</span></button>`;
   const camposHora = (n, rot, d) => `<div class="pequeno muted" style="margin-top:4px">${rot}</div><div class="grade2"><label class="campo">Dia<input type="date" name="${n}_dia" value="${d ? diaDe(d) : hoje()}" min="${somarDias(hoje(), -34)}" max="${hoje()}" required></label><label class="campo">Hora<input type="time" name="${n}_hora" value="${d ? horaDe(d) : ''}"></label></div>`;
   // marcar com o horário de agora ou outro; editar ou apagar uma marcação
   function sheetMarca(tipo, r) {
     const comendo = textoJejum().comendo, agora = new Date();
-    abrirSheet(`<h3 style="font-size:22px;margin:0">${r ? 'Editar horário' : tipo === FIM ? 'Terminei de comer' : 'Comecei a comer'}</h3><p class="muted pequeno" style="margin:4px 0 12px">${r ? 'Corrija o dia, a hora ou o tipo da marcação.' : 'Já está com a hora de agora. Se foi mais cedo, é só mudar.'}</p>
+    abrirSheet(`<h3 style="font-size:22px;margin:0">${r ? 'Editar horário' : tipo === FIM ? 'Iniciar jejum' : 'Terminar jejum'}</h3><p class="muted pequeno" style="margin:4px 0 12px">${r ? 'Corrija o dia, a hora ou o tipo da marcação.' : `${tipo === FIM ? 'O jejum começa quando você termina de comer.' : 'O jejum termina quando você volta a comer.'} Já está com a hora de agora; se foi mais cedo, é só mudar.`}</p>
       <form class="form" id="form-jejum" data-id="${r?.id || ''}" data-tipo="${tipo}">
-      ${r ? `<label class="campo">O que foi<select name="tipo">${[[INICIO, 'Comecei a comer (encerra o jejum)'], [FIM, 'Terminei de comer (inicia o jejum)']].map(([v, t]) => `<option value="${v}" ${v === r.texto ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
-      ${!r && tipo === FIM && !comendo ? camposHora('ini', 'Comecei a comer (opcional)', null) : ''}
-      ${camposHora('em', r ? 'Horário' : tipo === FIM ? 'Terminei de comer' : 'Comecei a comer', r ? r.comido_em : agora)}
+      ${r ? `<label class="campo">O que foi<select name="tipo">${[[FIM, 'Início do jejum'], [INICIO, 'Término do jejum']].map(([v, t]) => `<option value="${v}" ${v === r.texto ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
+      ${!r && tipo === FIM && !comendo ? camposHora('ini', 'Término do jejum anterior (opcional)', null) : ''}
+      ${camposHora('em', r ? 'Horário' : tipo === FIM ? 'Início do jejum' : 'Término do jejum', r ? r.comido_em : agora)}
       <button class="btn prim">Salvar</button>
       ${r ? `<button type="button" class="btn perigo" data-acao="jejum-apagar" data-id="${r.id}">Apagar marcação</button>` : '<button type="button" class="btn" data-acao="jejum-fechar">Cancelar</button>'}</form>`);
   }
@@ -101,8 +104,8 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       if (id) await gravar(sb.from('corrida_refeicoes').update(linha(em, f.tipo.value)).eq('id', id).eq('user_id', uid), 'Horário corrigido.');
       else {
         const l = [linha(em, f.dataset.tipo)];
-        if (f.ini_hora?.value) { const ini = ler('ini'); if (Date.parse(ini) >= Date.parse(em)) throw new Error('O início precisa ser antes do término.'); l.unshift(linha(ini, INICIO)); }
-        await gravar(sb.from('corrida_refeicoes').insert(l.map((x) => ({ ...x, user_id: uid, refeicao: 'marca', itens: [], kcal: 0 }))), `${f.dataset.tipo}: ${quandoFoi(em)}.`);
+        if (f.ini_hora?.value) { const ini = ler('ini'); if (Date.parse(ini) >= Date.parse(em)) throw new Error('O término do jejum anterior precisa ser antes do início deste.'); l.unshift(linha(ini, INICIO)); }
+        await gravar(sb.from('corrida_refeicoes').insert(l.map((x) => ({ ...x, user_id: uid, refeicao: 'marca', itens: [], kcal: 0 }))), `${nomeMarca(f.dataset.tipo)}: ${quandoFoi(em)}.`);
       }
       fecharSheet();
       const u = jejumAtual(refs(), new Date(), 0, cancelados());
@@ -115,10 +118,10 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   const salvarCancelados = (l, msg) => salvarPerfil({ prato: { ...cfg(), jejumCancelados: l.filter((c) => diaDe(c) >= somarDias(hoje(), -35)) } }, msg);
   function textoJejum() {
     const meta = cfg().jejum ?? 0, j = jejumAtual(refs(), new Date(), meta, cancelados());
-    if (!j) return { h: '—', t: 'Registre uma refeição ou marque agora o fim dela para começar a contar.', pc: 0 };
+    if (!j) return { h: '—', t: 'Registre uma refeição ou toque em “Iniciar jejum” para começar a contar.', pc: 0 };
     const quando = quandoFoi(j.desde);
-    if (j.comendo) return { h: '—', t: `Comendo desde ${quando}. Quando acabar, toque em “Terminei de comer”. Se esquecer, depois de 2 horas o jejum conta a partir deste horário.`, pc: 0, reg: j.reg, comendo: true };
-    if (j.cancelado) return { h: '—', t: 'Nenhum jejum em andamento: você cancelou o último. Para começar outro, toque em “Terminei de comer”.', pc: 0, cancelado: true };
+    if (j.comendo) return { h: '—', t: `Jejum terminado ${quando}. Quando acabar de comer, toque em “Iniciar jejum”. Se esquecer, depois de 2 horas um novo jejum conta a partir deste horário.`, pc: 0, reg: j.reg, comendo: true };
+    if (j.cancelado) return { h: '—', t: 'Nenhum jejum em andamento: você cancelou o último. Para começar outro, toque em “Iniciar jejum”.', pc: 0, cancelado: true };
     if (j.semRegistro) return { h: '—', t: `O último registro foi ${quando}. Anote o que comeu depois para a conta valer.`, pc: 0, reg: j.reg };
     return { h: textoHoras(j.horas), t: `Sem comer desde ${quando}.${meta ? (j.falta > 0 ? ` Completa ${meta}h às ${horaDe(j.fim)} (faltam ${textoHoras(j.falta)}).` : ` Meta de ${meta}h cumprida às ${horaDe(j.fim)}.`) : ''}`, pc: meta ? Math.min(100, j.horas / meta * 100) : 0, reg: j.reg, ok: meta && !j.falta };
   }
@@ -128,8 +131,8 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     return `<div class="card"><h2>Jejum</h2><div class="linha entre"><div class="jejum-num num" id="jejum-h" ${j.ok ? 'style="color:var(--ok)"' : ''}>${j.h}</div>
         <label class="campo jejum-meta">Meta<select id="jejum-meta">${METAS_JEJUM.map((m) => `<option value="${m}" ${m === meta ? 'selected' : ''}>${m ? `${m} horas` : 'Sem meta'}</option>`).join('')}</select></label></div>
       ${meta ? `<div class="jejum-barra"><i id="jejum-b" style="width:${j.pc}%"></i></div>` : ''}<p class="pequeno muted" id="jejum-t" style="margin:8px 0 0">${j.t}</p>
-      <div class="prato-botoes"><button class="btn" data-acao="jejum-marcar" data-txt="${FIM}">Terminei de comer</button><button class="btn" data-acao="jejum-marcar" data-txt="${INICIO}">Comecei a comer</button></div>
-      ${j.reg ? `<div class="lista" style="margin-top:10px">${linhaReg(j.comendo ? 'Comecei a comer' : 'Início do jejum', j.reg)}</div>${j.comendo ? '' : '<button class="btn cheio perigo" style="margin-top:8px" data-acao="jejum-cancelar">Cancelar jejum</button>'}` : ''}
+      <div class="prato-botoes"><button class="btn" data-acao="jejum-marcar" data-txt="${FIM}">Iniciar jejum</button><button class="btn" data-acao="jejum-marcar" data-txt="${INICIO}">Terminar jejum</button></div>
+      ${j.reg ? `<div class="lista" style="margin-top:10px">${linhaReg(j.comendo ? 'Término do jejum' : 'Início do jejum', j.reg)}</div>${j.comendo ? '' : '<button class="btn cheio perigo" style="margin-top:8px" data-acao="jejum-cancelar">Cancelar jejum</button>'}` : ''}
       ${j.cancelado ? '<button class="btn cheio" style="margin-top:8px" data-acao="jejum-retomar">Desfazer cancelamento</button>' : ''}
       ${com.length ? `<h4 class="mes-sub">Últimos 7 dias${com.length > 1 ? ` · média ${textoHoras(com.reduce((s, x) => s + x.horas, 0) / com.length)}` : ''}</h4><div class="mes-barras">${h.map((x) => `<button class="mes-barra prato-bar" data-acao="jejum-dia" data-dia-jejum="${x.dia}" ${x.horas ? '' : 'disabled'}><span>${dataCurta(x.dia).replace(/ \w+$/, '')}</span><div><i style="width:${(x.horas || 0) / topo * 100}%;${meta && x.horas >= meta ? 'background:var(--ok)' : ''}"></i></div><b class="num">${x.horas ? textoHoras(x.horas) : '—'}</b></button>`).join('')}</div><p class="pequeno muted" style="margin:6px 0 0">Toque em um dia para corrigir o início ou o término.</p>` : ''}
       ${meta >= 14 && forte ? `<div class="ajuste">${forte[0] === hoje() ? 'Hoje' : 'Amanhã'} tem treino forte (${esc(forte[1].titulo)}). Nesses dias, vale encurtar o jejum e comer antes ou logo depois.</div>` : ''}
@@ -138,7 +141,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   function cardDia(s) {
     const l = refs().filter((r) => r.data === dia() && r.refeicao !== 'treino').sort((a, b) => a.comido_em < b.comido_em ? -1 : 1);
     return `<div class="card"><h2>${dia() === hoje() ? 'Hoje' : dataCurta(dia())}</h2><div class="lista">
-      ${l.map((r) => { const m = r.refeicao === 'marca', t = somar(r.itens); return `<button class="item prato-item" data-acao="${m ? 'jejum-editar' : 'prato-editar'}" data-id="${r.id}"><span class="num prato-hora">${horaDe(r.comido_em)}</span><span class="corpo"><b>${m ? esc(r.texto || 'Horário marcado') : REFEICOES[r.refeicao]}</b><span class="pequeno muted">${m ? 'toque para editar ou apagar' : esc(r.itens.map((x) => x.nome).join(', '))}</span></span>${m ? '' : `<b class="num">${n0(t.kcal)}</b>`}</button>`; }).join('')}
+      ${l.map((r) => { const m = r.refeicao === 'marca', t = somar(r.itens); return `<button class="item prato-item" data-acao="${m ? 'jejum-editar' : 'prato-editar'}" data-id="${r.id}"><span class="num prato-hora">${horaDe(r.comido_em)}</span><span class="corpo"><b>${m ? esc(nomeMarca(r.texto)) : REFEICOES[r.refeicao]}</b><span class="pequeno muted">${m ? 'toque para editar ou apagar' : esc(r.itens.map((x) => x.nome).join(', '))}</span></span>${m ? '' : `<b class="num">${n0(t.kcal)}</b>`}</button>`; }).join('')}
       ${(s?.treinos || []).map((t) => `<div class="item prato-item"><span class="prato-hora">🏃</span><span class="corpo"><b>${esc(t.nome)}</b><span class="pequeno muted">${t.fonte === 'relógio' ? 'calorias do relógio' : t.fonte}</span></span><b class="num" style="color:var(--ok)">+${n0(t.kcal)}</b>${t.id ? `<button class="btn peq" data-acao="prato-apagar" data-id="${t.id}" aria-label="Apagar atividade">✕</button>` : ''}</div>`).join('')}
       ${!l.length && !s?.treinos.length ? '<div class="vazio">Nada anotado neste dia.</div>' : ''}</div>
       ${s ? '<div class="acoes"><button class="btn peq" data-acao="prato-atividade">+ Outra atividade física</button></div>' : ''}</div>`;

@@ -288,6 +288,7 @@ body.sheet-aberto { overflow: hidden; }
 @media (max-width: 899px) { .nav.cinco { grid-template-columns: repeat(5, 1fr); } }
 .prato-svg { display: block; width: 100%; max-width: 340px; margin: 0 auto; }
 .prato-svg text { text-anchor: middle; } .prato-svg .pn { font-size: 40px; font-weight: 800; letter-spacing: -.02em; } .prato-svg .ps { font-size: 14px; fill: var(--tx2); }
+.prato-comido { text-align: center; margin: 2px 0 10px; } .prato-comido span { display: block; font-size: 14px; color: var(--tx2); } .prato-comido b { font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
 .prato-leg { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 13px; color: var(--tx2); }
 .prato-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 .prato-leg b { color: var(--tx); }
