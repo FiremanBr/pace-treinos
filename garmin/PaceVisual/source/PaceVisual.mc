@@ -144,12 +144,9 @@ class PaceVisualView extends PaceAlvoView {
         return s;
     }
 
-    // mínimo e máximo do alvo: branco sobre preto nos cantos do painel, para não se misturar com o número do meio
-    function limite(dc as Graphics.Dc, x0, x, s) as Void {
-        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x0, 81, 58, 27);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, 95, dc.getTextWidthInPixels(s, mFonteLimG) <= 50 ? mFonteLimG : mFonteLim, s, CENTRO);
+    // mínimo e máximo do alvo, perto da borda para não encostar no número do meio
+    function limite(dc as Graphics.Dc, x, s) as Void {
+        dc.drawText(x, 94, dc.getTextWidthInPixels(s, mFonteLimG) <= 50 ? mFonteLimG : mFonteLim, s, CENTRO);
     }
 
     // retângulo no sentido do raio, do raio r0 ao r1, com meia largura l
@@ -199,6 +196,8 @@ class PaceVisualView extends PaceAlvoView {
         dc.setColor(fundo, Graphics.COLOR_TRANSPARENT);
         dc.fillCircle(cx, cy, 107);
         dc.clearClip();
+        // embaixo do arco a cor vai até a borda da tela: é onde ficam o mínimo e o máximo
+        dc.fillRectangle(0, 70, w, 37);
         dc.setColor(letra, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, 40, mFonteAcao, acao(dc, sit), CENTRO);
         var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
@@ -210,8 +209,8 @@ class PaceVisualView extends PaceAlvoView {
             dc.drawText(xv + lv / 2 + 2, 61, mFonteLim, "BPM", Graphics.TEXT_JUSTIFY_LEFT);
         }
         if (lim != null) {
-            limite(dc, 0, 32, rotuloLimite(lim[0]));
-            limite(dc, 182, 208, rotuloLimite(lim[1]));
+            limite(dc, 30, rotuloLimite(lim[0]));
+            limite(dc, 210, rotuloLimite(lim[1]));
         }
 
         // ---- 2. arco do alvo ----

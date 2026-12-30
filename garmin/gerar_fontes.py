@@ -4,7 +4,7 @@ import sys, os
 from PIL import Image, ImageDraw, ImageFont
 CONDENSADA,PRETA=sys.argv[1:3]; CPRETA=sys.argv[3] if len(sys.argv)>3 else CONDENSADA; SO=sys.argv[4].split(',') if len(sys.argv)>4 else None; RAIZ=os.path.dirname(os.path.abspath(__file__))
 LETRAS='ABCDEFGHIJKLMNOPQRSTUVWXYZÁÉÓÇÃÕbikmnps0123456789:/.–·- '
-for nome,px,cs,FONTE in (('numpace',58,'0123456789:-',PRETA),('numdist',45,'0123456789.:-',CONDENSADA),('numfc',56,'0123456789.:-',CONDENSADA),('nummed',34,'0123456789:-',CONDENSADA),('numpe',25,'0123456789.:/-',CONDENSADA),('txtvis',22,LETRAS,CONDENSADA),('numhero',65,'0123456789:-',CPRETA),('txtacao',20,'ABCDEFGILMNOPRSTUVs0123456789 ',CONDENSADA),('numlim',17,'0123456789:BPM',CONDENSADA),('numlimg',26,'0123456789:',CPRETA),('numfcv',53,'0123456789-',CONDENSADA)):
+for nome,px,cs,FONTE in (('numpace',58,'0123456789:-',PRETA),('numdist',45,'0123456789.:-',CONDENSADA),('numfc',56,'0123456789.:-',CONDENSADA),('nummed',34,'0123456789:-',CONDENSADA),('numpe',25,'0123456789.:/-',CONDENSADA),('txtvis',22,LETRAS,CONDENSADA),('numhero',65,'0123456789:-',CPRETA),('txtacao',20,'ABCDEFGILMNOPRSTUVs0123456789 ',CONDENSADA),('numlim',17,'0123456789:BPM',CONDENSADA),('numlimg',25,'0123456789:',CPRETA),('numfcv',53,'0123456789-',CONDENSADA)):
     if SO and nome not in SO: continue
     OUT=f"{RAIZ}/{'PaceVisual' if nome in('txtvis','numhero','txtacao','numlim','numlimg','numfcv') else 'PaceAlvo'}/resources/fonts"
     f=ImageFont.truetype(FONTE,px)

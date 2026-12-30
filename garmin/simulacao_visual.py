@@ -41,7 +41,7 @@ def tela(p):
     fc=p.get('modo')=='fc'; lim=p.get('lim'); v=p.get('v'); sit=situacao(v,*lim,fc) if lim and v else None
     fundo={0:VVD,1:VVM,-1:VAZ,None:CZESC}[sit]; le=PRETO if sit in(0,-1) else BRANCO
     def formas(dd):
-        dd.rectangle([0,0,960,108*X-1],fill=PRETO); dd.pieslice([(120-107)*X,(120-107)*X,(120+107)*X,(120+107)*X],180,360,fill=fundo); dd.rectangle([0,107*X,960,120*X],fill=PRETO)
+        dd.rectangle([0,0,960,108*X-1],fill=PRETO); dd.pieslice([(120-107)*X,(120-107)*X,(120+107)*X,(120+107)*X],180,360,fill=fundo); dd.rectangle([0,107*X,960,120*X],fill=PRETO); dd.rectangle([0,70*X,960,107*X-1],fill=fundo)
         for i,(a0,a1,c) in enumerate(((111,150,VAZ),(70,110,VVD),(30,69,VVM))):
             at=sit==i-1; arco(dd,114 if at else 116,11 if at else 6,a0,a1,c if lim else CINZA)
         if lim and sit is not None:
@@ -61,7 +61,7 @@ def tela(p):
     xv=110 if fc else 120; lv=F['HERO'].larg(val); t(120,40,ac,'ACAO',le); t(xv,77,val,'HERO' if lv<=140 else 'DIST',le)
     if fc: t(xv+lv//2+2,61,'BPM','LIM',le,'l',False)
     if lim:
-        for x0,x,q in((0,32,lim[0]),(182,208,lim[1])): q=str(q) if fc else fmt(q); d.rectangle((x0,81,x0+57,107),fill=PRETO); t(x,95,q,'LIMG' if F['LIMG'].larg(q)<=50 else 'LIM',BRANCO)
+        for x,q in((30,lim[0]),(210,lim[1])): q=str(q) if fc else fmt(q); t(x,94,q,'LIMG' if F['LIMG'].larg(q)<=50 else 'LIM',le)
     d.rectangle((0,108,239,130),fill=PRETO); t(120,107,p['etapa'],'TXT',BRANCO,v=False)
     d.rectangle((119,131,120,187),fill=CINZA)
     xt(69,141,p.get('rot','FALTAM · ')+p['uni']); t(69,165,p['falta'],'DIST',PRETO)
