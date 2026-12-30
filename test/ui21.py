@@ -35,5 +35,11 @@ with sync_playwright() as p:
         o.locator('.faixa-l').nth(1).click(); pg.wait_for_timeout(300); assert pg.input_value('[data-pr-k="0,0"]') == '272', 'abre o lançamento certo'
         pg.click('.painel [data-acao="prato-apagar"]'); pg.wait_for_timeout(500); assert o.locator('.faixa-l').count() == 0 and '131' in o.inner_text() and '272' not in o.inner_text()
         pg.fill('#prato-texto', 'no lanche comi 2 ovos'); pg.click('[data-acao="prato-ler"]'); pg.wait_for_timeout(300); pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(500); assert o.locator('.faixa-l').count() == 2 and o.locator('.prato-item').count() == 2, o.inner_text()
+    I = lambda i, n, g, k, p, c, f: {'id': i, 'nome': n, 'g': g, 'kcal': k, 'p': p, 'c': c, 'gord': f}
+    real = [{**L('a', '13:05', 'almoco', '', 0), 'itens': [I('488', 'Ovo cozido', 90, 131, 12, .5, 8.6), I('3', 'Arroz branco', 90, 115, 2.3, 25.3, .2), I('561', 'Feijão', 120, 91, 5.8, 16.3, .6), I('410', 'Peito de frango grelhado', 150, 239, 48, 0, 3.8), I('97', 'Beterraba', 80, 26, 1, 5.8, .1)]}, {**L('b', '17:27', 'lanche', '', 0), 'itens': [I('56', 'Pastel de carne', 70, 272, 7.1, 30.7, 14.1), I('488', 'Ovo cozido', 90, 131, 12, .5, 8.6), I('meu', 'Bala', 5, 20, 0, 0, 0)]}]
+    for w, esq in ((390, 'dark'), (1500, 'light')):
+        pg = abre({**base, 'corrida_refeicoes': real}, w, esq, '2027-01-10T20:30:00Z'); t = pg.inner_text('.o1 .prato-macros').replace('\n', ' '); print(t)
+        assert '88 g de 139 g' in t and 'Fibra' in t and 'de 1.000 mg' in t and 'de 8 mg' in t and 'sem contar: Bala' in pg.inner_text('.o1'), t
+        pg.locator('.o1').screenshot(path=f'{OUT}/nu-{w}.png'); pg.click('text=De onde vêm as recomendações'); pg.locator('.o1').screenshot(path=f'{OUT}/nub-{w}.png')
     assert not erros, erros; b.close()
 srv.terminate(); print('OK: refeições em faixas')

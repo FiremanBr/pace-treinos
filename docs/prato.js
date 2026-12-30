@@ -1,5 +1,6 @@
 // Prato: lê o que a pessoa contou (fala ou texto), soma as calorias, calcula o saldo do dia e o jejum.
 // Só contas, sem tela e sem rede. Teste: node test/teste-prato.mjs
+import { MICROS } from './micros.js';
 import { ALIMENTOS, PELO_ID } from './alimentos.js';
 
 export const REFEICOES = { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Lanche', jantar: 'Jantar', ceia: 'Ceia', marca: 'Marcação de horário' };
@@ -385,6 +386,21 @@ export function treinosDoDia(dia, { atividades = [], forca = [], extras = [], pe
   return [...atividades.filter((a) => a.data === dia).map((a) => { const cal = n(a.extras?.calorias); return { nome: a.nome || 'Corrida', kcal: Math.round(cal || n(a.distancia_m) / 1000 * peso), fonte: cal ? 'relógio' : 'estimativa' }; }),
     ...forca.filter((f) => f.data === dia).map(() => ({ nome: 'Força', kcal: Math.round(2.5 * peso * 35 / 60), fonte: 'estimativa' })),
     ...extras.filter((x) => x.data === dia && x.refeicao === 'treino').map((x) => ({ id: x.id, nome: x.texto || 'Atividade', kcal: n(x.kcal), fonte: 'anotado' }))];
+}
+// metas do dia, que somam o limite de calorias: proteína por peso, gordura 25% das calorias (OMS 2023: até 30%; IOM: 20 a 35%), carboidrato com o que resta
+// fibra: OMS 2023; cálcio e ferro: ingestão recomendada do IOM (2011 e 2001)
+export function metasNutri(c, limite, idade) {
+  const p = 1.6 * c.peso, gord = limite * 0.25 / 9, m = c.sexo === 'm', jovem = idade < 19;
+  return { p, gord, c: Math.max(0, (limite - p * 4 - gord * 9) / 4), fib: 25, ca: jovem ? 1300 : idade > 70 || (!m && idade > 50) ? 1200 : 1000, fe: jovem ? (m ? 11 : 15) : m || idade > 50 ? 8 : 18 };
+}
+// pelo id e pelo peso, na hora de mostrar: vale também para o que foi anotado antes. semDado = alimentos que ficaram fora da conta
+export function micros(itens) {
+  const t = { fib: 0, ca: 0, fe: 0 }, semDado = new Set();
+  for (const x of itens) {
+    const m = MICROS[x.id]; if (!m || m.includes(null) || !(x.g > 0)) { if (x.kcal > 0) semDado.add(x.nome); if (!m) continue; }
+    ['fib', 'ca', 'fe'].forEach((k, i) => { t[k] += (m[i] || 0) * (x.g || 0) / 100; });
+  }
+  return { ...t, semDado: [...semDado] };
 }
 const comida = (r) => !['treino', 'marca', 'agua'].includes(r.refeicao);
 export function saldoDoDia(dia, cfg, refs, dados) {

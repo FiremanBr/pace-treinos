@@ -309,7 +309,7 @@ body.sheet-aberto { overflow: hidden; }
 .prato-conta { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 14px; text-align: center; }
 .prato-conta span, .prato-macros span { display: block; font-size: 13px; color: var(--tx2); }
 .prato-conta b { font-size: 20px; } .prato-conta i { font-style: normal; color: var(--tx3); font-size: 20px; }
-.prato-macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linha); text-align: center; }
+.prato-macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linha); text-align: center; }
 .prato-como { margin-top: 12px; } .prato-como summary { cursor: pointer; padding: 6px 0; color: var(--acento2); }
 #prato-texto, .pr-grupo input, .pr-grupo select { width: 100%; background: var(--bg2); border: 1px solid var(--linha); border-radius: 12px; padding: 12px; font: inherit; font-size: 16px; color: var(--tx); }
 #prato-texto { resize: vertical; line-height: 1.45; }

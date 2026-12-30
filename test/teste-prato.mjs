@@ -130,4 +130,11 @@ const tem = (q) => buscarAlimento(q, 1).length > 0, tr = (t) => trechoFinal(t, t
 assert.deepEqual(['banana', 'comi 2 ovos e uma banana', '15 gramas de aveia, ban', 'banana cat', 'comi no café', 'banana, ', 'um pão de queijo', 'xyzw'].map(tr), ['banana', 'banana', 'ban', 'banana cat', null, null, 'pão de queijo', null]);
 const bn = buscarAlimento('banana', 7).map((a) => a.nome); assert.ok(['Banana prata', 'Banana caturra (nanica)', 'Banana ouro', 'Banana da terra'].every((x) => bn.includes(x)), bn.join());
 for (const q of ['banana', 'arroz', 'queijo', 'leite', 'frango']) assert.ok(buscarAlimento(q, 12).filter((a) => falaDe(a, q)).length >= 4, q);
+{ // metas somam o limite; micronutrientes pelo peso
+  const P = await import('../docs/prato.js'), a = P.metasNutri({ peso: 87, sexo: 'm' }, 1731, 50);
+  assert.equal(Math.round(a.p * 4 + a.c * 4 + a.gord * 9), 1731); assert.deepEqual([a.ca, a.fe], [1000, 8]);
+  assert.deepEqual([P.metasNutri({ peso: 60, sexo: 'f' }, 1700, 55), P.metasNutri({ peso: 60, sexo: 'f' }, 1700, 30)].map((x) => [x.ca, x.fe]), [[1200, 8], [1000, 18]]);
+  const m = P.micros([{ id: '561', nome: 'Feijão', g: 120, kcal: 91 }, { id: '488', nome: 'Ovo', g: 90, kcal: 131 }, { id: 'meu', nome: 'Pastel X', g: 80, kcal: 200 }]);
+  assert.deepEqual([Math.round(m.fib * 10) / 10, Math.round(m.ca), Math.round(m.fe * 10) / 10, m.semDado], [10.2, 77, 2.9, ['Pastel X']]);
+}
 console.log('OK: prato, jejum e água');
