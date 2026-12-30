@@ -1,5 +1,5 @@
 // Aba Prato: registro por fala ou texto, saldo do dia e jejum. As contas ficam em prato.js.
-import { outroNome, falaDe, trechoFinal, itemProduto, buscarProdutos, apelidosCom, conferirProduto, lerOFF, lerRefeicoes, diasAdiante, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, quebraJejum, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento, aguaDoDia, aguaIdeal, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, AGUA_MIN, AGUA_MAX } from './prato.js';
+import { medidasDe, quantidadeDe, contavel, emUnidade, itemContado, outroNome, falaDe, trechoFinal, itemProduto, buscarProdutos, apelidosCom, conferirProduto, lerOFF, lerRefeicoes, diasAdiante, buscarAlimento, item, somar, refeicaoDaHora, REFEICOES, HORA_TIPICA, ROTINAS, OBJETIVOS, ATIVIDADES, kcalAtividade, completo, metaBase, saldoDoDia, costumaDepois, tendencia, jejumAtual, quebraJejum, historicoJejum, resumoJejum, textoHoras, terminoEm, avaliarJejum, JEJUM_MAX, idadeEm, INICIO, FIM, fechamento, aguaDoDia, aguaIdeal, avaliarAgua, resumoAgua, aguaUltimaHora, textoMl, AGUA_MIN, AGUA_MAX } from './prato.js';
 import { PELO_ID } from './alimentos.js';
 import { lerRotulo, lidos, juntarLeituras } from './rotulo.js';
 
@@ -345,11 +345,14 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (data === hoje() && !plano && min(hora) > min(hAgora) + 10) { if (!g.hora && min(hora) - min(hAgora) <= 180) hora = hAgora; else data = somarDias(data, -1); }
     return { refeicao, data, hora, conferir: !g.hora, itens: g.itens, desconhecidos: g.desconhecidos || [] };
   }
-  const linhaItem = (x, g, i) => `<div class="pr-item"><div class="pr-nome"><button type="button" class="pr-troca" data-acao="pr-trocar" data-p="${g},${i}" aria-label="Trocar ${esc(x.nome)}"><b>${esc(x.nome)}</b><span>trocar</span></button>${x.padrao ? '<span class="chip" style="--c:var(--alerta)">porção padrão</span>' : ''}${x.est ? '<span class="chip" style="--c:var(--info)">estimativa</span>' : ''}</div>
-    <label class="pr-g"><input inputmode="decimal" data-pr-g="${g},${i}" value="${x.g ? String(x.g).replace('.', ',') : ''}" placeholder="—" aria-label="Quantidade de ${esc(x.nome)} em gramas ou ml"><span>g/ml</span></label><label class="pr-g"><input inputmode="decimal" data-pr-k="${g},${i}" value="${Math.round(x.kcal)}" aria-label="Calorias de ${esc(x.nome)}"><span>kcal</span></label><button type="button" class="btn peq" data-acao="pr-tirar" data-p="${g},${i}" aria-label="Tirar ${esc(x.nome)}">✕</button></div><div class="pr-troca-cx" data-troca="${g},${i}" hidden></div>`;
+  const txtQ = (v) => (v == null ? '' : String(Math.round(v * 1000) / 1000).replace('.', ','));
+  // "= 90 g" embaixo do nome quando a quantidade está em unidades, colheres, litros...
+  const equivale = (x, un) => (un === 'g' || un === 'ml' || !(x.g > 0) ? '' : `= ${n1(x.g)} ${medidasDe(x, produtos()).find(([, , g]) => g === 1)[0]}`);
+  const linhaItem = (x, g, i) => { const u = quantidadeDe(x, produtos()); return `<div class="pr-item"><div class="pr-nome"><button type="button" class="pr-troca" data-acao="pr-trocar" data-p="${g},${i}" aria-label="Trocar ${esc(x.nome)}"><b>${esc(x.nome)}</b><span>trocar</span></button><span class="pr-eq" data-pr-eq="${g},${i}">${equivale(x, u.un)}</span>${x.padrao ? '<span class="chip" style="--c:var(--alerta)">porção padrão</span>' : ''}${x.est ? '<span class="chip" style="--c:var(--info)">estimativa</span>' : ''}</div>
+    <div class="pr-q"><input inputmode="decimal" data-pr-g="${g},${i}" value="${txtQ(u.q)}" placeholder="—" aria-label="Quantidade de ${esc(x.nome)}"><select data-pr-un="${g},${i}" aria-label="Unidade de ${esc(x.nome)}">${u.l.map(([k, nome]) => `<option value="${k}" ${k === u.un ? 'selected' : ''}>${nome}</option>`).join('')}</select></div><label class="pr-g"><input inputmode="decimal" data-pr-k="${g},${i}" value="${Math.round(x.kcal)}" aria-label="Calorias de ${esc(x.nome)}"><span>kcal</span></label><button type="button" class="btn peq" data-acao="pr-tirar" data-p="${g},${i}" aria-label="Tirar ${esc(x.nome)}">✕</button></div><div class="pr-troca-cx" data-troca="${g},${i}" hidden></div>`; };
   function conferir(topo) {
     const p = $sheet.querySelector('.painel'), y = topo ? 0 : p?.scrollTop || 0;
-    abrirSheet(`<h3 style="font-size:22px;margin:0">Confira e salve</h3><p class="muted pequeno" style="margin:4px 0 0">Toque no peso ou nas calorias para corrigir. As calorias que você digitar ficam como estão.</p>
+    abrirSheet(`<h3 style="font-size:22px;margin:0">Confira e salve</h3><p class="muted pequeno" style="margin:4px 0 0">Corrija a quantidade, a unidade ou as calorias. As calorias que você digitar ficam como estão.</p>
       ${rev.grupos.map((g, gi) => `<div class="card pr-grupo"><div class="pr-topo"><label class="campo">Refeição<select data-pr="${gi},refeicao">${REFS.map((k) => `<option value="${k}" ${k === g.refeicao ? 'selected' : ''}>${REFEICOES[k]}</option>`).join('')}</select></label>
         <label class="campo">Dia<input type="date" data-pr="${gi},data" value="${g.data}" max="${somarDias(hoje(), DIAS_FRENTE)}"></label><label class="campo">Hora<input type="time" data-pr="${gi},hora" value="${g.hora}"></label></div>
         <p class="plano-aviso" data-pr-plano="${gi}" hidden>Esse horário ainda não chegou: vai ficar como <b>planejado</b>. Quando comer, toque em “Comi agora”.</p>
@@ -487,7 +490,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   }
   // põe o produto na refeição que está sendo conferida, na quantidade dita
   function usarProduto(x, para) {
-    colocar(para, { produto: x.id }, (peso, q) => ({ ...itemProduto(x, peso || x.porcao * q), ...(peso ? {} : { vezes: q }) }));
+    colocar(para, { produto: x.id }, (peso, q) => ({ ...itemProduto(x, peso || x.porcao * q), pu: x.porcao, ...(peso ? {} : { vezes: q, un: 'porcao', q }) }));
   }
   function salvarProduto(e) {
     e.preventDefault(); const f = e.target, { id, para, cod } = prod;
@@ -600,12 +603,23 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (!rev) return;
     if (t.dataset.prG) {
       const [g, i] = par(t.dataset.prG), v = numero(t.value), x = rev.grupos[g].itens[i];
-      if (!(v >= 0 && v <= 5000)) return;
-      if (x.fixo || !x.g) { x.g = v; x.fixo = true; delete x.padrao; return; } // calorias digitadas: o peso não mexe nelas
-      const base = x.base ||= { g: x.g || 1, kcal: x.kcal, p: x.p || 0, c: x.c || 0, gord: x.gord || 0 }, f = v / base.g;
-      if (PELO_ID.has(String(x.id))) Object.assign(x, item(x.id, v)); else { x.g = v; for (const k of ['kcal', 'p', 'c', 'gord']) x[k] = Math.round(base[k] * f * 10) / 10; }
-      delete x.padrao; delete x.vezes; x.base = base;
-      $sheet.querySelector(`[data-pr-k="${g},${i}"]`).value = Math.round(x.kcal); $sheet.querySelector(`[data-pr-t="${g}"]`).textContent = `${n0(somar(rev.grupos[g].itens).kcal)} kcal`;
+      if (!(v >= 0)) return;
+      const un = $sheet.querySelector(`[data-pr-un="${g},${i}"]`).value, m = medidasDe(x, produtos()).find(([k]) => k === un), peso = Math.round(v * m[2] * 10) / 10;
+      if (peso > 5000 || v > 5000) return;
+      const base = x.base ||= { g: x.g || 0, vezes: x.vezes || 1, kcal: x.kcal, p: x.p || 0, c: x.c || 0, gord: x.gord || 0 };
+      x.un = un; x.q = v; delete x.padrao;
+      if (x.fixo || (!base.g && m[2])) { x.g = peso; x.fixo = true; } // calorias digitadas: a quantidade não mexe nelas
+      else {
+        const f = m[2] ? peso / base.g : v / base.vezes; // sem peso conhecido, conta pelas unidades
+        if (PELO_ID.has(String(x.id))) Object.assign(x, item(x.id, peso)); else { x.g = peso; for (const k of ['kcal', 'p', 'c', 'gord']) x[k] = Math.round(base[k] * f * 10) / 10; }
+        if (contavel(un) && v > 0) x.vezes = v; else delete x.vezes;
+        $sheet.querySelector(`[data-pr-k="${g},${i}"]`).value = Math.round(x.kcal); $sheet.querySelector(`[data-pr-t="${g}"]`).textContent = `${n0(somar(rev.grupos[g].itens).kcal)} kcal`;
+      }
+      $sheet.querySelector(`[data-pr-eq="${g},${i}"]`).textContent = equivale(x, un);
+    } else if (t.dataset.prUn) { // trocar a unidade converte o número; a comida continua a mesma
+      const [g, i] = par(t.dataset.prUn), x = rev.grupos[g].itens[i], m = medidasDe(x, produtos()).find(([k]) => k === t.value), c = $sheet.querySelector(`[data-pr-g="${g},${i}"]`);
+      x.un = m[0]; x.q = m[2] ? (x.g > 0 ? emUnidade(x.g, m[2]) : null) : x.vezes || 1;
+      c.value = txtQ(x.q); $sheet.querySelector(`[data-pr-eq="${g},${i}"]`).textContent = equivale(x, m[0]); c.focus({ preventScroll: true }); c.select();
     } else if (t.dataset.prK) {
       const [g, i] = par(t.dataset.prK), v = numero(t.value), x = rev.grupos[g].itens[i]; if (!(v >= 0 && v <= 5000)) return;
       x.kcal = Math.round(v); x.fixo = true; $sheet.querySelector(`[data-pr-t="${g}"]`).textContent = `${n0(somar(rev.grupos[g].itens).kcal)} kcal`;
@@ -711,7 +725,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     }
     if (nome === 'pr-usar') {
       const a = PELO_ID.get(el.dataset.al);
-      colocar(el.dataset.p, { id: a.id }, (peso, q) => (peso ? item(a.id, peso) : { ...item(a.id, a.porcao * q, { padrao: true }), vezes: q })); return true;
+      colocar(el.dataset.p, { id: a.id }, (peso, q) => (peso ? item(a.id, peso) : itemContado(a.id, q))); return true;
     }
     if (nome === 'pr-meu') { const x = produtos().find((y) => y.id === el.dataset.prod); if (x) usarProduto(x, el.dataset.p); return true; }
     if (nome === 'pr-web') { abrirWeb(el.closest('.pr-res')); return true; }

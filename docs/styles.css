@@ -336,9 +336,11 @@ body.sheet-aberto { overflow: hidden; }
 .prato-bar > div { position: relative; } .prato-bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--tx); transform: translateX(-2px); }
 .pr-grupo { margin-top: 12px; }
 .pr-topo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .pr-topo label:first-child { grid-column: 1 / 3; }
-.pr-item { display: grid; grid-template-columns: minmax(0, 1fr) 88px 92px 36px; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--linha); }
-@media (max-width: 599px) { .pr-item { grid-template-columns: 1fr 1fr 40px; gap: 6px 10px; } .pr-item .pr-nome { grid-column: 1 / -1; } }
+.pr-item { display: grid; grid-template-columns: minmax(0, 1fr) 196px 92px 36px; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--linha); }
+@media (max-width: 599px) { .pr-item { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) 40px; gap: 6px 10px; } .pr-item .pr-nome { grid-column: 1 / -1; } }
 .pr-item > b { text-align: right; } .pr-item .btn { padding: 10px 0; } .pr-nome .chip { margin: 4px 4px 0 0; white-space: nowrap; padding: 2px 8px; }
+.pr-q { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px; } .pr-grupo .pr-q input { padding: 10px 8px; text-align: right; } .pr-grupo .pr-q select { padding: 10px 6px; font-size: 15px; text-overflow: ellipsis; } @media (max-width: 379px) { .pr-q { grid-template-columns: 52px minmax(0, 1fr); } .pr-item .pr-g span { display: none; } }
+.pr-eq { display: block; font-size: 12px; color: var(--tx2); }
 .pr-g { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tx2); } .pr-grupo .pr-g input { padding: 10px 8px; text-align: right; }
 .pr-desc { padding: 12px; margin-top: 10px; border-radius: 12px; background: color-mix(in srgb, var(--alerta) 12%, transparent); } .pr-desc > input { margin-top: 8px; }
 .pr-res { display: grid; gap: 6px; margin-top: 6px; } .pr-res .btn { justify-content: space-between; text-align: left; } .pr-add { margin-top: 10px; }

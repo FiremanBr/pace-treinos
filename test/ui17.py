@@ -38,10 +38,10 @@ with sync_playwright() as p:
     # o caso do Negresco: digita 90, depois põe 20 g, e continua 90
     dita('trufalhona'); assert 'Não reconheci' in pn(); pg.fill('[data-pr-kcal="0,0"]', '90'); pg.click('[data-acao="pr-kcal"]'); esp(300); assert pg.input_value('[data-pr-g="0,0"]') == ''
     pg.locator('[data-pr-g="0,0"]').press_sequentially('20'); assert pg.input_value('[data-pr-k="0,0"]') == '90'; pg.screenshot(path=f'{OUT}/k-1.png'); pg.click('[data-acao="pr-salvar"]'); esp(); x = it()[-1]; assert (x['nome'], x['g'], x['kcal']) == ('Trufalhona', 20, 90), x
-    dita('uma trufalhona'); assert pg.input_value('[data-pr-k="0,0"]') == '90' and pg.input_value('[data-pr-g="0,0"]') == '20'
+    dita('uma trufalhona'); assert pg.input_value('[data-pr-k="0,0"]') == '90' and pg.input_value('[data-pr-g="0,0"]') == '1' and '= 20 g' in pn()
     # calorias de alimento da tabela também dá para digitar; não muda a tabela
-    dita('uma maçã'); pg.fill('[data-pr-k="0,0"]', '70'); pg.fill('[data-pr-g="0,0"]', '130'); assert pg.input_value('[data-pr-k="0,0"]') == '70' and '70 kcal' in pn(); pg.click('[data-acao="pr-salvar"]'); esp(); assert it()[-1]['kcal'] == 70
-    dita('uma maçã'); assert pg.input_value('[data-pr-k="0,0"]') == '84'; pg.fill('[data-pr-g="0,0"]', '75'); assert pg.input_value('[data-pr-k="0,0"]') == '42'
+    dita('uma maçã'); pg.fill('[data-pr-k="0,0"]', '70'); pg.select_option('[data-pr-un="0,0"]', 'g'); pg.fill('[data-pr-g="0,0"]', '130'); assert pg.input_value('[data-pr-k="0,0"]') == '70' and '70 kcal' in pn(); pg.click('[data-acao="pr-salvar"]'); esp(); assert it()[-1]['kcal'] == 70
+    dita('uma maçã'); assert pg.input_value('[data-pr-k="0,0"]') == '84'; pg.select_option('[data-pr-un="0,0"]', 'g'); pg.fill('[data-pr-g="0,0"]', '75'); assert pg.input_value('[data-pr-k="0,0"]') == '42'
     # nome conhecido no lançar direto não estraga a tabela
     pg.reload(); esp(900); pg.evaluate('0')
     pg = abre({**base, 'corrida_refeicoes': []}, agora='2027-01-10T16:00:00Z'); pg.on('popup', lambda p: pops.append(p.url))

@@ -91,6 +91,44 @@ export function item(id, g, extra = {}) {
   return { id: a.id, nome: a.nome, g: q, kcal: Math.round(a.k * f), p: r(a.p), c: r(a.c), gord: r(a.g), ...(a.est ? { est: true } : {}), ...extra };
 }
 const r1 = (x) => Math.round(x * 10) / 10;
+
+// ---------- unidade em que a quantidade aparece na conferência ----------
+// x.un = unidade escolhida, x.q = quantidade nela; x.g continua sempre em g (ou ml) e é o que vale para as contas
+const NOME_UN = { unidade: 'unid.', unidade_pequena: 'unid. pequena', porcao: 'porção', metade: 'metade', fatia: 'fatia', pedaco: 'pedaço', bife: 'bife', file: 'filé', gomo: 'gomo', folha: 'folha', rodela: 'rodela', ramo: 'ramo', cacho: 'cacho', punhado: 'punhado', barra: 'barra',
+  colher_de_sopa: 'colher de sopa', colher_de_sobremesa: 'colher de sobremesa', colher_de_cha: 'colher de chá', colher_de_cafe: 'colher de café', colher_de_arroz: 'colher de servir', concha: 'concha', escumadeira: 'escumadeira', prato_fundo: 'prato fundo', prato_raso: 'prato raso', prato_de_sobremesa: 'prato de sobremesa',
+  copo_medio: 'copo médio', copo_americano: 'copo americano', copo_grande: 'copo grande', copo_de_requeijao: 'copo de requeijão', copo_de_cafezinho: 'copinho de café', xicara_de_cha: 'xícara de chá', xicara_de_cafe: 'xícara de café', caneca: 'caneca', lata_350ml: 'lata', garrafa_600ml: 'garrafa' };
+const LIQUIDO = /^(leite|cafe|cha|suco|refrigerante|guarana|cerveja|agua|vinho|destilado|caipirinha|vitamina|energetico|capuccino|bebida|cana|caldo de cana|chimarrao|isotonico)\b/;
+const liquido = (x) => LIQUIDO.test(chave(x.nome)) && !/\b(em )?po\b/.test(chave(x.nome));
+const pesoUnidade = (a) => EXTRA[a.id]?.unidade ?? a.med.unidade;
+// quanto pesa 1 de cada medida: [[chave, nome, g]]; peso 0 = não se sabe (calorias aprendidas sem peso)
+export function medidasDe(x, produtos = []) {
+  const a = PELO_ID.get(String(x.id)), out = [];
+  if (a) {
+    const med = { ...a.med, ...(EXTRA[a.id] || {}) }, un = pesoUnidade(a);
+    if (un) out.push(['unidade', 'unid.', un]);
+    for (const k in NOME_UN) if (k !== 'unidade' && med[k]) out.push([k, NOME_UN[k], med[k]]);
+    if (!un) out.push(['porcao', 'porção', a.porcao]);
+  } else {
+    const pu = x.pu ?? produtos.find((y) => y.id === x.id)?.porcao;
+    if (pu != null) out.push(x.id === 'meu' ? ['unidade', 'unid.', pu] : ['porcao', 'porção', pu]);
+  }
+  const l = [['g', 'gramas', 1], ['kg', 'quilos', 1000]], m = [['ml', 'ml', 1], ['l', 'litros', 1000]];
+  return [...out, ...(liquido(x) ? [...m, ...l] : [...l, ...m])];
+}
+export const contavel = (un) => un === 'unidade' || un === 'porcao';
+// unidade e quantidade a mostrar; o que já foi escolhido vale, e o resto aparece em gramas ou ml
+export function quantidadeDe(x, produtos) {
+  const l = medidasDe(x, produtos), m = l.find(([k]) => k === x.un);
+  if (m && x.q > 0 && (!m[2] || Math.abs(x.q * m[2] - x.g) <= Math.max(0.1, x.g * 0.01))) return { un: m[0], q: x.q, l };
+  const un = m && m[2] ? m[0] : l.find(([, , g]) => g === 1)[0], g = m && m[2] ? m[2] : 1;
+  return { un, q: x.g ? emUnidade(x.g, g) : null, l };
+}
+export const emUnidade = (g, peso) => (peso === 1 ? g : Number((g / peso).toPrecision(3)));
+// 1 ovo, 2 pães: quando a unidade tem peso parecido com o da porção, é nela que a pessoa conta
+export function itemContado(id, q = 1) {
+  const a = PELO_ID.get(String(id)), u = pesoUnidade(a), conta = u && u >= a.porcao * 0.6 && u <= a.porcao * 1.7;
+  return { ...item(a.id, (conta ? u : a.porcao) * q, { padrao: true }), vezes: q, ...(conta ? { un: 'unidade', q } : {}) };
+}
 const pesoDe = (a, med) => a.med[med] ?? EXTRA[a.id]?.[med];
 function gramas(a, q, un, mult) {
   if (un?.peso) return [q * un.peso, false];
@@ -166,7 +204,7 @@ function lerItens(tokens, apelidos) {
     if (r === 'duzia') { pend.q = (pend.q ?? 1) * 12; continue; }
     const a = achar(i);
     // unidade: "2 fatias de", "1 bife" (alimento) x "1 bife de fígado" (unidade)
-    if (PESO[r] && pend.q != null) { pend.un = { peso: PESO[r] }; continue; }
+    if (PESO[r] && pend.q != null) { pend.un = { peso: PESO[r], nome: { l: 'l', litro: 'l', ml: 'ml', mililitro: 'ml', kg: 'kg', quilo: 'kg', kilo: 'kg' }[r] || 'g' }; continue; }
     if (r === 'colher' || r === 'colherada' || r === 'colherzinha') {
       soltar(); let k = i + 1; while (['cheia', 'rasa', 'de'].includes(radical(tokens[k] || ''))) k++;
       const tipo = COLHER[tokens[k]] && (tokens[k] !== 'cafe' && tokens[k] !== 'cha' || tokens[k + 1] === 'de') ? tokens[k] : null;
@@ -183,8 +221,14 @@ function lerItens(tokens, apelidos) {
       if (tokens[i + 1] === 'de' && /^[a-z]/.test(tokens[i + 2] || '')) { const d = achar(i + 2); i += 1 + (d ? d.n : 1); }
       let mult = pend.mult ?? 1; const seg = tokens[i + 1];
       if (TAMANHO[seg]) { mult *= TAMANHO[seg]; i++; }
-      if (a.ap?.kcal != null) { const f = pend.un?.peso ? (pend.q ?? 1) * pend.un.peso / (a.ap.g || 1) : (pend.q ?? 1) * mult; ultimo = { ...a.ap, g: r1(a.ap.g * f), kcal: Math.round(a.ap.kcal * f), p: r1((a.ap.p || 0) * f), c: r1((a.ap.c || 0) * f), gord: r1((a.ap.gord || 0) * f) }; }
-      else { const al = PELO_ID.get(a.id || a.ap.id), [gr, padrao] = gramas(al, pend.q, pend.un, mult); ultimo = item(al.id, gr, padrao || pend.vago ? { padrao: true } : {}); if (!pend.un) ultimo.vezes = (pend.q ?? 1) * mult; }
+      if (a.ap?.kcal != null) { const f = pend.un?.peso ? (pend.q ?? 1) * pend.un.peso / (a.ap.g || 1) : (pend.q ?? 1) * mult; ultimo = { ...a.ap, pu: a.ap.g || 0, ...(pend.un?.peso ? {} : { un: a.ap.id === 'meu' ? 'unidade' : 'porcao', q: f, vezes: f }), g: r1(a.ap.g * f), kcal: Math.round(a.ap.kcal * f), p: r1((a.ap.p || 0) * f), c: r1((a.ap.c || 0) * f), gord: r1((a.ap.gord || 0) * f) }; }
+      else { const al = PELO_ID.get(a.id || a.ap.id), [gr, padrao] = gramas(al, pend.q, pend.un, mult); ultimo = item(al.id, gr, padrao || pend.vago ? { padrao: true } : {}); if (!pend.un) ultimo.vezes = (pend.q ?? 1) * mult;
+        const n = pend.q ?? 1, cont = !pend.un && pend.q == null && mult === 1 && !pend.vago ? itemContado(al.id) : null;
+        if (cont?.un) ultimo = cont;
+        else if (pend.un?.peso) { const l = pend.un.nome; if (l) Object.assign(ultimo, { un: l, q: n * pend.un.peso / (l === 'l' || l === 'kg' ? 1000 : 1) }); }
+        else if (pend.un || (pend.q != null && mult === 1)) { // "2 ovos", "uma concha de feijão": mostra do jeito que foi dito
+          const k = pend.un ? pend.un.m[0] || pend.un.nome : pesoUnidade(al) ? 'unidade' : 'porcao', m = medidasDe(ultimo).find((y) => y[0] === k); if (m && Math.abs(m[2] * n - ultimo.g) <= 0.1) Object.assign(ultimo, { un: k, q: n });
+        } }
       solto = null; ditos.set(ultimo, fala); if (pend.kcal != null) { ultimo.kcal = pend.kcal; ultimo.fixo = true; delete ultimo.padrao; }
       if (r === 'churrasco' && !pend.un) ultimo.geral = true;
       g.itens.push(ultimo); pend = {}; sep = false; continue;

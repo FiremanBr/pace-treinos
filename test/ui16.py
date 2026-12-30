@@ -30,10 +30,10 @@ with sync_playwright() as p:
     # digitando "banana" aparecem os tipos; tocar completa
     c = '#prato-texto'; pg.click(c); pg.keyboard.type('15 gramas de aveia e 2 banana'); t = pg.inner_text('#prato-sug'); assert all(x in t for x in ('Banana prata', 'Banana caturra', 'Banana ouro', 'Banana da terra')), t; pg.locator('.o2').screenshot(path=f'{OUT}/sg-1.png')
     pg.click('#prato-sug button:has-text("caturra")'); assert pg.input_value(c) == '15 gramas de aveia e 2 banana caturra nanica' and pg.inner_text('#prato-sug') == ''
-    pg.keyboard.type(', mel'); assert 'Mel' in pg.inner_text('#prato-sug'); pg.click('[data-acao="prato-ler"]'); esp(); assert 'caturra (nanica)' in pn() and pg.input_value('[data-pr-g="0,1"]') == '172' and 'Não reconheci' not in pn(), pn()
+    pg.keyboard.type(', mel'); assert 'Mel' in pg.inner_text('#prato-sug'); pg.click('[data-acao="prato-ler"]'); esp(); assert 'caturra (nanica)' in pn() and pg.input_value('[data-pr-g="0,1"]') == '2' and '= 172 g' in pn() and 'Não reconheci' not in pn(), pn()
     # trocar mantém o número de unidades; com peso dito, mantém o peso
-    pg.locator('[data-acao="pr-trocar"]').nth(1).click(); assert 'Banana prata' in pg.inner_text('[data-troca="0,1"]'); pg.screenshot(path=f'{OUT}/sg-2.png'); pg.click('[data-troca="0,1"] button:has-text("prata")'); assert pg.input_value('[data-pr-g="0,1"]') == '150'
-    pg.fill('[data-pr-g="0,1"]', '90'); pg.locator('[data-acao="pr-trocar"]').nth(1).click(); pg.click('[data-troca="0,1"] button:has-text("caturra")'); assert pg.input_value('[data-pr-g="0,1"]') == '90'
+    pg.locator('[data-acao="pr-trocar"]').nth(1).click(); assert 'Banana prata' in pg.inner_text('[data-troca="0,1"]'); pg.screenshot(path=f'{OUT}/sg-2.png'); pg.click('[data-troca="0,1"] button:has-text("prata")'); assert pg.input_value('[data-pr-g="0,1"]') == '2' and '= 150 g' in pn()
+    pg.select_option('[data-pr-un="0,1"]', 'g'); pg.fill('[data-pr-g="0,1"]', '90'); pg.locator('[data-acao="pr-trocar"]').nth(1).click(); pg.click('[data-troca="0,1"] button:has-text("caturra")'); assert pg.input_value('[data-pr-g="0,1"]') == '90'
     pg.locator('[data-acao="pr-trocar"]').nth(1).click(); pg.fill('[data-pr-busca="0,t1"]', 'laran'); assert not pedidos; pg.click('[data-troca="0,1"] button:has-text("Laranja") >> nth=0'); assert 'Laranja' in pn() and 'caturra' not in pn()
     # campo de acrescentar: sem nada na tabela, procura sozinho depois da pausa, uma vez só
     pg.fill('[data-pr-busca="0,n"]', 'barra nutr'); pg.fill('[data-pr-busca="0,n"]', 'barra nutry'); esp(1500); assert len(pedidos) == 1 and '78 kcal' in pg.inner_text('.pr-add'), pedidos
