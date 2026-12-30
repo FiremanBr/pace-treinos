@@ -14,7 +14,7 @@ class Fonte:
         b=f'{AQUI}/{proj}/resources/fonts/{nome}'; t=open(b+'.fnt').read(); s.im=Image.open(b+'_0.png').convert('L')
         s.alt=int(re.search(r'lineHeight=(\d+)',t)[1]); s.g={chr(int(m[1])):tuple(map(int,m.groups()[1:])) for m in re.finditer(r'char id=(\d+) x=(\d+) y=(\d+) width=(\d+) height=(\d+) xoffset=(-?\d+) yoffset=(-?\d+) xadvance=(\d+)',t)}
     def larg(s,t): return sum(s.g[c][6] for c in t)
-F={n:Fonte(p,a) for n,p,a in(('TXT','PaceVisual','txtvis'),('ACAO','PaceVisual','txtacao'),('LIM','PaceVisual','numlim'),('HERO','PaceVisual','numhero'),('FC','PaceVisual','numfcv'),('DIST','PaceAlvo','numdist'),('MED','PaceAlvo','nummed'))}
+F={n:Fonte(p,a) for n,p,a in(('TXT','PaceVisual','txtvis'),('ACAO','PaceVisual','txtacao'),('LIM','PaceVisual','numlim'),('LIMG','PaceVisual','numlimg'),('HERO','PaceVisual','numhero'),('FC','PaceVisual','numfcv'),('DIST','PaceAlvo','numdist'),('MED','PaceAlvo','nummed'))}
 seg=lambda s:int(s.split(':')[0])*60+int(s.split(':')[1])
 fmt=lambda n:f'{int(n+.5)//60}:{int(n+.5)%60:02d}'
 def posicao(v,a,b,fc,sit):
@@ -58,10 +58,10 @@ def tela(p):
     else:
         dif=int((lim[1]-v if sit>0 else v-lim[0])+.5); ac=('SEGURE' if sit>0 else 'ACELERE')+(f' {dif} s' if dif<=99 else '')
     val=(str(v) if v else '--') if fc else (fmt(v) if v else '--:--')
-    xv=107 if fc else 120; lv=F['HERO'].larg(val); t(120,40,ac,'ACAO',le); t(xv,77,val,'HERO' if lv<=140 else 'DIST',le)
+    xv=110 if fc else 120; lv=F['HERO'].larg(val); t(120,40,ac,'ACAO',le); t(xv,77,val,'HERO' if lv<=140 else 'DIST',le)
     if fc: t(xv+lv//2+2,61,'BPM','LIM',le,'l',False)
     if lim:
-        for x,q in((35,lim[0]),(205,lim[1])): t(x,94,str(q) if fc else fmt(q),'LIM',le)
+        for x0,x,q in((0,32,lim[0]),(182,208,lim[1])): q=str(q) if fc else fmt(q); d.rectangle((x0,81,x0+57,107),fill=PRETO); t(x,95,q,'LIMG' if F['LIMG'].larg(q)<=50 else 'LIM',BRANCO)
     d.rectangle((0,108,239,130),fill=PRETO); t(120,107,p['etapa'],'TXT',BRANCO,v=False)
     d.rectangle((119,131,120,187),fill=CINZA)
     xt(69,141,p.get('rot','FALTAM · ')+p['uni']); t(69,165,p['falta'],'DIST',PRETO)
@@ -78,7 +78,7 @@ C=[('No meio do alvo',{**T,'v':seg('4:33'),'falta':'520'}),('Quase saindo do alv
 ('Lento demais',{**T,'v':seg('4:44'),'falta':'310'}),('Rápido demais',{**T,'v':seg('4:22'),'falta':'690','z':3,'fc':'158'}),
 ('Recuperação',dict(lim=P('8:01 6:31'),v=seg('7:20'),etapa='PAUSA 3 min · PRÓX 2/4',falta='1:45',uni='min',z=3,fc='151',med='5:52')),
 ('Aquecimento',dict(lim=P('6:31 5:56'),v=seg('6:12'),etapa='AQUECIMENTO 2 km',falta='1.50',uni='km',z=2,fc='138',med='6:12')),
-('Treino pela FC',{**FC,'v':146}),('FC acima do alvo',{**FC,'v':154}),('FC bem acima',{**FC,'v':168,'z':4}),('FC abaixo de 100',{**FC,'v':98,'z':1}),
+('Treino pela FC',{**FC,'v':146}),('FC acima do alvo',{**FC,'v':154}),('FC bem acima',{**FC,'v':168,'z':4}),('Limite de 5 letras',dict(lim=P('10:30 8:10'),v=seg('9:05'),etapa='PAUSA 3 min · PRÓX 2/4',falta='1:45',uni='min',z=2,fc='131',med='7:52')),('FC abaixo de 100',{**FC,'v':98,'z':1}),
 ('Corrida sem treino',dict(v=seg('5:58'),etapa='CORRIDA LIVRE',rot='DISTÂNCIA · ',falta='3.42',uni='km',z=2,fc='141',med='6:03'))]
 if __name__=='__main__':
     ft=ImageFont.truetype(RC,36); o=Image.new('RGB',(2130,75+565*((len(C)+3)//4)+20),(25,25,25)); d=ImageDraw.Draw(o)

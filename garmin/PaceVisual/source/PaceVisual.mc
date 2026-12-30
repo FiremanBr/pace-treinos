@@ -33,7 +33,8 @@ class PaceVisualView extends PaceAlvoView {
 
     var mFonteTxt = null;
     var mFonteAcao = null;
-    var mFonteLim = null;
+    var mFonteLim = null;    // pequena: "BPM" e limite de 5 letras (10:30)
+    var mFonteLimG = null;   // mínimo e máximo do alvo
     var mFonteHero = null;
 
     function initialize() {
@@ -45,6 +46,7 @@ class PaceVisualView extends PaceAlvoView {
         mFonteTxt = WatchUi.loadResource(Rez.Fonts.TxtVis);
         mFonteAcao = WatchUi.loadResource(Rez.Fonts.TxtAcao);
         mFonteLim = WatchUi.loadResource(Rez.Fonts.NumLim);
+        mFonteLimG = WatchUi.loadResource(Rez.Fonts.NumLimG);
         mFonteHero = WatchUi.loadResource(Rez.Fonts.NumHero);
         mFonteDist = WatchUi.loadResource(Rez.Fonts.NumDist);
         mFonteFc = WatchUi.loadResource(Rez.Fonts.NumFcV);
@@ -142,6 +144,14 @@ class PaceVisualView extends PaceAlvoView {
         return s;
     }
 
+    // mínimo e máximo do alvo: branco sobre preto nos cantos do painel, para não se misturar com o número do meio
+    function limite(dc as Graphics.Dc, x0, x, s) as Void {
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x0, 81, 58, 27);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, 95, dc.getTextWidthInPixels(s, mFonteLimG) <= 50 ? mFonteLimG : mFonteLim, s, CENTRO);
+    }
+
     // retângulo no sentido do raio, do raio r0 ao r1, com meia largura l
     function risco(dc as Graphics.Dc, ang, r0, r1, l) as Void {
         var ux = Math.cos(ang);
@@ -193,15 +203,15 @@ class PaceVisualView extends PaceAlvoView {
         dc.drawText(cx, 40, mFonteAcao, acao(dc, sit), CENTRO);
         var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
         // alvo pela FC: número um pouco à esquerda e "BPM" ao lado, para não confundir com o ritmo
-        var xv = mTipo == FC ? cx - 13 : cx;
+        var xv = mTipo == FC ? cx - 10 : cx;
         var lv = dc.getTextWidthInPixels(valor, mFonteHero);
         dc.drawText(xv, 77, lv <= 140 ? mFonteHero : mFonteDist, valor, CENTRO);
         if (mTipo == FC) {
             dc.drawText(xv + lv / 2 + 2, 61, mFonteLim, "BPM", Graphics.TEXT_JUSTIFY_LEFT);
         }
         if (lim != null) {
-            dc.drawText(35, 94, mFonteLim, rotuloLimite(lim[0]), CENTRO);
-            dc.drawText(205, 94, mFonteLim, rotuloLimite(lim[1]), CENTRO);
+            limite(dc, 0, 32, rotuloLimite(lim[0]));
+            limite(dc, 182, 208, rotuloLimite(lim[1]));
         }
 
         // ---- 2. arco do alvo ----
