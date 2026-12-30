@@ -192,7 +192,13 @@ class PaceVisualView extends PaceAlvoView {
         dc.setColor(letra, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, 40, mFonteAcao, acao(dc, sit), CENTRO);
         var valor = mTipo == FC ? (mValor != null ? mValor.format("%d") : "--") : fmtPace(mValor);
-        dc.drawText(cx, 77, dc.getTextWidthInPixels(valor, mFonteHero) <= 140 ? mFonteHero : mFonteDist, valor, CENTRO);
+        // alvo pela FC: número um pouco à esquerda e "BPM" ao lado, para não confundir com o ritmo
+        var xv = mTipo == FC ? cx - 13 : cx;
+        var lv = dc.getTextWidthInPixels(valor, mFonteHero);
+        dc.drawText(xv, 77, lv <= 140 ? mFonteHero : mFonteDist, valor, CENTRO);
+        if (mTipo == FC) {
+            dc.drawText(xv + lv / 2 + 2, 61, mFonteLim, "BPM", Graphics.TEXT_JUSTIFY_LEFT);
+        }
         if (lim != null) {
             dc.drawText(35, 94, mFonteLim, rotuloLimite(lim[0]), CENTRO);
             dc.drawText(205, 94, mFonteLim, rotuloLimite(lim[1]), CENTRO);

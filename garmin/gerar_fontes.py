@@ -4,7 +4,7 @@ import sys, os
 from PIL import Image, ImageDraw, ImageFont
 CONDENSADA,PRETA=sys.argv[1:3]; RAIZ=os.path.dirname(os.path.abspath(__file__))
 LETRAS='ABCDEFGHIJKLMNOPQRSTUVWXYZÁÉÓÇÃÕbikmnps0123456789:/.–·- '
-for nome,px,cs,FONTE in (('numpace',58,'0123456789:-',PRETA),('numdist',45,'0123456789.:-',CONDENSADA),('numfc',56,'0123456789.:-',CONDENSADA),('nummed',34,'0123456789:-',CONDENSADA),('numpe',25,'0123456789.:/-',CONDENSADA),('txtvis',22,LETRAS,CONDENSADA),('numhero',66,'0123456789:-',PRETA),('txtacao',20,'ABCDEFGILMNOPRSTUVs0123456789 ',CONDENSADA),('numlim',17,'0123456789:',CONDENSADA),('numfcv',53,'0123456789-',CONDENSADA)):
+for nome,px,cs,FONTE in (('numpace',58,'0123456789:-',PRETA),('numdist',45,'0123456789.:-',CONDENSADA),('numfc',56,'0123456789.:-',CONDENSADA),('nummed',34,'0123456789:-',CONDENSADA),('numpe',25,'0123456789.:/-',CONDENSADA),('txtvis',22,LETRAS,CONDENSADA),('numhero',66,'0123456789:-',PRETA),('txtacao',20,'ABCDEFGILMNOPRSTUVs0123456789 ',CONDENSADA),('numlim',17,'0123456789:BPM',CONDENSADA),('numfcv',53,'0123456789-',CONDENSADA)):
     OUT=f"{RAIZ}/{'PaceVisual' if nome in('txtvis','numhero','txtacao','numlim','numfcv') else 'PaceAlvo'}/resources/fonts"
     f=ImageFont.truetype(FONTE,px)
     bb={c:f.getbbox(c,anchor='ls') for c in cs}

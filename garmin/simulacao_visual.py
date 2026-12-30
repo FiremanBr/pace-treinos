@@ -58,7 +58,8 @@ def tela(p):
     else:
         dif=int((lim[1]-v if sit>0 else v-lim[0])+.5); ac=('SEGURE' if sit>0 else 'ACELERE')+(f' {dif} s' if dif<=99 else '')
     val=(str(v) if v else '--') if fc else (fmt(v) if v else '--:--')
-    t(120,40,ac,'ACAO',le); t(120,77,val,'HERO' if F['HERO'].larg(val)<=140 else 'DIST',le)
+    xv=107 if fc else 120; lv=F['HERO'].larg(val); t(120,40,ac,'ACAO',le); t(xv,77,val,'HERO' if lv<=140 else 'DIST',le)
+    if fc: t(xv+lv//2+2,61,'BPM','LIM',le,'l',False)
     if lim:
         for x,q in((35,lim[0]),(205,lim[1])): t(x,94,str(q) if fc else fmt(q),'LIM',le)
     d.rectangle((0,108,239,130),fill=PRETO); t(120,107,p['etapa'],'TXT',BRANCO,v=False)
@@ -72,14 +73,15 @@ def tela(p):
     return im.resize((480,480),Image.BICUBIC),m.resize((480,480),Image.BOX)
 P=lambda s:tuple(map(seg,s.split()))
 T=dict(lim=P('4:36 4:29'),etapa='TIRO 1/4 · 800 m',uni='m',z=4,fc='163',med='5:48')
+FC=dict(modo='fc',lim=(130,150),etapa='CORRIDA 11 km',falta='8.20',uni='km',z=3,pace='6:05',med='6:10')
 C=[('No meio do alvo',{**T,'v':seg('4:33'),'falta':'520'}),('Quase saindo do alvo',{**T,'v':seg('4:35'),'falta':'430'}),
 ('Lento demais',{**T,'v':seg('4:44'),'falta':'310'}),('Rápido demais',{**T,'v':seg('4:22'),'falta':'690','z':3,'fc':'158'}),
 ('Recuperação',dict(lim=P('8:01 6:31'),v=seg('7:20'),etapa='PAUSA 3 min · PRÓX 2/4',falta='1:45',uni='min',z=3,fc='151',med='5:52')),
 ('Aquecimento',dict(lim=P('6:31 5:56'),v=seg('6:12'),etapa='AQUECIMENTO 2 km',falta='1.50',uni='km',z=2,fc='138',med='6:12')),
-('Treino pela FC',dict(modo='fc',lim=(130,150),v=154,etapa='CORRIDA 11 km',falta='8.20',uni='km',z=3,pace='6:05',med='6:10')),
+('Treino pela FC',{**FC,'v':146}),('FC acima do alvo',{**FC,'v':154}),('FC bem acima',{**FC,'v':168,'z':4}),('FC abaixo de 100',{**FC,'v':98,'z':1}),
 ('Corrida sem treino',dict(v=seg('5:58'),etapa='CORRIDA LIVRE',rot='DISTÂNCIA · ',falta='3.42',uni='km',z=2,fc='141',med='6:03'))]
 if __name__=='__main__':
-    ft=ImageFont.truetype(RC,36); o=Image.new('RGB',(2130,1180),(25,25,25)); d=ImageDraw.Draw(o)
+    ft=ImageFont.truetype(RC,36); o=Image.new('RGB',(2130,75+565*((len(C)+3)//4)+20),(25,25,25)); d=ImageDraw.Draw(o)
     for i,(n,p) in enumerate(C):
         x=30+(i%4)*525; y=75+(i//4)*565; d.text((x+240,y-32),n,font=ft,fill=(255,255,255),anchor='mm'); a,m=tela(p); o.paste(a,(x,y),m)
     o.save(sys.argv[2])
