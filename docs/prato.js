@@ -45,7 +45,7 @@ const minutos = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
 // devolve o texto com marcas: @refeicao, #HH:MM (|p = a pessoa disse manhã/tarde/noite)
 function preparar(texto, agora) {
   let s = ' ' + semAcento(texto).replace(/(\d)[.,](\d)/g, '$1_$2').replace(/(\d)\s*\/\s*(\d)/g, (_, a, b) => String(a / b).replace('.', '_')).replace(/[;.!?\n]/g, ' , ').replace(/,/g, ' , ').replace(/[^a-z0-9_:,%]+/g, ' ').replace(/:(?!\d)|(?<!\d):/g, ' , ')
-    .replace(/(\d)(kg|g|gr|ml|l)\b/g, '$1 $2').replace(/\s+/g, ' ').trim() + ' ';
+    .replace(/(\d)(kcal|cal|kg|g|gr|ml|l)\b/g, '$1 $2').replace(/\s+/g, ' ').trim() + ' ';
   s = ' ' + numerosEmDigitos(s.trim()) + ' ';
   const marca = (h, m, per) => {
     h = Number(h); m = m === 'meia' ? 30 : Number(m || 0);
@@ -71,6 +71,7 @@ function preparar(texto, agora) {
   return s.trim().split(/\s+/).filter(Boolean);
 }
 
+const KCAL = new Set(['kcal', 'cal', 'caloria', 'calorias', 'kcals', 'quilocaloria']);
 const PESO = { g: 1, gr: 1, grama: 1, kg: 1000, quilo: 1000, kilo: 1000, ml: 1, mililitro: 1, l: 1000, litro: 1000 };
 // unidade falada -> [medida do IBGE, gramas quando o alimento não tem a medida (null = porção padrão)]
 const MEDIDA = { concha: ['concha', 100], escumadeira: ['escumadeira', 80], prato: ['prato_fundo', null, 200], pratinho: ['prato_de_sobremesa', null], copo: ['copo_medio', 200], copinho: ['copo_de_cafezinho', 80], xicara: ['', 150], caneca: ['caneca', 300],
@@ -79,7 +80,7 @@ const MEDIDA = { concha: ['concha', 100], escumadeira: ['escumadeira', 80], prat
   barra: ['', null], barrinha: ['', null], tigela: ['', 300], cuia: ['', 300], bola: ['', 60], fio: ['', 8], cacho: ['cacho', null], espeto: ['', 80], marmita: ['', null, 0, 1] };
 const COLHER = { sopa: ['colher_de_sopa', 15], sobremesa: ['colher_de_sobremesa', 10], cha: ['colher_de_cha', 5], cafe: ['colher_de_cafe', 2], servir: ['colher_de_arroz', 45] };
 const EXTRA = { e8: { unidade: 880, fatia: 110 }, e13: { unidade: 25, fatia: 25 }, 53: { fatia: 15 }, 16: { fatia: 60 }, 17: { fatia: 60 }, 18: { fatia: 60 }, 277: { lata_350ml: 120, unidade: 120 }, 319: { lata_350ml: 84 }, 495: { unidade: 25, barra: 90 }, 498: { barra: 90 }, 8: { unidade: 6 }, 9: { unidade: 13 }, 13: { unidade: 7 }, 45: { lata_350ml: 170 }, 588: { unidade: 2.5 }, 589: { unidade: 4 }, 558: { unidade: 1 }, 587: { unidade: 1.2 }, 521: { unidade: 4 }, 395: { unidade: 10 }, 401: { unidade: 100 }, e34: { unidade: 25 }, e54: { unidade: 0.5 }, e55: { unidade: 8 } };
-const IGNORAR = new Set(('de do da dos das o a os as um uns umas comi comemos comendo comer tomei tomar tomando bebi beber ingeri foi foram era que eu ai dai entao tambem depois mais so apenas no na nos nas ao pro pra para por hoje ontem amanha vou vai quero pretendo planejo ali la bem tipo assim ne mesmo minha meu junto dentro cima inteiro inteira toda todo tudo cheia cheio rasa raso '
+const IGNORAR = new Set(('de do da dos das o a os as um uns umas comi comemos comendo comer tomei tomar tomando bebi beber ingeri foi foram era que eu ai dai entao tambem depois mais so apenas no na nos nas ao pro pra para por hoje ontem amanha vou vai quero pretendo planejo ali la bem tipo assim ne mesmo minha meu possui contem total cada junto dentro cima inteiro inteira toda todo tudo cheia cheio rasa raso '
   + 'grelhado grelhada assado assada cozido cozida refogado refogada caseiro caseira gostoso gostosa simples normal natural fresco fresca quente gelado gelada magro magra light temperado temperada picado picada fatiado fatiada feito feita passado passada frito frita puro pura branco branca integral pequeno pequena medio media grande caprichado caprichada '
   + 'meio meia cerca aproximadamente mais ou menos acho comecei terminei teve tinha estava estou fiz peguei pedi acompanhado acompanhada sopa sobremesa cha servir bastante muito muita pouco pouquinho pouca algum alguma alguns algumas outro outra fui quebrei jejum hora horas tarde noite manha durante nao nada ja pos treino pre antes corrida correr refeicao mim dia vez vezes copo').split(' ').map(radical));
 const TAMANHO = { pequeno: 0.75, pequena: 0.75, grande: 1.3, caprichado: 1.4, caprichada: 1.4 };
@@ -106,9 +107,19 @@ function gramas(a, q, un, mult) {
 
 function lerItens(tokens, apelidos) {
   const grupos = [];
-  let g = { hora: null, dito: false, itens: [], desconhecidos: [] }, pend = {}, resto = [], negar = false, ultimo = null, sep = true;
+  let g = { hora: null, dito: false, itens: [], desconhecidos: [] }, pend = {}, resto = [], negar = false, ultimo = null, sep = true, solto = null, colado = null;
+  const ditos = new WeakMap(); // como a pessoa chamou cada item reconhecido
+  // calorias ditas pela pessoa valem como estão, sem conta por peso
+  const meu = (d, kcal) => ({ id: 'meu', nome: d.termo.charAt(0).toUpperCase() + d.termo.slice(1), g: d.peso || 0, kcal, p: 0, c: 0, gord: 0, fixo: true, termo: d.termo, vezes: d.peso ? 1 : d.q || 1 });
   const temItem = () => g.itens.length || g.desconhecidos.length;
-  const soltar = () => { if (resto.length) { g.desconhecidos.push({ termo: resto.join(' '), q: pend.q ?? null, peso: pend.un?.peso ? pend.q * pend.un.peso : null }); pend = {}; ultimo = null; } resto = []; };
+  const soltar = () => {
+    if (resto.length) {
+      const d = { termo: resto.join(' ').replace(/( de)+$/, ''), q: pend.q ?? null, peso: pend.un?.peso ? pend.q * pend.un.peso : null };
+      if (pend.kcal != null) { ultimo = meu(d, pend.kcal); g.itens.push(ultimo); solto = null; } else { g.desconhecidos.push(d); solto = d; ditos.set(d, colado); ultimo = null; }
+      pend = {}; colado = null;
+    }
+    resto = [];
+  };
   const achar = (i) => {
     for (let n = Math.min(6, tokens.length - i); n > 0; n--) {
       const c = tokens.slice(i, i + n).map(radical).join(' ');
@@ -136,6 +147,18 @@ function lerItens(tokens, apelidos) {
       const q = Number(t.replace('_', '.')), un = radical(tokens[i + 1] || '');
       // "arroz 150 gramas": o peso veio depois do alimento
       if (PESO[un] && ultimo?.padrao && !sep && !resto.length && tokens[i + 2] !== 'de') { const novo = item(ultimo.id, q * PESO[un]); delete ultimo.padrao; Object.assign(ultimo, novo); i++; continue; }
+      if (KCAL.has(un)) {
+        const k = Math.round(Number(t.replace(/^(\d)_(\d{3})$/, '$1$2').replace('_', '.')));
+        if (tokens[i + 2] === 'de' && !resto.length) { soltar(); pend = { kcal: k }; i++; continue; } // "90 calorias de bombom"
+        const pesoSolto = pend.un?.peso && !resto.length ? pend.q * pend.un.peso : null; soltar();
+        if (solto) {
+          // "bombom xablau 90 calorias": é um alimento só, não um bombom da tabela mais um desconhecido
+          const c = ditos.get(solto); if (c && g.itens.includes(c)) { g.itens.splice(g.itens.indexOf(c), 1); solto.termo = `${ditos.get(c)} ${solto.termo}`; solto.q ??= c.vezes ?? null; g.desconhecidos.at(-1) !== solto && g.desconhecidos.push(solto); }
+          g.desconhecidos.splice(g.desconhecidos.indexOf(solto), 1); ultimo = meu({ ...solto, peso: solto.peso || pesoSolto }, k); g.itens.push(ultimo); solto = null; }
+        else if (ultimo) { ultimo.kcal = k; ultimo.fixo = true; delete ultimo.padrao; if (pesoSolto) ultimo.g = pesoSolto; }
+        if (ultimo && tokens[i + 2] === 'cada') { ultimo.kcal *= ultimo.vezes || 1; i++; }
+        pend = {}; i++; continue;
+      }
       soltar(); pend = { q, mult: 1 }; continue;
     }
     if (/^mei[ao]$/.test(t)) { if (radical(tokens[i + 1] || '') === 'duzia') { pend = { q: 6 }; i++; } else if (pend.un) pend.q = (pend.q ?? 1) + 0.5; else pend = { q: 0.5 }; continue; }
@@ -154,7 +177,7 @@ function lerItens(tokens, apelidos) {
       if (!a || prox) { soltar(); pend = { q: pend.q ?? 1, un: { nome: r, m: MEDIDA[r] }, mult: 1 }; if (TAMANHO[tokens[i + 1]]) { pend.mult = TAMANHO[tokens[i + 1]]; i++; } continue; }
     }
     if (a) {
-      soltar(); i += a.n - 1;
+      soltar(); const fala = tokens.slice(i, i + a.n).join(' '); i += a.n - 1;
       if (negar) { negar = false; pend = {}; continue; }
       // "pizza de frango", "bolo de cenoura": o que vem depois do "de" só detalha
       if (tokens[i + 1] === 'de' && /^[a-z]/.test(tokens[i + 2] || '')) { const d = achar(i + 2); i += 1 + (d ? d.n : 1); }
@@ -162,6 +185,7 @@ function lerItens(tokens, apelidos) {
       if (TAMANHO[seg]) { mult *= TAMANHO[seg]; i++; }
       if (a.ap?.kcal != null) { const f = pend.un?.peso ? (pend.q ?? 1) * pend.un.peso / (a.ap.g || 1) : (pend.q ?? 1) * mult; ultimo = { ...a.ap, g: r1(a.ap.g * f), kcal: Math.round(a.ap.kcal * f), p: r1((a.ap.p || 0) * f), c: r1((a.ap.c || 0) * f), gord: r1((a.ap.gord || 0) * f) }; }
       else { const al = PELO_ID.get(a.id || a.ap.id), [gr, padrao] = gramas(al, pend.q, pend.un, mult); ultimo = item(al.id, gr, padrao || pend.vago ? { padrao: true } : {}); if (!pend.un) ultimo.vezes = (pend.q ?? 1) * mult; }
+      solto = null; ditos.set(ultimo, fala); if (pend.kcal != null) { ultimo.kcal = pend.kcal; ultimo.fixo = true; delete ultimo.padrao; }
       if (r === 'churrasco' && !pend.un) ultimo.geral = true;
       g.itens.push(ultimo); pend = {}; sep = false; continue;
     }
@@ -170,6 +194,7 @@ function lerItens(tokens, apelidos) {
     if (t === 'nao') { negar = true; continue; }
     if (IGNORAR.has(r)) { if (resto.length && t === 'de') resto.push(t); continue; }
     if (negar) { negar = false; continue; }
+    if (!resto.length && !sep && ultimo && g.itens.at(-1) === ultimo) colado = ultimo;
     resto.push(t);
   }
   soltar(); grupos.push(g);

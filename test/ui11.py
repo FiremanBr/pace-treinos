@@ -33,7 +33,7 @@ with sync_playwright() as p:
     pg.click('[data-acao="prato-ler"]'); pg.wait_for_timeout(300); tx = pg.inner_text('.painel'); assert 'Não reconheci “xablau”' in tx and pg.locator('.pr-grupo').count() == 2, tx
     assert pg.evaluate("(() => { const e = document.querySelector('.sheet .painel'); return e.scrollWidth <= e.clientWidth + 1; })()"); pg.screenshot(path=f'{OUT}/p-conf.png')
     pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(200); assert 'Resolva ou ignore' in pg.inner_text('#toast')
-    pg.fill('[data-pr-kcal="1,0"]', '100'); pg.click('[data-acao="pr-kcal"]'); pg.fill('[data-pr-g="1,0"]', '200'); assert pg.inner_text('[data-pr-k="1,0"]') == '256'
+    pg.fill('[data-pr-kcal="1,0"]', '100'); pg.click('[data-acao="pr-kcal"]'); pg.fill('[data-pr-g="1,0"]', '200'); assert pg.input_value('[data-pr-k="1,0"]') == '256'
     pg.fill('[data-pr-busca="1,n"]', 'laran'); pg.wait_for_timeout(100); pg.locator('.pr-res button').first.wait_for(); pg.screenshot(path=f'{OUT}/p-conf2.png')
     pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(500)
     novas = [r for r in pg.evaluate('window.__DB.corrida_refeicoes') if r['data'] == '2027-01-10']; assert [r['refeicao'] for r in novas] == ['cafe', 'almoco'] and all('base' not in x for r in novas for x in r['itens']), novas

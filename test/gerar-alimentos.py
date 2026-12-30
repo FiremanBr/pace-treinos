@@ -286,6 +286,9 @@ e63|Capuccino pronto|capuccino,cappuccino|200|65|2.2|9|2.2
 e64|Pave|pave,mousse|100|250|4|32|12
 e65|Ameixa seca|ameixa seca,ameixa preta seca|8|240|2.2|64|0.4
 e66|Mix de castanhas|mix de castanhas,mix de oleaginosas,oleaginosas,mix de nozes|30|600|17|22|52
+e67|Bombom Negresco|bombom negresco,chocolate negresco,negresco especialidades|19.5|462|4.1|66.7|19.5
+e68|Bombom Charge|bombom charge,charge|20|495|6.0|60.0|25.0
+e69|Bombom Smash|bombom smash,smash|20|475|3.5|70.0|20.0
 """
 wb = xlrd.open_workbook(sys.argv[1]).sheet_by_index(0)
 pof = json.load(open(sys.argv[2]))

@@ -659,7 +659,10 @@ const D = [
 ["e63","Capuccino pronto",65,2.2,9.0,2.2,200,["capuccino","cappuccino"]],
 ["e64","Pave",250,4.0,32.0,12.0,100,["pave","mousse"]],
 ["e65","Ameixa seca",240,2.2,64.0,0.4,8,["ameixa seca","ameixa preta seca"]],
-["e66","Mix de castanhas",600,17.0,22.0,52.0,30,["mix de castanhas","mix de oleaginosas","oleaginosas","mix de nozes"]]
+["e66","Mix de castanhas",600,17.0,22.0,52.0,30,["mix de castanhas","mix de oleaginosas","oleaginosas","mix de nozes"]],
+["e67","Bombom Negresco",462,4.1,66.7,19.5,19.5,["bombom negresco","chocolate negresco","negresco especialidades"]],
+["e68","Bombom Charge",495,6.0,60.0,25.0,20,["bombom charge","charge"]],
+["e69","Bombom Smash",475,3.5,70.0,20.0,20,["bombom smash","smash"]]
 ];
 export const ALIMENTOS = D.map(([id, nome, k, p, c, g, porcao, ap, med]) => ({ id: String(id), nome, k, p, c, g, porcao, ap, med: med || {}, est: typeof id === 'string' }));
 export const PELO_ID = new Map(ALIMENTOS.map((a) => [a.id, a]));

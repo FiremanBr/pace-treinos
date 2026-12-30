@@ -31,12 +31,12 @@ with sync_playwright() as p:
     dita('uma maçã'); pg.fill('[data-pr-busca="0,n"]', 'caturra'); assert 'Banana caturra (nanica)' in pg.inner_text('.pr-add'); pg.fill('[data-pr-busca="0,n"]', 'mexerica'); assert 'Bergamota (mexerica)' in pg.inner_text('.pr-add').replace('\n', ' '), pg.inner_text('.pr-add'); assert not pedidos, 'só busca fora quando toca'
     # internet: busca, confere, salva e usa
     pg.fill('[data-pr-busca="0,n"]', 'barra nutry'); assert 'Não está na tabela' in pg.inner_text('.pr-add'); pg.screenshot(path=f'{OUT}/pd-busca.png'); pg.click('.pr-add [data-acao="pr-web"]'); esp(); assert 'aveia, banana e mel Nutry' in pg.inner_text('.pr-add') and '78 kcal em 22' in pg.inner_text('.pr-add') and 'search.openfoodfacts.org' in pedidos[0] and 'Open Food Facts' in pg.inner_text('.pr-add'); pg.screenshot(path=f'{OUT}/pd-web.png')
-    pg.click('[data-acao="pr-web-usar"]'); assert pg.input_value('[name=kcal]') == '78' and pg.input_value('[name=p]') == '1,1' and 'Veio da internet' in pn(); esp(); pg.screenshot(path=f'{OUT}/pd-form.png')
+    pg.click('[data-acao="pr-web-usar"]'); assert pg.input_value('.painel [name=kcal]') == '78' and pg.input_value('.painel [name=p]') == '1,1' and 'Veio da internet' in pn(); esp(); pg.screenshot(path=f'{OUT}/pd-form.png')
     pg.fill('.painel [name=nome]', 'Barra de cereal Nutry'); pg.click('#form-produto .prim'); esp(); t = pn(); assert 'Maçã' in t and 'Barra de cereal Nutry' in t and '162 kcal' in t, t; assert perfil()['produtos'][0]['kcal'] == 78
-    pg.fill('[data-pr-g="0,1"]', '44'); assert pg.inner_text('[data-pr-k="0,1"]') == '156'; pg.click('[data-acao="pr-salvar"]'); esp(); assert '240 kcal' in toast(), toast()
+    pg.fill('[data-pr-g="0,1"]', '44'); assert pg.input_value('[data-pr-k="0,1"]') == '156'; pg.click('[data-acao="pr-salvar"]'); esp(); assert '240 kcal' in toast(), toast()
     # termo desconhecido: cadastra pelo rótulo, com erro de kJ; da próxima vez reconhece
-    dita('2 xablaus e uma barra de cereal nutry'); assert 'Não reconheci' in pn() and 'Barra de cereal Nutry' in pn(); pg.locator('.pr-desc [data-acao="pr-novo"]').click(); assert pg.input_value('[name=nome]').startswith('Xablau')
-    pg.fill('[name=porcao]', '30'); pg.fill('[name=kcal]', '500'); pg.click('#form-produto .prim'); esp(); assert 'kJ' in toast(); pg.fill('[name=kcal]', '120'); pg.click('#form-produto .prim'); esp(); assert 'Não reconheci' not in pn() and '240' in pn() and '318 kcal' in pn(), pn()
+    dita('2 xablaus e uma barra de cereal nutry'); assert 'Não reconheci' in pn() and 'Barra de cereal Nutry' in pn(); pg.locator('.pr-desc [data-acao="pr-novo"]').click(); assert pg.input_value('.painel [name=nome]').startswith('Xablau')
+    pg.fill('.painel [name=porcao]', '30'); pg.fill('.painel [name=kcal]', '500'); pg.click('#form-produto .prim'); esp(); assert 'kJ' in toast(); pg.fill('.painel [name=kcal]', '120'); pg.click('#form-produto .prim'); esp(); assert 'Não reconheci' not in pn() and '318 kcal' in pn(), pn()
     pg.click('[data-acao="pr-salvar"]'); esp(); dita('um xablau'); assert 'Não reconheci' not in pn() and '120 kcal' in pn(), pn()
     # falha, nada encontrado, cancelar e código de barras
     estado['falha'] = True; pg.fill('[data-pr-busca="0,n"]', 'granola tal'); pg.click('.pr-add [data-acao="pr-web"]'); esp(); assert 'não respondeu' in pg.inner_text('.pr-add'); estado['falha'] = False
@@ -45,7 +45,7 @@ with sync_playwright() as p:
     pg.fill('[data-pr-busca="0,n"]', '7891331010508'); pg.click('.pr-add [data-acao="pr-web"]'); esp(); assert '/product/7891331010508' in pedidos[-1]; pg.click('[data-acao="pr-web-usar"]'); pg.click('[data-acao="produto-voltar"]'); esp(200); assert '120 kcal' in pn(); pg.keyboard.press('Escape'); esp()
     # meus produtos: editar muda o que é reconhecido; apagar
     if pg.locator('.painel').count(): pg.click('.sheet-x'); esp()
-    pg.click('[data-acao="produtos"]'); assert pg.locator('[data-acao="produto-editar"]').count() == 2; esp(); pg.screenshot(path=f'{OUT}/pd-lista.png'); pg.locator('[data-acao="produto-editar"]').first.click(); pg.fill('[name=kcal]', '80'); pg.click('#form-produto .prim'); esp(); assert '80 kcal em 22' in pn(), pn()
+    pg.click('[data-acao="produtos"]'); assert pg.locator('[data-acao="produto-editar"]').count() == 2; esp(); pg.screenshot(path=f'{OUT}/pd-lista.png'); pg.locator('[data-acao="produto-editar"]').first.click(); pg.fill('.painel [name=kcal]', '80'); pg.click('#form-produto .prim'); esp(); assert '80 kcal em 22' in pn(), pn()
     pg.locator('[data-acao="produto-editar"]').first.click(); pg.click('[data-acao="produto-apagar"]'); esp(); assert len(perfil()['produtos']) == 1
     assert pg.evaluate("document.querySelector('.painel').scrollWidth <= document.querySelector('.painel').clientWidth + 1")
     b.close()

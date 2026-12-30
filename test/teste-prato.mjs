@@ -119,6 +119,12 @@ assert.equal('velho' in apN.apelidos, false); assert.equal(buscarProdutos([nut],
 assert.equal(conferirProduto(nut), null); assert.match(conferirProduto({ ...nut, kcal: 326 }), /kJ/); assert.match(conferirProduto({ ...nut, c: 40 }), /somam mais/);
 const off = lerOFF({ hits: [{ code: '775', product_name: 'Impossível', nutriments: { 'energy-kcal_100g': 920 } }, { code: '7891', product_name: 'Barra aveia', brands: ['xx:nutry'], serving_quantity: 22, nutriments: { 'energy-kcal_100g': 354.5454, proteins_100g: 5, carbohydrates_100g: 77.27, fat_100g: 3.636 } }, { product_name: 'Sem calorias', nutriments: {} }, { product_name: 'Só kJ', nutriments: { energy_100g: 1000 } }] });
 assert.deepEqual(off[0], { nome: 'Barra aveia Nutry', porcao: 22, kcal: 78, p: 1.1, c: 17, gord: 0.8, cod: '7891' }); assert.deepEqual([off.length, off[1].kcal, off[1].porcao], [2, 239, 100]);
+// calorias ditas no texto
+const kc = (t) => ler(t)[0].itens.map((x) => [x.nome, x.g, x.kcal]);
+assert.deepEqual(kc('xablau 20 gramas 90 calorias'), [['Xablau', 20, 90]]); assert.deepEqual(kc('xablau 90kcal e uma maçã'), [['Xablau', 0, 90], ['Maçã', 150, 84]]); assert.deepEqual(kc('90 calorias de xablau'), [['Xablau', 0, 90]]);
+assert.deepEqual(kc('20 gramas de xablau, 90 calorias'), [['Xablau', 20, 90]]); assert.deepEqual(kc('2 xablaus 90 calorias cada'), [['Xablaus', 0, 180]]); assert.deepEqual(kc('uma maçã de 100 calorias'.replace(' de', '')), [['Maçã', 150, 100]]); assert.deepEqual(kc('pizza 1.200 kcal')[0][2], 1200);
+assert.deepEqual(kc('bombom xablau 20 g 90 calorias'), [['Bombom xablau', 20, 90]]); 
+assert.equal(ler('bolo recheado 200 kcal')[0].itens.reduce((s, x) => s + x.kcal, 0), 200); assert.deepEqual(kc('bombom negresco'), [['Bombom Negresco', 19.5, 90]]);
 // sugestões enquanto digita
 const tem = (q) => buscarAlimento(q, 1).length > 0, tr = (t) => trechoFinal(t, tem)?.q ?? null;
 assert.deepEqual(['banana', 'comi 2 ovos e uma banana', '15 gramas de aveia, ban', 'banana cat', 'comi no café', 'banana, ', 'um pão de queijo', 'xyzw'].map(tr), ['banana', 'banana', 'ban', 'banana cat', null, null, 'pão de queijo', null]);
