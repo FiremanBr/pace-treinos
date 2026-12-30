@@ -342,7 +342,8 @@ body.sheet-aberto { overflow: hidden; }
 .pr-g { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--tx2); } .pr-grupo .pr-g input { padding: 10px 8px; text-align: right; }
 .pr-desc { padding: 12px; margin-top: 10px; border-radius: 12px; background: color-mix(in srgb, var(--alerta) 12%, transparent); } .pr-desc > input { margin-top: 8px; }
 .pr-res { display: grid; gap: 6px; margin-top: 6px; } .pr-res .btn { justify-content: space-between; text-align: left; } .pr-add { margin-top: 10px; }
-.kcal-direto { display: grid; grid-template-columns: minmax(0, 1fr) 84px auto; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linha); } .kcal-direto > div, .kcal-direto .kcal-google { grid-column: 1 / -1; justify-self: start; } .kcal-direto input { min-width: 0; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--linha); background: var(--bg2); color: var(--tx); font: inherit; }
+.kcal-direto { display: grid; grid-template-columns: minmax(0, 1fr) 116px; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--linha); } .kcal-direto > div { grid-column: 1 / -1; } .kcal-direto .btn { padding-left: 8px; padding-right: 8px; }
+.kcal-direto input { min-width: 0; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--linha); background: var(--bg2); color: var(--tx); font: inherit; }
 .prato-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .prato-sug:empty { display: none; }
 .pr-troca { background: none; border: 0; padding: 4px 0; font: inherit; color: inherit; text-align: left; cursor: pointer; } .pr-troca span { display: block; font-size: 13px; color: var(--acento); } .pr-troca-cx { padding: 10px 0; border-bottom: 1px solid var(--linha); }
 .pr-fora { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .pr-res .pr-fora .btn { justify-content: center; text-align: center; border-color: var(--acento); }

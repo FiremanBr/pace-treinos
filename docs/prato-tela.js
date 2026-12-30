@@ -85,7 +85,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <div id="prato-voz" class="pequeno muted" role="status"></div>
       <div class="prato-botoes"><button class="btn" id="prato-falar" data-acao="prato-falar">🎤 Falar</button><button class="btn prim" data-acao="prato-ler">Calcular</button></div>
       ${rep.length ? `<div class="pequeno muted" style="margin:14px 0 6px">Repetir</div><div class="prato-rep">${rep.map(([id, k]) => `<button class="btn peq" data-acao="prato-repetir" data-id="${id}">${esc(k)}</button>`).join('')}</div>` : ''}
-      <form id="form-kcal" class="kcal-direto" novalidate><div class="pequeno muted">Já sabe as calorias? Lance direto</div><input name="nome" maxlength="80" placeholder="Ex.: bombom Negresco" aria-label="O que você comeu" autocomplete="off"><input name="kcal" inputmode="decimal" placeholder="kcal" aria-label="Calorias" autocomplete="off"><button class="btn">Lançar</button><button type="button" class="btn peq kcal-google" data-acao="google-kcal">🔎 Não sei: ver no Google</button></form>
+      <form id="form-kcal" class="kcal-direto" novalidate><div class="pequeno muted">Pesquise no Google e digite as calorias</div><input name="nome" maxlength="80" enterkeyhint="search" placeholder="Ex.: bombom Negresco" aria-label="O que você comeu" autocomplete="off"><button type="button" class="btn" data-acao="google-kcal">🔎 Google</button><input name="kcal" inputmode="decimal" placeholder="Calorias (kcal)" aria-label="Calorias" autocomplete="off"><button class="btn prim">Lançar</button></form>
       <button class="btn peq" style="margin-top:12px" data-acao="produtos">Meus produtos${produtos().length ? ` (${produtos().length})` : ''}</button></div>`;
   }
   const quandoFoi = (d) => `${diaDe(d) === hoje() ? 'hoje' : diaDe(d) === somarDias(hoje(), -1) ? 'ontem' : diaDe(d) === somarDias(hoje(), 1) ? 'amanhã' : dataCurta(diaDe(d))}, ${horaDe(d)}`;
@@ -456,7 +456,13 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       render(); toast(`${x.nome}: ${n0(kcal)} kcal em ${REFEICOES[refeicao]}, ${horaDe(agora)}.`);
     });
   }
-  const abrirGoogle = (t) => window.open(`https://www.google.com/search?q=${encodeURIComponent(`${t} calorias por porção tabela nutricional`)}`, '_blank', 'noopener');
+  // no PC abre uma janela ao lado, sem cobrir o Pace (o Google não deixa ser mostrado dentro de outro site); no celular, uma aba por cima: voltar traz ao Pace
+  function abrirGoogle(t, campo) {
+    const url = `https://www.google.com/search?q=${encodeURIComponent(`${t} calorias por porção tabela nutricional`)}`, L = Math.min(620, Math.round(screen.availWidth * 0.36));
+    const w = innerWidth >= 1100 ? window.open(url, 'pace-google', `popup,width=${L},height=${Math.round(screen.availHeight * 0.85)},left=${(screen.availLeft || 0) + screen.availWidth - L - 20},top=${(screen.availTop || 0) + 40}`) : window.open(url, '_blank', 'noopener');
+    if (w) { try { w.opener = null; } catch { /* já isolada */ } w.focus(); }
+    campo?.focus({ preventScroll: true }); // ao voltar, é só digitar o número
+  }
   const par = (s) => s.split(',').map((x) => (/^[nt]/.test(x) ? x : Number(x)));
   $sheet.addEventListener('input', (e) => {
     const t = e.target;
@@ -579,8 +585,8 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (nome === 'pr-meu') { const x = produtos().find((y) => y.id === el.dataset.prod); if (x) usarProduto(x, el.dataset.p); return true; }
     if (nome === 'pr-web') { abrirWeb(el.closest('.pr-res')); return true; }
     if (nome === 'pr-web-usar') { sheetProduto(web[el.dataset.p][Number(el.dataset.k)], el.dataset.p); return true; }
-    if (nome === 'pr-google') { abrirGoogle(el.closest('.pr-res').parentElement.querySelector('[data-pr-busca]').value.trim()); return true; }
-    if (nome === 'google-kcal') { const t = document.getElementById('form-kcal').nome.value.trim(); if (t) abrirGoogle(t); else toast('Escreva o nome do alimento primeiro.', true); return true; }
+    if (nome === 'pr-google') { const cx = el.closest('.pr-res').parentElement; abrirGoogle(cx.querySelector('[data-pr-busca]').value.trim(), cx.querySelector('[data-pr-kcal]')); return true; }
+    if (nome === 'google-kcal') { const f = document.getElementById('form-kcal'), t = f.nome.value.trim(); if (t) abrirGoogle(t, f.kcal); else toast('Escreva o nome do alimento primeiro.', true); return true; }
     if (nome === 'aprendido-apagar') {
       const { [el.dataset.termo]: _, ...resto } = cfg().apelidos || {}; comCarga(el, async () => { await salvarPerfil({ prato: { ...cfg(), apelidos: resto } }, 'Apagado.'); listaProdutos(); }); return true;
     }
@@ -675,6 +681,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     document.getElementById('jejum-meta')?.addEventListener('change', (e) => comCarga(null, () => salvarPerfil({ prato: { ...cfg(), jejum: Number(e.target.value), jejumAte: null } }, 'Meta de jejum salva.')));
     document.getElementById('jejum-ate')?.addEventListener('input', mostrarSimulacao); mostrarSimulacao();
     document.getElementById('form-kcal')?.addEventListener('submit', lancarDireto);
+    document.getElementById('form-kcal')?.nome.addEventListener('keydown', (e) => { const f = e.target.form; if (e.key === 'Enter' && e.target.value.trim() && !f.kcal.value.trim()) { e.preventDefault(); abrirGoogle(e.target.value.trim(), f.kcal); } });
     document.getElementById('form-agua')?.addEventListener('submit', (e) => { e.preventDefault(); somarAgua(e.target.querySelector('button'), e.target.ml.value); });
     if (voz) pintarVoz('Ouvindo…');
   }

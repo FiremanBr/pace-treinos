@@ -49,11 +49,14 @@ with sync_playwright() as p:
     pg.fill('#form-kcal [name=nome]', 'x'); pg.click('#form-kcal button:has-text("Lançar")'); esp(200); assert 'Escreva' in toast()
     # Google em outra aba, com o nome
     pg.context.route('https://www.google.com/**', lambda r: r.fulfill(status=200, body='ok')); pg.fill('#form-kcal [name=nome]', 'bombom sensação'); pg.click('[data-acao="google-kcal"]'); esp(600); assert pg.context.pages[-1] is not pg and 'google.com/search?q=bombom' in pg.context.pages[-1].url; pg.bring_to_front()
+    assert pg.evaluate("document.activeElement.name") == 'kcal'; k = len(pg.context.pages); pg.press('#form-kcal [name=nome]', 'Enter'); esp(500); assert len(pg.context.pages) == k + 1 and len(it()) == 1, 'Enter no nome pesquisa, não lança'; pg.bring_to_front()
     pg.locator('.o2').screenshot(path=f'{OUT}/k-2.png'); dita('trufalhona'); esp(600); pg.screenshot(path=f'{OUT}/k-3.png'); pg.locator('[data-acao="pr-google"]').first.click(); esp(500); assert 'trufalhona' in pg.context.pages[-1].url; pg.bring_to_front()
     pg.fill('[data-pr-kcal="0,0"]', '55'); pg.click('[data-acao="pr-kcal"]'); esp(200); pg.click('[data-acao="pr-salvar"]'); esp(); pg.click('[data-acao="produtos"]'); assert 'Trufalhona' in pn(); pg.click('[data-acao="aprendido-apagar"]'); esp(); assert 'Trufalhona' not in pn()
     # outro dia: abre a conferência
     pg.keyboard.press('Escape'); esp(); pg.click('[aria-label="Dia anterior"]'); esp(); pg.fill('#form-kcal [name=nome]', 'pamonhuda'); pg.fill('#form-kcal [name=kcal]', '200'); pg.click('#form-kcal button:has-text("Lançar")'); esp(300); assert 'Confira e salve' in pn() and pg.input_value('[data-pr-k="0,0"]') == '200' and pg.input_value('[data-pr="0,data"]') == '2027-01-09'
     assert pg.evaluate("document.querySelector('.painel').scrollWidth <= document.querySelector('.painel').clientWidth + 1")
+    # no PC, uma janela só, reaproveitada, e o Pace continua aberto
+    pg = abre(base, 1500, agora='2027-01-10T16:00:00Z'); pg.context.route('https://www.google.com/**', lambda r: r.fulfill(status=200, body='ok')); pg.fill('#form-kcal [name=nome]', 'pamonha'); pg.click('[data-acao="google-kcal"]'); esp(600); assert len(pg.context.pages) == 2 and 'pamonha' in pg.context.pages[-1].url and pg.input_value('#form-kcal [name=nome]') == 'pamonha'; pg.locator('.o2').screenshot(path=f'{OUT}/k-pc.png')
     b.close()
 srv.terminate(); assert not erros, erros
 print('OK: calorias digitadas valem como estão')
