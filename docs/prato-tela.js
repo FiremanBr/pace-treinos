@@ -303,7 +303,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     const c = costumaDepois(refs(), hoje(), new Date()), fechou = !!fechados()[hoje()], t = tendencia(dias.slice(0, fechou ? 7 : 6), refs(), fechados()), topo = Math.max(...dias.map((d) => Math.max(d.limite, d.comido)), 1);
     const fim = c.kcal != null ? s.comido + c.kcal : null, dif = fim != null ? s.limite - fim : 0;
     return `<div class="card"><h2>Projeção</h2>
-      <p style="margin:0 0 6px">${fechou ? `Dia fechado com <b>${n0(s.comido)}</b> kcal.` : fim == null ? `Com mais ${3 - c.dias} dia(s) bem anotado(s), o Pace passa a prever como o dia deve fechar.` : `No seu costume, o dia fecha perto de <b>${n0(fim)}</b> kcal, ${Math.abs(dif) < 75 ? 'bem no limite' : dif > 0 ? `${n0(dif)} abaixo do limite` : `<b style="color:var(--erro)">${n0(-dif)} acima</b> do limite`}.`}</p>
+      <p style="margin:0 0 6px">${fechou ? `Dia fechado com <b>${n0(s.comido)}</b> kcal.` : fim == null ? `Com mais ${3 - c.dias} dia(s) bem anotado(s), o Pace passa a prever como o dia deve fechar.` : `No seu costume, ${dia() === hoje() ? 'o dia' : 'hoje'} fecha perto de <b>${n0(fim)}</b> kcal, ${Math.abs(dif) < 75 ? 'bem no limite' : dif > 0 ? `${n0(dif)} abaixo do limite` : `<b style="color:var(--erro)">${n0(-dif)} acima</b> do limite`}.`}</p>
       <p class="pequeno muted" style="margin:0">${t.kgSemana == null ? 'A tendência de peso aparece depois de 3 dias completos na semana.' : Math.abs(t.kgSemana) < 0.05 ? `Média dos ${t.dias} dias completos: perto do gasto, peso estável.` : `Média dos ${t.dias} dias completos: ${n0(Math.abs(t.media))} kcal ${t.media < 0 ? 'abaixo' : 'acima'} do gasto por dia. Nesse ritmo, cerca de ${Math.abs(t.kgSemana).toLocaleString('pt-BR')} kg ${t.media < 0 ? 'a menos' : 'a mais'} por semana.`}</p>
       <h4 class="mes-sub">Comido em 7 dias (o traço é o limite do dia)</h4><div class="mes-barras">${dias.map((d) => `<button class="mes-barra prato-bar" data-acao="prato-dia" data-dia-prato="${d.dia}"><span>${dataCurta(d.dia).replace(/ \w+$/, '')}</span><div><i style="width:${d.comido / topo * 100}%;${d.resta < 0 ? 'background:var(--erro)' : ''}"></i><u style="left:${d.limite / topo * 100}%"></u></div><b class="num">${d.comido ? n0(d.comido) : '—'}</b></button>`).join('')}</div></div>`;
   }
@@ -321,14 +321,14 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   // no PC, cada .pc-col é uma coluna, por assunto: comida, comida, água, jejum; no celular elas somem e vale a ordem dada em styles.css
   const bloco = (n, html) => (html ? `<div class="o${n}">${html}</div>` : '');
   function tela() {
-    const ok = completo(cfg()), s = ok ? saldo(dia()) : null, h = dia() === hoje();
+    const ok = completo(cfg()), s = ok ? saldo(dia()) : null, h = dia() === hoje(), passou = dia() <= hoje(); // dia anterior mostra os mesmos quadros de hoje
     return `<header class="topo"><div><h1>Prato</h1><div class="sub">${h ? 'Hoje' : `${dia() === somarDias(hoje(), 1) ? 'Amanhã, ' : ''}${dataCurta(dia())}`}</div></div><div class="linha" style="gap:6px">
         <button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), -1)}" aria-label="Dia anterior" ${dia() <= somarDias(hoje(), -34) ? 'disabled' : ''}>‹</button><button class="btn peq" data-acao="prato-dia" data-dia-prato="${somarDias(dia(), 1)}" aria-label="Dia seguinte" ${dia() >= somarDias(hoje(), DIAS_FRENTE) ? 'disabled' : ''}>›</button>${ok ? '<button class="btn peq" data-acao="prato-dados">Meus dados</button>' : ''}</div></header>
-    <main class="tela-prato${h ? '' : ' dois'}">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}
-      <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(6, ok && h ? cardProjecao(s) : '')}${bloco(5, ok && dia() <= hoje() ? cardFechar(s) : '')}</div>
+    <main class="tela-prato${passou ? '' : ' dois'}">${S.pratoErro ? '<div class="ajuste">Não consegui abrir as suas refeições. Verifique a internet e abra o Pace de novo.</div>' : ''}${h ? '' : `<div class="ajuste linha entre outro-dia"><span>Você está vendo <b>${dia() === somarDias(hoje(), -1) ? 'ontem' : dia() === somarDias(hoje(), 1) ? 'amanhã' : 'outro dia'}</b>, ${dataCurta(dia())}.</span><button class="btn peq" data-acao="prato-dia" data-dia-prato="${hoje()}">Voltar para hoje</button></div>`}
+      <div class="pc-col"><div class="o1">${ok ? cardSaldo(s) : `<div class="card"><h2>Seus dados</h2><p class="muted pequeno" style="margin:0 0 12px">Para calcular quanto o seu corpo gasta por dia.</p>${formDados()}</div>`}</div>${bloco(6, ok && passou ? cardProjecao(saldo(hoje())) : '')}${bloco(5, ok && dia() <= hoje() ? cardFechar(s) : '')}</div>
       <div class="pc-col">${bloco(2, cardRegistro())}${bloco(4, cardDia(s))}${dia() <= hoje() ? bloco(8, cardHistorico(ok)) : ''}</div>
-      <div class="pc-col">${dia() > hoje() ? bloco(8, cardHistorico(ok)) : ''}${bloco(9, ok && dia() <= hoje() ? cardAgua() : '')}${bloco(10, ok && h ? cardControleAgua() : '')}</div>
-      ${h ? `<div class="pc-col larga">${bloco(3, cardJejum())}${bloco(7, cardControleJejum())}</div>` : ''}
+      <div class="pc-col">${dia() > hoje() ? bloco(8, cardHistorico(ok)) : ''}${bloco(9, ok && dia() <= hoje() ? cardAgua() : '')}${bloco(10, ok && passou ? cardControleAgua() : '')}</div>
+      ${passou ? `<div class="pc-col larga">${bloco(3, cardJejum())}${bloco(7, cardControleJejum())}</div>` : ''}
       <p class="ref">Calorias: TACO, 4ª edição (NEPA/UNICAMP, 2011). Medidas caseiras: IBGE, POF 2008-2009, com a correspondência do projeto taco-br-mcp. Itens marcados como “estimativa” não estão na TACO e usam uma média aproximada. Busca na internet: <a href="https://br.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, base aberta (licença ODbL). Por enquanto, só você vê esta aba.</p></main>`;
   }
 
@@ -425,7 +425,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     const ks = Object.keys(NOMES), tem = ks.filter((k) => x[k] != null), falta = ks.filter((k) => x[k] == null);
     if (x.kcal == null && tem.length < 2) return avisoColar('Não achei as calorias aí. Copie o trecho que mostra a porção e as calorias, ou digite abaixo.', true);
     for (const k of ks) form[k].value = x[k] == null ? '' : String(x[k]).replace('.', ',');
-    avisoColar(`Li ${juntarE(tem.map((k) => NOMES[k]))}.${falta.length ? ` Faltou ${juntarE(falta.map((k) => NOMES[k]))}: ${falta.some((k) => k === 'porcao' || k === 'kcal') ? 'complete abaixo.' : 'complete se souber.'}` : ''}${x.duvida ? ' As calorias não batem com proteína, carboidrato e gordura: confira.' : ' Confira antes de salvar.'}`, x.duvida || x.porcao == null || x.kcal == null);
+    avisoColar(`Li ${juntarE(tem.map((k) => NOMES[k]))}.${falta.length ? ` Faltou ${juntarE(falta.map((k) => NOMES[k]))}: ${falta.some((k) => k === 'porcao' || k === 'kcal') ? 'complete abaixo.' : 'complete se souber.'}` : ''}${x.corrigidos?.length ? ` Corrigi ${juntarE(x.corrigidos.map((k) => NOMES[k]))}, que saiu com um valor impossível no print: compare.` : ''}${x.duvida ? ' As calorias não batem com proteína, carboidrato e gordura: confira.' : ' Confira antes de salvar.'}`, x.duvida || x.corrigidos?.length || x.porcao == null || x.kcal == null);
     (form.nome.value.trim() ? falta.includes('porcao') ? form.porcao : falta.includes('kcal') ? form.kcal : null : form.nome)?.focus({ preventScroll: true });
   }
   function colarTexto(t) {
@@ -436,8 +436,8 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (!document.querySelector('#form-produto')) abrirCadastroColado();
     const form = document.getElementById('form-produto'); avisoColar('Lendo o print… na primeira vez demora um pouco mais.');
     try {
-      const { lerTextoDoPrint } = await import('./leitor.js'); let x = lerRotulo(await lerTextoDoPrint(arq));
-      if (lidos(x) < 5 || x.duvida) { const y = lerRotulo(await lerTextoDoPrint(arq, true)); x = x.duvida && !y.duvida && lidos(y) === 5 ? y : juntarLeituras(x, y); }
+      const { lerTextoDoPrint } = await import('./leitor.js'); let x = lerRotulo(await lerTextoDoPrint(arq), true);
+      if (lidos(x) < 5 || x.duvida) { const y = lerRotulo(await lerTextoDoPrint(arq, true), true); x = x.duvida && !y.duvida && lidos(y) === 5 ? y : juntarLeituras(x, y); }
       if (form.isConnected) preencher(x, form);
     } catch (e) { console.warn('print', e); if (form.isConnected) avisoColar('Não consegui ler esse print. Tente colar o texto ou digite abaixo.', true); }
   }
@@ -491,25 +491,88 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     });
   }
   const limpo = ({ base, padrao, vezes, fixo, termo, ...x }) => x;
-  const aprendido = (x) => ({ id: 'meu', nome: x.nome, g: Math.round(x.g / (x.vezes || 1) * 10) / 10, kcal: Math.round(x.kcal / (x.vezes || 1)), p: 0, c: 0, gord: 0 });
+  const porUn = (x, k) => Math.round((x[k] || 0) / (x.vezes || 1) * 10) / 10;
+  const aprendido = (x) => ({ id: 'meu', nome: x.nome, g: Math.round(x.g / (x.vezes || 1) * 10) / 10, kcal: Math.round(x.kcal / (x.vezes || 1)), p: porUn(x, 'p'), c: porUn(x, 'c'), gord: porUn(x, 'gord') });
   // nome + calorias, sem mais nada: hoje salva na hora; em outro dia abre a conferência para escolher o horário
-  function lancarDireto(e) {
-    e.preventDefault(); const f = e.target;
-    comCarga(f.querySelector('button'), async () => {
-      const nm = f.nome.value.trim(), kcal = Math.round(numero(f.kcal.value)); if (nm.length < 2) throw new Error('Escreva o que você comeu.'); if (!(kcal >= 0 && kcal <= 5000)) throw new Error('Digite as calorias, de 0 a 5000.');
-      const lido = lerRefeicoes(nm, { apelidos: apelidosCom(cfg().apelidos, produtos()) }), m = /^(?:(\d{1,2})\s+)?([^\d]{3,60})$/.exec(nm), d = m && lido.some((g) => g.desconhecidos.length) ? { termo: m[2].toLowerCase(), q: Number(m[1]) || 1 } : null;
-      // só aprende nome que ainda não conhece: "arroz 300" não muda o arroz da tabela
-      const x = { id: 'meu', nome: nm.charAt(0).toUpperCase() + nm.slice(1), g: 0, kcal, p: 0, c: 0, gord: 0, fixo: true, vezes: d?.q || 1, ...(d ? { termo: d.termo } : {}) };
-      if (dia() !== hoje()) { rev = { texto: null, novos: {}, grupos: [] }; rev.grupos = [montar({ refeicao: null, hora: null, itens: [x] })]; conferir(true); return; }
-      const agora = new Date(), refeicao = refeicaoDaHora(horaDe(agora)), uid = S.sessao.user.id;
-      await gravar(sb.from('corrida_refeicoes').insert({ user_id: uid, data: hoje(), refeicao, comido_em: agora.toISOString(), itens: [limpo(x)], kcal, texto: null, planejada: false }));
-      if (d) { const { data } = await sb.from('corrida_perfil').update({ prato: { ...cfg(), apelidos: { ...cfg().apelidos, [d.termo]: aprendido(x) } } }).eq('user_id', uid).select().single(); if (data) S.perfil = data; }
-      render(); toast(`${x.nome}: ${n0(kcal)} kcal em ${REFEICOES[refeicao]}, ${horaDe(agora)}.`);
-    });
+  async function lancar(nm, kcal, mac = {}) {
+    if (nm.length < 2) throw new Error('Escreva o que você comeu.'); if (!(kcal >= 0 && kcal <= 5000)) throw new Error('Digite as calorias, de 0 a 5000.');
+    const lido = lerRefeicoes(nm, { apelidos: apelidosCom(cfg().apelidos, produtos()) }), m = /^(?:(\d{1,2})\s+)?([^\d]{3,60})$/.exec(nm), d = m && lido.some((g) => g.desconhecidos.length) ? { termo: m[2].toLowerCase(), q: Number(m[1]) || 1 } : null;
+    // só aprende nome que ainda não conhece: "arroz 300" não muda o arroz da tabela
+    return registrar({ id: 'meu', nome: nm.charAt(0).toUpperCase() + nm.slice(1), g: 0, kcal: Math.round(kcal), p: 0, c: 0, gord: 0, ...mac, fixo: true, vezes: d?.q || 1, ...(d ? { termo: d.termo } : {}) });
   }
-  // no PC abre uma janela ao lado, sem cobrir o Pace (o Google não deixa ser mostrado dentro de outro site); no celular, uma aba por cima: voltar traz ao Pace
-  function abrirGoogle(t, campo) {
-    const url = `https://www.google.com/search?q=${encodeURIComponent(`${t} calorias por porção tabela nutricional`)}`, L = Math.min(620, Math.round(screen.availWidth * 0.36));
+  // põe um item na refeição de agora; em outro dia abre a conferência e devolve null
+  async function registrar(x) {
+    if (dia() !== hoje()) { rev = { texto: null, novos: {}, grupos: [] }; rev.grupos = [montar({ refeicao: null, hora: null, itens: [x] })]; conferir(true); return null; }
+    const agora = new Date(), refeicao = refeicaoDaHora(horaDe(agora)), uid = S.sessao.user.id;
+    await gravar(sb.from('corrida_refeicoes').insert({ user_id: uid, data: hoje(), refeicao, comido_em: agora.toISOString(), itens: [limpo(x)], kcal: x.kcal, texto: null, planejada: false }));
+    if (x.termo) { const { data } = await sb.from('corrida_perfil').update({ prato: { ...cfg(), apelidos: { ...cfg().apelidos, [x.termo]: aprendido(x) } } }).eq('user_id', uid).select().single(); if (data) S.perfil = data; }
+    render(); const msg = `${x.nome}: ${n0(x.kcal)} kcal em ${REFEICOES[refeicao]}, ${horaDe(agora)}.`; toast(msg); return msg;
+  }
+  function lancarDireto(e) { e.preventDefault(); const f = e.target; comCarga(f.querySelector('button'), () => lancar(f.nome.value.trim(), numero(f.kcal.value))); }
+
+  // ---------- Google ao lado (PC) ----------
+  // O navegador não deixa manter o Google por cima, nem mostrá-lo dentro de outro site. Quem fica sempre por cima é esta janelinha do Pace (Document Picture-in-Picture:
+  // Chrome e Edge no PC); o Google abre encostado nela e não some enquanto a pessoa digita. Um clique só abre uma janela: se o navegador segurar o Google, o botão da janelinha abre.
+  let jan = null, janPara = null; // janPara = { para, rev } quando veio de um alimento não reconhecido
+  const urlGoogle = (t) => `https://www.google.com/search?q=${encodeURIComponent(`${t} calorias por porção tabela nutricional`)}`;
+  function googleAoLado(t) {
+    const W = Math.min(jan.outerWidth || 350, 520), X = jan.screenX, x0 = screen.availLeft || 0, L = Math.min(620, screen.availWidth - W - 40), dir = X + W / 2 > x0 + screen.availWidth / 2;
+    const w = jan.open(urlGoogle(t), 'pace-google', `popup,width=${L},height=${Math.round(screen.availHeight * 0.85)},left=${Math.round(dir ? Math.max(x0, X - L - 24) : X + W + 12)},top=${(screen.availTop || 0) + 30}`);
+    if (w) w.focus(); return !!w;
+  }
+  async function abrirJanela(t, para) {
+    janPara = para ? { para, rev } : null;
+    if (!jan || jan.closed) {
+      jan = await window.documentPictureInPicture.requestWindow({ width: 350, height: 460 }); const D = jan.document; D.documentElement.lang = 'pt-BR'; D.title = 'Pace';
+      const l = D.createElement('style'); l.textContent = [...document.styleSheets].flatMap((c) => { try { return [...c.cssRules].map((r) => r.cssText); } catch { return []; } }).join('\n'); D.head.append(l);
+      D.body.className = 'flutua'; const cp = (n, r, ph = '') => `<label class="campo">${r}<input name="${n}" inputmode="decimal" autocomplete="off" placeholder="${ph}"></label>`;
+      D.body.innerHTML = `<form class="form" novalidate><div class="flutua-g"><input name="nome" maxlength="80" autocomplete="off" placeholder="Nome do produto" aria-label="Nome do produto"><button type="button" class="btn prim" data-g>🔎 Google</button></div>
+        <input name="cola" autocomplete="off" placeholder="Cole aqui o texto copiado (opcional)" aria-label="Cole aqui o texto copiado">
+        <div class="grade2">${cp('kcal', 'Calorias (kcal)')}${cp('porcao', 'Porção (g ou ml)', 'opcional')}</div><div class="grade3">${cp('p', 'Proteína')}${cp('c', 'Carbo')}${cp('gord', 'Gordura')}</div>
+        <button class="btn prim cheio" data-l>Lançar</button><div class="pequeno" data-m role="status"></div></form>`;
+      const f = D.querySelector('form'), g = () => { const n = f.nome.value.trim(); if (!n) return dizer('Escreva o nome do produto.', true); if (googleAoLado(n)) dizer('Digite o que aparecer no Google. Esta janelinha fica sempre por cima.'); else dizer('O navegador bloqueou a janela do Google. Libere pop-ups para o Pace.', true); };
+      D.querySelector('[data-g]').addEventListener('click', g);
+      f.nome.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); g(); } });
+      const ler = (v) => { const x = lerRotulo(v); if (x.kcal == null) return dizer('Não achei as calorias nesse texto.', true); for (const k of ['kcal', 'porcao', 'p', 'c', 'gord']) f[k].value = x[k] == null ? '' : String(x[k]).replace('.', ','); f.cola.value = ''; dizer('Preenchi com o texto. Confira.'); };
+      f.cola.addEventListener('paste', (e) => { const v = e.clipboardData?.getData('text/plain'); if (v) { e.preventDefault(); ler(v); } }); // aqui o texto ainda tem as quebras de linha, que separam os valores
+      f.cola.addEventListener('input', () => { if (f.cola.value.trim().length >= 6) ler(f.cola.value); });
+      f.addEventListener('submit', lancarDaJanela);
+      jan.addEventListener('pagehide', () => { jan = null; janPara = null; });
+    }
+    const f = jan.document.querySelector('form'); for (const k of ['kcal', 'porcao', 'p', 'c', 'gord', 'cola']) f[k].value = ''; f.nome.value = t; f.querySelector('[data-l]').textContent = para ? 'Usar na refeição' : 'Lançar';
+    let ok = false; try { ok = googleAoLado(t); } catch { /* bloqueado */ }
+    dizer(ok ? 'Digite o que aparecer no Google. Esta janelinha fica sempre por cima.' : 'Clique em Google: a pesquisa abre ao lado e esta janelinha fica sempre por cima.');
+  }
+  const dizer = (m, erro) => { const e = jan?.document.querySelector('[data-m]'); if (e) { e.textContent = m; e.style.color = erro ? 'var(--alerta)' : ''; } };
+  async function lancarDaJanela(e) {
+    e.preventDefault(); const f = e.target, b = f.querySelector('[data-l]'), alvo = janPara; if (S.ocupado) return; S.ocupado = true; b.disabled = true;
+    try {
+      const z = (k) => (f[k].value.trim() ? numero(f[k].value) : 0), nm = f.nome.value.trim(), kcal = numero(f.kcal.value), mac = { p: z('p'), c: z('c'), gord: z('gord') };
+      if (nm.length < 2) throw new Error('Escreva o nome do produto.'); if (!(kcal >= 0 && kcal <= 5000)) throw new Error('Digite as calorias, de 0 a 5000.');
+      if (Object.values(mac).some((v) => !(v >= 0 && v <= 500))) throw new Error('Confira proteína, carboidrato e gordura.');
+      if (alvo && alvo.rev !== rev) throw new Error('A conferência da refeição foi fechada no Pace. Feche esta janelinha e pesquise de novo.');
+      let x = null, msg = null; const nome = nm.charAt(0).toUpperCase() + nm.slice(1);
+      if (f.porcao.value.trim()) { // com a porção dá para guardar em Meus produtos
+        const antes = produtos().find((y) => y.nome.toLowerCase() === nome.toLowerCase()); x = { id: antes?.id || `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, nome, porcao: numero(f.porcao.value), kcal, ...mac };
+        const erro = conferirProduto(x); if (erro) throw new Error(erro);
+        await salvarPerfil({ prato: { ...cfg(), produtos: [...produtos().filter((y) => y.id !== x.id), x] } }, `${nome} salvo.`);
+      }
+      if (alvo) {
+        if (x) usarProduto(x, alvo.para); else { const un = { id: 'meu', nome, g: 0, kcal: Math.round(kcal), ...mac }; colocar(alvo.para, un, (peso, q) => ({ ...un, g: peso || 0, kcal: Math.round(kcal * (peso ? 1 : q)), ...Object.fromEntries(Object.entries(mac).map(([k, v]) => [k, v * (peso ? 1 : q)])), fixo: true, vezes: peso ? 1 : q })); }
+        jan.close(); window.focus(); return;
+      }
+      msg = x ? await registrar(itemProduto(x)) : await lancar(nm, kcal, mac);
+      if (!msg) { jan.close(); window.focus(); return; } // outro dia: a conferência abriu no Pace
+      for (const k of ['nome', 'kcal', 'porcao', 'p', 'c', 'gord']) f[k].value = ''; f.nome.focus(); dizer(`✓ ${msg}${x ? ' Guardado em Meus produtos.' : ''}`);
+    } catch (er) { dizer(er.message || String(er), true); } finally { S.ocupado = false; b.disabled = false; }
+  }
+  // no PC, janelinha + Google ao lado; sem suporte (Firefox, Safari), só a janela do Google; no celular, uma aba por cima: voltar traz ao Pace
+  function abrirGoogle(t, campo, para = null) {
+    if (innerWidth >= 1100 && window.documentPictureInPicture) { abrirJanela(t, para).catch((e) => { console.warn('janela', e); jan = null; googleSolto(t, campo); }); return; }
+    googleSolto(t, campo);
+  }
+  function googleSolto(t, campo) {
+    const url = urlGoogle(t), L = Math.min(620, Math.round(screen.availWidth * 0.36));
     const w = innerWidth >= 1100 ? window.open(url, 'pace-google', `popup,width=${L},height=${Math.round(screen.availHeight * 0.85)},left=${(screen.availLeft || 0) + screen.availWidth - L - 20},top=${(screen.availTop || 0) + 40}`) : window.open(url, '_blank', 'noopener');
     if (w) { try { w.opener = null; } catch { /* já isolada */ } w.focus(); }
     campo?.focus({ preventScroll: true }); // ao voltar, é só digitar o número
@@ -636,7 +699,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (nome === 'pr-meu') { const x = produtos().find((y) => y.id === el.dataset.prod); if (x) usarProduto(x, el.dataset.p); return true; }
     if (nome === 'pr-web') { abrirWeb(el.closest('.pr-res')); return true; }
     if (nome === 'pr-web-usar') { sheetProduto(web[el.dataset.p][Number(el.dataset.k)], el.dataset.p); return true; }
-    if (nome === 'pr-google') { const cx = el.closest('.pr-res').parentElement; abrirGoogle(cx.querySelector('[data-pr-busca]').value.trim(), cx.querySelector('[data-pr-kcal]')); return true; }
+    if (nome === 'pr-google') { const cx = el.closest('.pr-res').parentElement; abrirGoogle(cx.querySelector('[data-pr-busca]').value.trim(), cx.querySelector('[data-pr-kcal]'), cx.querySelector('[data-pr-busca]').dataset.prBusca); return true; }
     if (nome === 'google-kcal') { const f = document.getElementById('form-kcal'), t = f.nome.value.trim(); if (t) abrirGoogle(t, f.kcal); else toast('Escreva o nome do alimento primeiro.', true); return true; }
     if (nome === 'aprendido-apagar') {
       const { [el.dataset.termo]: _, ...resto } = cfg().apelidos || {}; comCarga(el, async () => { await salvarPerfil({ prato: { ...cfg(), apelidos: resto } }, 'Apagado.'); listaProdutos(); }); return true;

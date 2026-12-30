@@ -39,5 +39,9 @@ assert.deepEqual(v('1 porção (20 g)\nCals\n104\nGord\n5,80g\nCarbs\n12,00g\nPr
 assert.deepEqual(v('Porção\t30 g\nValor energético\t137 kcal\nCarboidratos\t18 g\nProteínas\t2,1 g\nGorduras totais\t6,3 g'), [30, 137, 2.1, 18, 6.3]);
 // vírgula perdida
 assert.deepEqual(v(novo.replace('7 2,1 4', '7 21 4')), [30, 137, 2.1, 18, 6.3]);
-assert.deepEqual(v('Porção 19,5 g\nCalorias: 104 kcal\nCarboidratos: 12 g\nProteínas: 12 g\nGorduras totais: 5,8 g'), [19.5, 104, 1.2, 12, 5.8]);
+const im = (t) => { const x = lerRotulo(t, true); return [x.porcao, x.kcal, x.p, x.c, x.gord]; };
+assert.deepEqual(im('Porção 19,5 g\nCalorias: 104 kcal\nCarboidratos: 12 g\nProteínas: 12 g\nGorduras totais: 5,8 g'), [19.5, 104, 1.2, 12, 5.8]);
+// "10 g" de proteína lido como 100, com e sem os outros valores; no texto copiado nada é mexido
+assert.deepEqual(im('Porção 30 g\nCalorias 120 kcal\nProteínas 100'), [30, 120, 10, null, null]); assert.deepEqual(im('Calorias 120 kcal\nProteínas 100 g\nCarboidratos 15 g\nGorduras totais 2 g'), [null, 120, 10, 15, 2]);
+assert.deepEqual(lerRotulo('Porção 30 g\nCalorias 120 kcal\nProteínas 100', true).corrigidos, ['p']); assert.equal(v('Porção 250 g\nCalorias 400 kcal\nProteínas 100 g')[2], 100);
 console.log('OK: texto colado');

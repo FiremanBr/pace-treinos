@@ -55,8 +55,8 @@ with sync_playwright() as p:
     # outro dia: abre a conferência
     pg.keyboard.press('Escape'); esp(); pg.click('[aria-label="Dia anterior"]'); esp(); pg.fill('#form-kcal [name=nome]', 'pamonhuda'); pg.fill('#form-kcal [name=kcal]', '200'); pg.click('#form-kcal button:has-text("Lançar")'); esp(300); assert 'Confira e salve' in pn() and pg.input_value('[data-pr-k="0,0"]') == '200' and pg.input_value('[data-pr="0,data"]') == '2027-01-09'
     assert pg.evaluate("document.querySelector('.painel').scrollWidth <= document.querySelector('.painel').clientWidth + 1")
-    # no PC, uma janela só, reaproveitada, e o Pace continua aberto
-    pg = abre(base, 1500, agora='2027-01-10T16:00:00Z'); pg.context.route('https://www.google.com/**', lambda r: r.fulfill(status=200, body='ok')); pg.fill('#form-kcal [name=nome]', 'pamonha'); pg.click('[data-acao="google-kcal"]'); esp(600); assert len(pg.context.pages) == 2 and 'pamonha' in pg.context.pages[-1].url and pg.input_value('#form-kcal [name=nome]') == 'pamonha'; pg.locator('.o2').screenshot(path=f'{OUT}/k-pc.png')
+    # no PC sem a janelinha flutuante (Firefox, Safari): uma janela só, reaproveitada, e o Pace continua aberto
+    pg = abre(base, 1500, agora='2027-01-10T16:00:00Z'); pg.evaluate('Object.defineProperty(window, "documentPictureInPicture", { value: undefined, configurable: true })'); pg.context.route('https://www.google.com/**', lambda r: r.fulfill(status=200, body='ok')); pg.fill('#form-kcal [name=nome]', 'pamonha'); pg.click('[data-acao="google-kcal"]'); esp(600); assert len(pg.context.pages) == 2 and 'pamonha' in pg.context.pages[-1].url and pg.input_value('#form-kcal [name=nome]') == 'pamonha'; pg.locator('.o2').screenshot(path=f'{OUT}/k-pc.png')
     b.close()
 srv.terminate(); assert not erros, erros
 print('OK: calorias digitadas valem como estão')

@@ -36,7 +36,8 @@ function escolher(ns, porcao, col) {
   return ns[Math.min(col, ns.length - 1)];
 }
 
-export function lerRotulo(texto) {
+// imagem = veio de print: só aí vale desconfiar de vírgula perdida e de "g" lido como 0 ou 9 (texto copiado é exato)
+export function lerRotulo(texto, imagem = false) {
   const ls = norm(texto).replace(/\b2[.,]?000\s*kcal|8[.,]?400\s*kj/g, ' ').split('\n').map((l) => l.replace(/\bo(?=(?:[.,]\d+)?\s*g\b)/g, '0').replace(/(\d)\s+([.,])\s*(?=\d)/g, '$1$2').replace(/\s+/g, ' ').trim()).filter(Boolean);
   const t = ls.join(' '), porcao = acharPorcao(ls, t);
   const cab = ls.map((l) => (OUTRO.test(l) ? [] : numeros(l).filter((n) => n.u === 'g' || n.u === 'ml'))).find((h) => h.length >= 2 && h.some((n) => n.v === 100));
@@ -73,13 +74,22 @@ export function lerRotulo(texto) {
   // "12g" lido como "129" e "1,2" lido como "12": só troca quando a conta das calorias (4/4/9) não fecha com o lido e fecha com a correção
   const ks = Object.keys(achados), ops = ks.map((k) => { const a = achados[k]; const o = [a.v]; if (a.certo) return o;
     if (!a.u && !a.emG && /^\d+(?:[.,]\d+)?9$/.test(a.s)) o.push(num(a.s.slice(0, -1).replace(/[.,]$/, '')));
-    if (/^\d{2,3}$/.test(a.s)) o.push(a.v / 10);
+    if (imagem && /^\d{2,3}$/.test(a.s)) o.push(a.v / 10);
     return o; });
   const erro = (vs) => { const s = ks.reduce((q, k, i) => q + vs[i] * (k === 'gord' ? 9 : 4), 0); return Math.abs(s - kcal) / Math.max(kcal, 20); };
   const lido = ops.map((o) => o[0]); let melhor = lido;
   if (kcal && ks.length === 3 && erro(lido) > 0.2) for (const combo of ops.reduce((l, o) => l.flatMap((c) => o.map((v) => [...c, v])), [[]])) if (erro(combo) < erro(melhor) && (erro(combo) < 0.12)) melhor = combo;
+  // valor impossível (mais calorias que o total, ou mais gramas que a porção): "10 g" lido como "100". Corrige se só há uma saída; senão deixa em branco
+  const corrigidos = [];
+  if (imagem) melhor = melhor.map((v, i) => {
+    const k = ks[i], cabe = (x) => (kcal == null || x * (k === 'gord' ? 9 : 4) <= kcal * 1.2 + 4) && (!porcao || x <= porcao);
+    if (v !== lido[i]) corrigidos.push(k); if (cabe(v)) return v;
+    const l = [...new Set([v / 10, ...(/^\d+[09]$/.test(achados[k].s) ? [Math.floor(v / 10)] : [])])].filter(cabe);
+    if (!corrigidos.includes(k)) corrigidos.push(k); return l.length === 1 ? l[0] : null;
+  });
   const out = { porcao: porcao && porcao <= 2000 ? porcao : null, kcal: kcal != null && kcal <= 5000 ? Math.round(kcal) : null, p: null, c: null, gord: null };
-  ks.forEach((k, i) => { out[k] = r1(melhor[i]); });
+  ks.forEach((k, i) => { out[k] = melhor[i] == null ? null : r1(melhor[i]); });
+  out.corrigidos = corrigidos.filter((k) => out[k] != null);
   out.duvida = !!kcal && ks.length === 3 && erro(melhor) > 0.3;
   return out;
 }
@@ -88,5 +98,5 @@ export const lidos = (x) => ['porcao', 'kcal', 'p', 'c', 'gord'].filter((k) => x
 export function juntarLeituras(a, b) {
   if (a.kcal == null) return lidos(b) > lidos(a) || b.kcal != null ? b : a;
   if (a.porcao && b.porcao && a.porcao !== b.porcao) return a;
-  return { ...Object.fromEntries(['porcao', 'kcal', 'p', 'c', 'gord'].map((k) => [k, a[k] ?? b[k]])), duvida: a.duvida };
+  return { ...Object.fromEntries(['porcao', 'kcal', 'p', 'c', 'gord'].map((k) => [k, a[k] ?? b[k]])), duvida: a.duvida, corrigidos: [...new Set([...(a.corrigidos || []), ...(b.corrigidos || []).filter((k) => a[k] == null)])] };
 }

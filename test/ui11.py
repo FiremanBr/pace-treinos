@@ -89,7 +89,7 @@ with sync_playwright() as p:
     pg.locator('.o4 [data-acao="prato-editar"]').first.click(); pg.wait_for_timeout(200); pg.fill('[data-pr-g="0,0"]', '45'); pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(400); assert len(pg.evaluate('window.__DB.corrida_refeicoes')) == 15
     pg.click('[data-acao="prato-atividade"]'); pg.fill('[name=min]', '60'); pg.select_option('[name=tipo]', 'bike'); pg.click('#form-ativ button'); pg.wait_for_timeout(400); assert '1.220' in pg.inner_text('.prato-conta')
     pg.locator('.o4 [data-acao="prato-editar"]').first.click(); pg.wait_for_timeout(200); pg.click('.painel [data-acao="prato-apagar"]'); pg.wait_for_timeout(400); assert len(pg.evaluate('window.__DB.corrida_refeicoes')) == 15
-    pg.click('[aria-label="Dia anterior"]'); pg.wait_for_timeout(200); assert '1.850' in pg.inner_text('.prato-leg') or '950' in pg.inner_text('.prato-leg'); assert 'Jejum' not in pg.inner_text('.tela-prato')
+    pg.click('[aria-label="Dia anterior"]'); pg.wait_for_timeout(200); assert '1.850' in pg.inner_text('.prato-leg') or '950' in pg.inner_text('.prato-leg'); x = pg.inner_text('.tela-prato').lower(); assert all(k in x for k in ('controle do jejum', 'controle da hidratação', 'projeção', 'você está vendo ontem')), 'dia anterior tem os mesmos quadros'
     pg.click('[data-acao="prato-repetir"]'); pg.wait_for_timeout(200); assert pg.input_value('[data-pr="0,data"]') == '2027-01-09'
     db2 = pg.evaluate('window.__DB')
     # sem reconhecimento de fala: manda para o teclado
