@@ -332,6 +332,8 @@ body.sheet-aberto { overflow: hidden; }
 .conta-l.soma > .num { font-size: 20px; } .conta-l.soma { border-bottom-width: 2px; }
 .prato-item { width: 100%; text-align: left; background: var(--bg2); color: inherit; } div.prato-item { cursor: default; }
 .prato-item .corpo b, .prato-item .corpo span { display: block; } .prato-hora { width: 44px; flex: none; color: var(--tx2); font-size: 14px; }
+.prato-faixa { display: block; } .faixa-topo { display: flex; justify-content: space-between; gap: 12px; padding: 0 0 4px 56px; }
+.faixa-l { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 6px 0; background: none; border: 0; border-top: 1px solid var(--linha); font: inherit; color: inherit; text-align: left; cursor: pointer; } .faixa-l:last-child { padding-bottom: 0; } .faixa-l .corpo { flex: 1; min-width: 0; }
 .prato-bar { width: 100%; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; min-height: 28px; }
 .prato-bar > div { position: relative; } .prato-bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--tx); transform: translateX(-2px); }
 .pr-grupo { margin-top: 12px; }
