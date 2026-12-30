@@ -86,7 +86,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <div id="prato-voz" class="pequeno muted" role="status"></div>
       <div class="prato-botoes"><button class="btn" id="prato-falar" data-acao="prato-falar">🎤 Falar</button><button class="btn prim" data-acao="prato-ler">Calcular</button></div>
       ${rep.length ? `<div class="pequeno muted" style="margin:14px 0 6px">Repetir</div><div class="prato-rep">${rep.map(([id, k]) => `<button class="btn peq" data-acao="prato-repetir" data-id="${id}">${esc(k)}</button>`).join('')}</div>` : ''}
-      <form id="form-kcal" class="kcal-direto" novalidate><div class="pequeno muted">Pesquise no Google e digite as calorias, ou cole o que achou</div><input name="nome" maxlength="80" enterkeyhint="search" placeholder="Ex.: bombom Negresco" aria-label="O que você comeu" autocomplete="off"><button type="button" class="btn" data-acao="google-kcal">🔎 Google</button><input name="kcal" inputmode="decimal" placeholder="Calorias (kcal)" aria-label="Calorias" autocomplete="off"><button class="btn prim">Lançar</button>${cxColar()}</form>
+      <form id="form-kcal" class="kcal-direto" novalidate><div class="pequeno muted">Pesquise no Google e digite as calorias, ou cole o texto ou o print</div><input name="nome" maxlength="80" enterkeyhint="search" placeholder="Ex.: bombom Negresco" aria-label="O que você comeu" autocomplete="off"><button type="button" class="btn" data-acao="google-kcal">🔎 Google</button><input name="kcal" inputmode="decimal" placeholder="Calorias (kcal)" aria-label="Calorias" autocomplete="off"><button class="btn prim">Lançar</button>${cxColar()}</form>
       <button class="btn peq" style="margin-top:12px" data-acao="produtos">Meus produtos${produtos().length ? ` (${produtos().length})` : ''}</button></div>`;
   }
   const quandoFoi = (d) => `${diaDe(d) === hoje() ? 'hoje' : diaDe(d) === somarDias(hoje(), -1) ? 'ontem' : diaDe(d) === somarDias(hoje(), 1) ? 'amanhã' : dataCurta(diaDe(d))}, ${horaDe(d)}`;
@@ -421,23 +421,32 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     rev = { texto: null, novos: {}, grupos: [], avulso: true }; rev.grupos = [montar({ refeicao: null, hora: dia() === hoje() ? horaDe(new Date()) : null, itens: [] })];
     sheetProduto({ nome: nm.charAt(0).toUpperCase() + nm.slice(1) }, '0,n');
   }
+  const aConferir = (x) => x.duvida || !!x.corrigidos?.length || x.porcao == null || x.kcal == null;
+  function resumoLido(x) {
+    const ks = Object.keys(NOMES), tem = ks.filter((k) => x[k] != null), falta = ks.filter((k) => x[k] == null);
+    return `Li ${juntarE(tem.map((k) => NOMES[k]))}.${falta.length ? ` Faltou ${juntarE(falta.map((k) => NOMES[k]))}: ${falta.some((k) => k === 'porcao' || k === 'kcal') ? 'complete abaixo.' : 'complete se souber.'}` : ''}${x.corrigidos?.length ? ` Corrigi ${juntarE(x.corrigidos.map((k) => NOMES[k]))}, que saiu com um valor impossível no print: compare.` : ''}${x.duvida ? ' As calorias não batem com proteína, carboidrato e gordura: confira.' : ' Confira antes de salvar.'}`;
+  }
   function preencher(x, form) {
     const ks = Object.keys(NOMES), tem = ks.filter((k) => x[k] != null), falta = ks.filter((k) => x[k] == null);
     if (x.kcal == null && tem.length < 2) return avisoColar('Não achei as calorias aí. Copie o trecho que mostra a porção e as calorias, ou digite abaixo.', true);
     for (const k of ks) form[k].value = x[k] == null ? '' : String(x[k]).replace('.', ',');
-    avisoColar(`Li ${juntarE(tem.map((k) => NOMES[k]))}.${falta.length ? ` Faltou ${juntarE(falta.map((k) => NOMES[k]))}: ${falta.some((k) => k === 'porcao' || k === 'kcal') ? 'complete abaixo.' : 'complete se souber.'}` : ''}${x.corrigidos?.length ? ` Corrigi ${juntarE(x.corrigidos.map((k) => NOMES[k]))}, que saiu com um valor impossível no print: compare.` : ''}${x.duvida ? ' As calorias não batem com proteína, carboidrato e gordura: confira.' : ' Confira antes de salvar.'}`, x.duvida || x.corrigidos?.length || x.porcao == null || x.kcal == null);
+    avisoColar(resumoLido(x), aConferir(x));
     (form.nome.value.trim() ? falta.includes('porcao') ? form.porcao : falta.includes('kcal') ? form.kcal : null : form.nome)?.focus({ preventScroll: true });
   }
   function colarTexto(t) {
     if (!document.querySelector('#form-produto')) { if (lerRotulo(t).kcal == null) return avisoColar('Não achei as calorias nesse texto. Copie o trecho que mostra a porção e as calorias.', true); const el = document.querySelector('#form-kcal [data-colar]'); if (el) el.value = ''; abrirCadastroColado(); }
     preencher(lerRotulo(t), document.getElementById('form-produto'));
   }
+  async function lerImagem(arq) {
+    const { lerTextoDoPrint } = await import('./leitor.js'), x = lerRotulo(await lerTextoDoPrint(arq), true);
+    if (lidos(x) === 5 && !x.duvida) return x;
+    const y = lerRotulo(await lerTextoDoPrint(arq, true), true); return x.duvida && !y.duvida && lidos(y) === 5 ? y : juntarLeituras(x, y);
+  }
   async function colarImagem(arq) {
     if (!document.querySelector('#form-produto')) abrirCadastroColado();
     const form = document.getElementById('form-produto'); avisoColar('Lendo o print… na primeira vez demora um pouco mais.');
     try {
-      const { lerTextoDoPrint } = await import('./leitor.js'); let x = lerRotulo(await lerTextoDoPrint(arq), true);
-      if (lidos(x) < 5 || x.duvida) { const y = lerRotulo(await lerTextoDoPrint(arq, true), true); x = x.duvida && !y.duvida && lidos(y) === 5 ? y : juntarLeituras(x, y); }
+      const x = await lerImagem(arq);
       if (form.isConnected) preencher(x, form);
     } catch (e) { console.warn('print', e); if (form.isConnected) avisoColar('Não consegui ler esse print. Tente colar o texto ou digite abaixo.', true); }
   }
@@ -515,9 +524,9 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
   // Chrome e Edge no PC); o Google abre encostado nela e não some enquanto a pessoa digita. Um clique só abre uma janela: se o navegador segurar o Google, o botão da janelinha abre.
   let jan = null, janPara = null; // janPara = { para, rev } quando veio de um alimento não reconhecido
   const urlGoogle = (t) => `https://www.google.com/search?q=${encodeURIComponent(`${t} calorias por porção tabela nutricional`)}`;
-  function googleAoLado(t) {
+  function googleAoLado(t) { // sempre pela página do Pace: a permissão de pop-up é dela, a janelinha não tem endereço próprio
     const W = Math.min(jan.outerWidth || 350, 520), X = jan.screenX, x0 = screen.availLeft || 0, L = Math.min(620, screen.availWidth - W - 40), dir = X + W / 2 > x0 + screen.availWidth / 2;
-    const w = jan.open(urlGoogle(t), 'pace-google', `popup,width=${L},height=${Math.round(screen.availHeight * 0.85)},left=${Math.round(dir ? Math.max(x0, X - L - 24) : X + W + 12)},top=${(screen.availTop || 0) + 30}`);
+    const w = window.open(urlGoogle(t), 'pace-google', `popup,width=${L},height=${Math.round(screen.availHeight * 0.85)},left=${Math.round(dir ? Math.max(x0, X - L - 24) : X + W + 12)},top=${(screen.availTop || 0) + 30}`);
     if (w) w.focus(); return !!w;
   }
   async function abrirJanela(t, para) {
@@ -527,21 +536,29 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       const l = D.createElement('style'); l.textContent = [...document.styleSheets].flatMap((c) => { try { return [...c.cssRules].map((r) => r.cssText); } catch { return []; } }).join('\n'); D.head.append(l);
       D.body.className = 'flutua'; const cp = (n, r, ph = '') => `<label class="campo">${r}<input name="${n}" inputmode="decimal" autocomplete="off" placeholder="${ph}"></label>`;
       D.body.innerHTML = `<form class="form" novalidate><div class="flutua-g"><input name="nome" maxlength="80" autocomplete="off" placeholder="Nome do produto" aria-label="Nome do produto"><button type="button" class="btn prim" data-g>🔎 Google</button></div>
-        <input name="cola" autocomplete="off" placeholder="Cole aqui o texto copiado (opcional)" aria-label="Cole aqui o texto copiado">
+        <input name="cola" autocomplete="off" placeholder="Cole aqui o texto ou o print (Ctrl+V)" aria-label="Cole aqui o texto ou o print">
         <div class="grade2">${cp('kcal', 'Calorias (kcal)')}${cp('porcao', 'Porção (g ou ml)', 'opcional')}</div><div class="grade3">${cp('p', 'Proteína')}${cp('c', 'Carbo')}${cp('gord', 'Gordura')}</div>
         <button class="btn prim cheio" data-l>Lançar</button><div class="pequeno" data-m role="status"></div></form>`;
       const f = D.querySelector('form'), g = () => { const n = f.nome.value.trim(); if (!n) return dizer('Escreva o nome do produto.', true); if (googleAoLado(n)) dizer('Digite o que aparecer no Google. Esta janelinha fica sempre por cima.'); else dizer('O navegador bloqueou a janela do Google. Libere pop-ups para o Pace.', true); };
       D.querySelector('[data-g]').addEventListener('click', g);
       f.nome.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); g(); } });
-      const ler = (v) => { const x = lerRotulo(v); if (x.kcal == null) return dizer('Não achei as calorias nesse texto.', true); for (const k of ['kcal', 'porcao', 'p', 'c', 'gord']) f[k].value = x[k] == null ? '' : String(x[k]).replace('.', ','); f.cola.value = ''; dizer('Preenchi com o texto. Confira.'); };
-      f.cola.addEventListener('paste', (e) => { const v = e.clipboardData?.getData('text/plain'); if (v) { e.preventDefault(); ler(v); } }); // aqui o texto ainda tem as quebras de linha, que separam os valores
+      const por = (x, vazio) => { f.cola.value = ''; if (x.kcal == null && lidos(x) < 2) return dizer(vazio, true); for (const k of Object.keys(NOMES)) f[k].value = x[k] == null ? '' : String(x[k]).replace('.', ','); dizer(resumoLido(x).replace('complete abaixo', 'complete acima'), aConferir(x)); };
+      const ler = (v) => por(lerRotulo(v), 'Não achei as calorias nesse texto.');
+      D.addEventListener('paste', async (e) => { // vale em qualquer ponto da janelinha; o texto ainda tem as quebras de linha, que separam os valores
+        const img = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')), v = e.clipboardData?.getData('text/plain');
+        if (img) {
+          e.preventDefault(); const J = jan, nm = f.nome.value; dizer('Lendo o print… na primeira vez demora um pouco mais.');
+          try { const x = await lerImagem(img); if (jan === J && f.nome.value === nm) por(x, 'Não achei as calorias nesse print. Recorte só a parte da tabela ou digite acima.'); } catch (er) { console.warn('print', er); if (jan === J) dizer('Não consegui ler esse print. Cole o texto ou digite acima.', true); }
+        } else if (v && (e.target === f.cola || !e.target.matches?.('input'))) { e.preventDefault(); ler(v); }
+      });
       f.cola.addEventListener('input', () => { if (f.cola.value.trim().length >= 6) ler(f.cola.value); });
       f.addEventListener('submit', lancarDaJanela);
       jan.addEventListener('pagehide', () => { jan = null; janPara = null; });
     }
     const f = jan.document.querySelector('form'); for (const k of ['kcal', 'porcao', 'p', 'c', 'gord', 'cola']) f[k].value = ''; f.nome.value = t; f.querySelector('[data-l]').textContent = para ? 'Usar na refeição' : 'Lançar';
+    if (!t) { f.nome.focus(); return dizer('Escreva o nome e aperte Enter: o Google abre ao lado.'); }
     let ok = false; try { ok = googleAoLado(t); } catch { /* bloqueado */ }
-    dizer(ok ? 'Digite o que aparecer no Google. Esta janelinha fica sempre por cima.' : 'Clique em Google: a pesquisa abre ao lado e esta janelinha fica sempre por cima.');
+    dizer(ok ? 'Digite o que aparecer no Google. Esta janelinha fica sempre por cima.' : 'O navegador segurou o Google: clique no botão Google aqui em cima. Para abrir tudo com um clique, uma vez só: no Pace, clique no aviso de pop-up bloqueado, no fim da barra de endereço, marque “Sempre permitir” e confirme.');
   }
   const dizer = (m, erro) => { const e = jan?.document.querySelector('[data-m]'); if (e) { e.textContent = m; e.style.color = erro ? 'var(--alerta)' : ''; } };
   async function lancarDaJanela(e) {
@@ -700,7 +717,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
     if (nome === 'pr-web') { abrirWeb(el.closest('.pr-res')); return true; }
     if (nome === 'pr-web-usar') { sheetProduto(web[el.dataset.p][Number(el.dataset.k)], el.dataset.p); return true; }
     if (nome === 'pr-google') { const cx = el.closest('.pr-res').parentElement; abrirGoogle(cx.querySelector('[data-pr-busca]').value.trim(), cx.querySelector('[data-pr-kcal]'), cx.querySelector('[data-pr-busca]').dataset.prBusca); return true; }
-    if (nome === 'google-kcal') { const f = document.getElementById('form-kcal'), t = f.nome.value.trim(); if (t) abrirGoogle(t, f.kcal); else toast('Escreva o nome do alimento primeiro.', true); return true; }
+    if (nome === 'google-kcal') { const f = document.getElementById('form-kcal'), t = f.nome.value.trim(); if (t || (innerWidth >= 1100 && window.documentPictureInPicture)) abrirGoogle(t, f.kcal); else toast('Escreva o nome do alimento primeiro.', true); return true; }
     if (nome === 'aprendido-apagar') {
       const { [el.dataset.termo]: _, ...resto } = cfg().apelidos || {}; comCarga(el, async () => { await salvarPerfil({ prato: { ...cfg(), apelidos: resto } }, 'Apagado.'); listaProdutos(); }); return true;
     }
