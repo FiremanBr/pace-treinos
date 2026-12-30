@@ -259,6 +259,41 @@ async function lerLimiar(dados, w, c, W, H, aoProgredir) {
   return out;
 }
 
+// Apaga as bordas de tabela (riscos finos e longos), que atrapalham a leitura dos números ao lado delas
+function tirarRiscos(ctx, W, H) {
+  const img = ctx.getImageData(0, 0, W, H), d = img.data, L = Math.max(40, Math.round(W * 0.06)), T = Math.max(4, Math.round(W / 130));
+  const lum = (i) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3, hist = new Uint32Array(256);
+  for (let i = 0; i < W * H; i += 3) hist[Math.round(lum(i))]++;
+  const fundo = hist.indexOf(Math.max(...hist)), tinta = new Uint8Array(W * H), marca = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) tinta[i] = Math.abs(lum(i) - fundo) > 40 ? 1 : 0;
+  const varrer = (nl, nc, em, bit) => {
+    const longo = (l, c) => l >= 0 && l < nl && tinta[em(l, c)];
+    for (let l = 0; l < nl; l++) for (let c = 0; c < nc;) {
+      if (!tinta[em(l, c)]) { c++; continue; }
+      let f = c; while (f < nc && tinta[em(l, f)]) f++;
+      if (f - c >= L) for (let k = c; k < f; k++) {
+        let g = 1; for (let q = l - 1; g <= T && longo(q, k); q--) g++; for (let q = l + 1; g <= T && longo(q, k); q++) g++;
+        if (g <= T) marca[em(l, k)] |= bit;
+      }
+      c = f;
+    }
+  };
+  varrer(H, W, (l, c) => l * W + c, 1); varrer(W, H, (l, c) => c * W + l, 2);
+  for (let i = 0; i < W * H; i++) if (marca[i]) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = fundo;
+  ctx.putImageData(img, 0, 0);
+}
+
+// Print de rótulo ou de página (qualquer tela): devolve o texto. forte = segunda tentativa, em preto e branco
+export async function lerTextoDoPrint(arquivo, forte = false) {
+  const w = await worker(), { c, ctx, W, H } = await arquivoParaCanvas(arquivo);
+  tirarRiscos(ctx, W, H);
+  const esc = Math.min(W < 800 ? 3 : W < 1000 || W > H ? 2 : 1, Math.max(1, Math.sqrt(12e6 / (W * H)))); // recorte pequeno do PC precisa ser ampliado
+  let img;
+  if (forte) img = realcar(c, W, H, 0, Math.max(1, Math.floor(esc))).canvas;
+  else { img = document.createElement('canvas'); img.width = Math.round(W * esc); img.height = Math.round(H * esc); const x = img.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, img.width, img.height); }
+  return (await w.recognize(img)).data.text;
+}
+
 const paraSeg = (t) => t.split(':').map(Number).reduce((a, n) => a * 60 + n, 0);
 async function lerZonas(dados, w, W) {
   const zonas = [];

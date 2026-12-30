@@ -364,3 +364,6 @@ body.sheet-aberto { overflow: hidden; }
 }
 @media (min-width: 1100px) and (max-width: 1339px) { .tela-prato .hist { max-height: 420px; overflow-y: auto; } }
 @media (min-width: 1340px) { .tela-prato:not(.dois) { grid-template-columns: repeat(4, minmax(0, 1fr)); } .pc-col.larga { grid-column: auto; grid-template-columns: minmax(0, 1fr); } }
+
+.colar { grid-column: 1 / -1; display: grid; gap: 8px; } .colar textarea { width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; padding: 11px 12px; border-radius: 12px; border: 1.5px dashed var(--linha); background: var(--bg2); color: var(--tx); font: inherit; }
+.colar-b { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .colar-b .btn { justify-content: center; text-align: center; cursor: pointer; } .colar-m:empty { display: none; }
