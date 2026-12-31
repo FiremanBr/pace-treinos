@@ -293,10 +293,10 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
       <p class="pequeno">${s.p >= alvoP * 0.9 ? `<b>Proteína boa:</b> ${n0(s.p)} g de ${n0(alvoP)} g.` : `<b>Proteína abaixo:</b> ${n0(s.p)} g de ${n0(alvoP)} g. Ela ajuda a perder gordura sem perder músculo.`}</p>
       ${forte && ['pouco', 'ok'].includes(f.nivel) && s.resta > 200 ? `<div class="ajuste">${dia() === hoje() ? 'Amanhã' : 'No dia seguinte'} tem treino forte (${esc(seg.titulo)}). Com a comida abaixo do limite, ele pode render menos.</div>` : ''}`;
   }
-  // dias com comida anotada, do mais novo para o mais antigo; o dia aberto na tela já aparece no quadro dele
+  // dias com comida anotada, do mais novo para o mais antigo; só hoje fica de fora quando está aberto, porque já tem o quadro Hoje
   function cardHistorico(ok) {
     const por = {};
-    for (const r of refs()) if (REFS.includes(r.refeicao) && r.data !== dia()) (por[r.data] ||= []).push(r);
+    for (const r of refs()) if (REFS.includes(r.refeicao) && !(r.data === hoje() && dia() === hoje())) (por[r.data] ||= []).push(r);
     const dias = Object.keys(por).sort().reverse(), n = S.pratoHist || 7;
     if (!dias.length) return '';
     return `<div class="card"><h2>Histórico</h2><div class="hist">${dias.slice(0, n).map((d) => {
@@ -775,7 +775,7 @@ export function criarPrato({ S, sb, esc, hoje, somarDias, dataCurta, toast, comC
         if (!rev.id && rev.texto) S.pratoTexto = '';
         const novos = rev.novos; rev = null; await carregar();
         if (Object.keys(novos).length) { const { data } = await sb.from('corrida_perfil').update({ prato: { ...cfg(), apelidos: { ...cfg().apelidos, ...novos } } }).eq('user_id', uid).select().single(); if (data) S.perfil = data; }
-        fecharSheet(); render(); toast(`${l.every((x) => x.planejada) ? `Planejado para ${quandoFoi(l[0].comido_em).replace(', ', ' às ')}` : 'Salvo'}: ${n0(l.reduce((s, x) => s + x.kcal, 0))} kcal.`);
+        fecharSheet(); render(); toast(`${l.every((x) => x.planejada) ? `Planejado para ${quandoFoi(l[0].comido_em).replace(', ', ' às ')}` : l.length === 1 ? `Salvo em ${REFEICOES[l[0].refeicao]}, ${quandoFoi(l[0].comido_em)}` : 'Salvo'}: ${n0(l.reduce((s, x) => s + x.kcal, 0))} kcal.`);
       }); return true;
     }
     if (nome === 'plano-comi') {
