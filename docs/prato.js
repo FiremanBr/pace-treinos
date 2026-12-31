@@ -110,8 +110,9 @@ export function medidasDe(x, produtos = []) {
     for (const k in NOME_UN) if (k !== 'unidade' && med[k]) out.push([k, NOME_UN[k], med[k]]);
     if (!un) out.push(['porcao', 'porção', a.porcao]);
   } else {
-    const pu = x.pu ?? produtos.find((y) => y.id === x.id)?.porcao;
+    const meu = produtos.find((y) => y.id === x.id), pu = x.pu ?? meu?.porcao;
     if (pu != null) out.push(x.id === 'meu' ? ['unidade', 'unid.', pu] : ['porcao', 'porção', pu]);
+    if (meu?.emb && meu.emb !== pu) out.push(['embalagem', 'embalagem', meu.emb]);
   }
   const l = [['g', 'gramas', 1], ['kg', 'quilos', 1000]], m = [['ml', 'ml', 1], ['l', 'litros', 1000]];
   return [...out, ...(liquido(x) ? [...m, ...l] : [...l, ...m])];
@@ -353,12 +354,27 @@ export function lerOFF(j) {
   return (j?.hits || (j?.product ? [j.product] : [])).map((x) => {
     const n = x.nutriments || {}, num = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
     const k = num(n['energy-kcal_100g']) ?? (num(n['energy-kj_100g'] ?? n.energy_100g) != null ? (n['energy-kj_100g'] ?? n.energy_100g) / 4.184 : null), base = String(x.product_name_pt || x.product_name || '').trim(), marca = String((Array.isArray(x.brands) ? x.brands[0] : x.brands) || '').split(',')[0].replace(/^[a-z]{2}:/, '').replace(/-/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
-    const q = num(x.serving_quantity), porcao = q > 0 && q <= 2000 ? r1(q) : 100, f = porcao / 100, m = (c) => r1((num(n[`${c}_100g`]) || 0) * f);
+    const q = num(x.serving_quantity), porcao = q > 0 && q <= 2000 ? r1(q) : 100, f = porcao / 100, m = (c) => { const v = num(n[`${c}_100g`]); return v == null ? null : r1(v * f); };
+    const mais = Object.fromEntries([['acucar', 'sugars', 1], ['sat', 'saturated-fat', 1], ['fibra', 'fiber', 1], ['sodio', 'sodium', 1000]].map(([c, o, k]) => [c, num(n[`${o}_100g`]) == null ? null : r1(num(n[`${o}_100g`]) * k)]).filter(([, v]) => v != null && v >= 0));
+    const emb = /^(g|ml)$/i.test(x.product_quantity_unit || 'g') ? num(x.product_quantity) : null;
     if (!base || k == null || k < 0 || k > 905) return null;
-    return { nome: (marca && !chave(base).includes(chave(marca)) ? `${base} ${marca}` : base).slice(0, 80), porcao, kcal: Math.round(k * f), p: m('proteins'), c: m('carbohydrates'), gord: m('fat'), cod: String(x.code || j.code || '') };
+    return { nome: (marca && !chave(base).includes(chave(marca)) ? `${base} ${marca}` : base).slice(0, 80), porcao, kcal: Math.round(k * f), p: m('proteins'), c: m('carbohydrates'), gord: m('fat'), cod: String(x.code || j.code || ''), ...(Object.keys(mais).length ? { mais } : {}), ...(emb >= 5 && emb <= 2000 ? { emb: r1(emb) } : {}) };
   }).filter((x) => { if (!x) return false; const c = `${chave(x.nome)}|${x.porcao}|${x.kcal}`; if (vistos.has(c)) return false; vistos.add(c); return true; })
     .sort((a, b) => /^(789|790)/.test(b.cod) - /^(789|790)/.test(a.cod)); // códigos do Brasil primeiro
 }
+// código de barras: o mesmo produto pode vir com ou sem zeros à esquerda (UPC de 12 dígitos, EAN de 13)
+const semZeros = (c) => String(c || '').replace(/\D/g, '').replace(/^0+/, '');
+export const mesmoCodigo = (a, b) => !!semZeros(a) && semZeros(a) === semZeros(b);
+// resposta da busca por código -> produto preenchido; só com o nome, se a base não tem a tabela nutricional; ou null
+export function produtoDoCodigo(j, cod) {
+  const [x] = lerOFF(j); if (x) return { ...x, cod };
+  const p = j?.product, nome = String(p?.product_name_pt || p?.product_name || '').trim(), marca = String(p?.brands || '').split(',')[0].trim();
+  return nome ? { nome: (marca && !chave(nome).includes(chave(marca)) ? `${nome} ${marca}` : nome).slice(0, 80), cod, semTabela: true } : null;
+}
+// calorias que não fecham com proteína, carboidrato e gordura (4/4/9): dado de voluntário com erro de digitação
+export const contaFecha = (x) => [x.p, x.c, x.gord].some((v) => v == null) || Math.abs(x.p * 4 + x.c * 4 + x.gord * 9 - x.kcal) <= Math.max(25, x.kcal * 0.3);
+const MAIS = { acucar: ['açúcares', 'g'], sat: ['gordura saturada', 'g'], fibra: ['fibra', 'g'], sodio: ['sódio', 'mg'] };
+export const textoMais = (mais, porcao) => Object.entries(MAIS).filter(([k]) => mais?.[k] != null).map(([k, [t, u]]) => { const v = mais[k] * porcao / 100; return `${t} ${(u === 'mg' ? Math.round(v) : r1(v)).toLocaleString('pt-BR')} ${u}`; }).join(' · ');
 export const somar = (itens) => itens.reduce((s, x) => ({ kcal: s.kcal + (x.kcal || 0), p: s.p + (x.p || 0), c: s.c + (x.c || 0), gord: s.gord + (x.gord || 0) }), { kcal: 0, p: 0, c: 0, gord: 0 });
 
 // ---------- gasto e limite do dia ----------
@@ -410,7 +426,7 @@ export function saldoDoDia(dia, cfg, refs, dados) {
   return { ...b, treinos, treino, limite, gastoTotal: b.gasto + treino, ...t, comido: t.kcal, resta: limite - t.kcal, refeicoes: l.length };
 }
 const spHora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
-const diaCompleto = (l) => l.length >= 2 && somar(l.flatMap((r) => r.itens)).kcal >= 800;
+export const diaCompleto = (l) => l.length >= 2 && somar(l.flatMap((r) => r.itens)).kcal >= 800;
 // quanto a pessoa costuma comer depois desta hora (média dos últimos dias bem anotados)
 export function costumaDepois(refs, hoje, agora) {
   const por = {}, h = spHora(agora);

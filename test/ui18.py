@@ -29,7 +29,7 @@ with sync_playwright() as p:
     def abre(db, w=390, esq='dark', agora='2027-01-10T03:35:00Z'):
         ctx = b.new_context(viewport={'width': w, 'height': 844 if w < 900 else 900}, color_scheme=esq)
         ctx.grant_permissions(['clipboard-read', 'clipboard-write']); ctx.route('https://cdn.jsdelivr.net/**', cdn); ctx.route('**openfoodfacts.org/**', off); ctx.route('**/functions/v1/**', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'ativo': True, 'admin': True, 'alunos': []})))
-        pg = ctx.new_page(); pg.on('pageerror', lambda e: erros.append(str(e))); pg.on('dialog', lambda d: d.accept()); pg.clock.set_fixed_time(agora); pg.add_init_script('window.__DB = ' + json.dumps(db)); pg.goto('http://localhost:8787/'); pg.wait_for_timeout(900); pg.click('[data-aba="prato"]'); pg.wait_for_timeout(300)
+        pg = ctx.new_page(); pg.on('pageerror', lambda e: erros.append(str(e))); pg.on('dialog', lambda d: d.accept()); pg.clock.set_fixed_time(agora); pg.add_init_script("localStorage.setItem('pace-prato-mais', '1')"); pg.add_init_script('window.__DB = ' + json.dumps(db)); pg.goto('http://localhost:8787/'); pg.wait_for_timeout(900); pg.click('[data-aba="prato"]'); pg.wait_for_timeout(300)
         assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'tela vaza'; return pg
     def foto(html, w, h, esc):
         c = b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=esc); q = c.new_page(); q.set_content(html); x = q.screenshot(full_page=True); c.close(); return x

@@ -16,7 +16,7 @@ try:
         pg.fill('#prato-texto', 'bombom charge'); pg.click('[data-acao="prato-ler"]'); pg.wait_for_timeout(300); pg.click('[data-acao="pr-salvar"]'); pg.wait_for_timeout(500)
         aviso = pg.inner_text('#toast'); assert 'Salvo em ' in aviso and 'ontem' in aviso and '99 kcal' in aviso, aviso
         assert '699 kcal' in pg.inner_text('.prato-comido'), pg.inner_text('.prato-comido')
-        h = pg.inner_text('.hist'); assert 'Ontem' in h and 'Bombom Charge' in h and '699' in h, h
+        pg.click('.hist summary >> nth=0'); h = pg.inner_text('.hist'); assert 'Ontem' in h and 'Bombom Charge' in h and '699' in h, h
         pg.locator('.hist').scroll_into_view_if_needed(); pg.screenshot(path=f'{OUT}/hist-ontem.png')
         pg.click('.outro-dia button'); pg.wait_for_timeout(300); h = pg.inner_text('.hist'); assert 'Bombom Charge' in h and 'Hoje' not in h, h
         assert not erros, erros; print('OK', aviso)

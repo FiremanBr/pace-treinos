@@ -79,7 +79,7 @@ with sync_playwright() as p:
     pg.click('[data-acao="jejum-marcar"]'); pg.wait_for_timeout(300); assert '0h00' in pg.inner_text('#jejum-h')
     pg.add_style_tag(content='.nav, #toast { display: none !important }'); pg.locator('.card:has(.jejum-dias)').screenshot(path=f'{OUT}/p-ctrl.png'); pg.evaluate("document.head.lastElementChild.remove()")
     # histórico: 4 dias, do mais novo ao mais antigo, abre a refeição e o dia
-    t = pg.inner_text('.o8'); assert pg.locator('.hist section').count() == 4 and t.index('Ontem') < t.index('qua, 6') and '1.850 de 1.919' in t.replace('\n', ' '), t
+    pg.click('.hist summary >> nth=0'); t = pg.inner_text('.o8'); assert pg.locator('.hist details').count() == 4 and t.index('Ontem') < t.index('qua, 6') and '1.850' in t and '69 abaixo do limite de 1.919' in t, t
     pg.locator('.hist-ref').first.click(); pg.wait_for_timeout(300); assert pg.input_value('[data-pr="0,data"]') == '2027-01-09'; pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
     # fechamento: 995 kcal num dia com 800 de treino é pouco demais; reabrir; dia anterior
     pg.click('[data-acao="dia-fechar"]'); pg.wait_for_timeout(3500); t = pg.inner_text('.painel'); assert 'Comeu pouco demais' in t and 'equivale' not in t and 'Proteína' in t, t; pg.screenshot(path=f'{OUT}/p-fecha.png')
