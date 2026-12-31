@@ -57,4 +57,20 @@ assert.deepEqual(f.d, [1593, 1592]);
 // 8) só trote, sem tiro nenhum: não inventa repetição
 f = gerarFeedback({ treino: { tipo: 'limiar', distancia_m: 6500, estrutura: plano(2, { ...T, dist_m: 1600 }, 60) }, atividade: ativ([[1000, 370], [1000, 372], [1000, 368], [1000, 371], [300, 115]]), perfil });
 assert.equal(f.detalhes.reps.length, 0); assert.equal(f.nota, null);
+
+// 9) 31/12/2026: 3 × 1200 m; o 1º tiro veio em 1029 + 180 m, com a ponta bem mais lenta. Os 3 tiros foram completos
+const l9 = [[997.2, 359, 125], [6.98, 3, 139], [1000.4, 345, 142], [1028.77, 299, 157], [180.49, 62, 159], [194.32, 87, 141], [987.97, 297, 153], [194.16, 61, 157], [179.96, 87, 144], [996.29, 297, 155], [208.5, 68, 159], [193.5, 85, 146], [983.17, 365, 146], [0, 1, 149]];
+const p9 = plano(3, { ...T, min: 294, max: 302, dist_m: 1200 }, 90);
+f = av('limiar', p9, l9);
+assert.deepEqual(f.d, [1209, 1182, 1205]); assert.deepEqual(f.p, [299, 303, 303]);
+assert.equal(f.nota, 100); assert.equal(f.detalhes.cumprimento, 100);
+assert.ok(f.detalhes.nota_partes.every((x) => !x.motivo));
+
+// 10) tiro encerrado pelo relógio com poucos metros a menos no GPS conta inteiro
+f = av('tiros', plano(8, { ...R, dist_m: 400 }, 120), t1);
+assert.equal(f.detalhes.nota_partes[0].pts, 35);
+
+// 11) quem interrompe o tiro antes da hora (1000 de 1200 m) continua perdendo volume
+f = av('limiar', p9, l9.filter((_, k) => k !== 10));
+assert.ok(f.detalhes.cumprimento < 100 && f.detalhes.nota_partes[0].motivo, JSON.stringify(f.detalhes));
 console.log('OK: leitura das voltas');

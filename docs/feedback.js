@@ -39,6 +39,13 @@ function juntar(voltas) {
   };
 }
 
+// O relógio encerra o tiro quando ELE mede a distância; a volta gravada chega com alguns metros a mais ou a menos
+// (GPS refeito depois). Faltou só isso: o tiro foi completo. Quem corre para quando o relógio manda, então não perde ponto.
+export function volumeDoTiro(feito, meta, porTempo = false) {
+  const folga = porTempo ? 5 : Math.min(Math.max(30, meta * 0.03), meta * 0.1);
+  return feito < meta && meta - feito <= folga ? meta : feito;
+}
+
 // voltas do mesmo tiro têm ritmo parecido (pedaços com menos de 100 m oscilam demais no GPS)
 function uniforme(voltas) {
   const ps = voltas.filter((v) => v.dist_m >= 100).map((v) => v.pace_s_km);
@@ -84,9 +91,14 @@ function repeticoesPeloPlano(atividade, estrutura, alvo) {
   // aquecimento, pausas e desaquecimento fecharam com o plano: o treino foi seguido etapa por etapa,
   // então um tiro que saiu lento continua sendo tiro
   const restoPlano = etapas.slice(ultima + 1).filter((p) => p.dist_m).reduce((s, p) => s + p.dist_m, 0);
-  const restoFeito = depois.length ? voltas.slice(i).filter((v) => v.pace_s_km).reduce((s, v) => s + v.dist_m, 0) : 0;
+  // a pausa depois do último tiro não é desaquecimento: pula as voltas dela (por tempo)
+  const pausaFim = etapas[ultima + 1]?.zona === 'rec' ? etapas[ultima + 1].tempo_s || 0 : 0;
+  let k0 = i;
+  for (let t = 0; k0 < voltas.length && t + (Number(voltas[k0].tempo_s) || 0) / 2 < pausaFim; k0++) t += Number(voltas[k0].tempo_s) || 0;
+  const restoFeito = depois.length ? voltas.slice(k0).filter((v) => v.pace_s_km).reduce((s, v) => s + v.dist_m, 0) : 0;
   const completo = restoPlano > 0 && Math.abs(restoFeito - restoPlano) <= restoPlano * 0.1 && etapas.slice(0, ultima).some((p) => p.zona === 'rec');
-  const valido = (r) => uniforme(r.partes) && (completo || r.pace_s_km < alvo.max + 25 || (leve && r.pace_s_km < leve * 0.94));
+  // (e a ponta depois da volta automática pode sair mais lenta: 31/12/2026, 1029 m a 4:51 + 180 m a 5:44)
+  const valido = (r) => completo || (uniforme(r.partes) && (r.pace_s_km < alvo.max + 25 || (leve && r.pace_s_km < leve * 0.94)));
   // ponta em ritmo de trote e o resto em ritmo de tiro: é aquecimento ou desaquecimento grudado no tiro
   const semPausa = !etapas.some((p) => p.zona === 'rec');
   const grudado = ({ partes }) => partes.length > 1 && [0, ...(semPausa ? [partes.length - 1] : [])].some((k) => {
@@ -156,7 +168,7 @@ function outraSessao(atividade, alvo, tipo, z) {
   };
 }
 
-export const FB_VERSAO = 10;
+export const FB_VERSAO = 11;
 
 // Leve e longo: compara cada volta com o alvo da etapa em que ela caiu (mesma margem de 3 s/km do visor do relógio).
 // Devolve o que foi corrido nas etapas guiadas pelo ritmo e a FC média das etapas guiadas pela FC;
@@ -338,8 +350,10 @@ function avaliar({ treino, atividade, perfil }) {
   const unidQ = outro ? 'tempo_s' : alvoQ?.dist_m ? 'dist_m' : alvoQ?.tempo_s ? 'tempo_s' : null;
   const princPlan = outro ? fortePlan : unidQ ? alvoQ.reps * alvoQ[unidQ] : 0;
   const princFeito = princPlan && workQ.length ? workQ.reduce((s, w) => s + (Number(w[unidQ]) || 0), 0) : 0;
+  // volume que vale na nota: tiro encerrado pelo relógio conta inteiro
+  const princVale = !princFeito ? 0 : outro ? princFeito : workQ.reduce((s, w) => s + volumeDoTiro(Number(w[unidQ]) || 0, alvoQ[unidQ], unidQ === 'tempo_s'), 0);
   const cumprimento = tempoPlan ? Math.min(1, atividade.tempo_mov_s / tempoPlan)
-    : princFeito ? Math.min(1, princFeito / princPlan)
+    : princFeito ? Math.min(1, princVale / princPlan)
     : distPlan ? Math.min(1, atividade.distancia_m / distPlan) : 1;
   detalhes.cumprimento = Math.round(cumprimento * 100);
   // dose menor que a do plano: conta como repetições faltando
